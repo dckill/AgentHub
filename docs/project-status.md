@@ -2,7 +2,7 @@
 
 更新日期：2026-12-22。
 
-本次同步基于内部提交 `8fe0de907`，移动端变更见[更新日志 v35](../packages/agenthub-app/CHANGELOG.md)。
+本次同步基于内部提交 `4857423ce`，移动端变更见[更新日志 v35](../packages/agenthub-app/CHANGELOG.md)。
 
 ## 总体结论
 
@@ -16,10 +16,10 @@ GitHub 使用审核后的干净历史。正式发布后仍需启用并验证私�
 
 | 组件 | 当前状态 |
 | --- | --- |
-| CLI | `@artsum/agenthub`，版本 `1.1.23`，bin 为 `agenthub` / `agenthub-mcp`，默认服务端 `https://agenthub.yzsd.asia:8443`。 |
+| CLI | `@artsum/agenthub`，版本 `1.1.24`，bin 为 `agenthub` / `agenthub-mcp`，默认服务端 `https://agenthub.yzsd.asia:8443`。 |
 | App | `agenthub-app`，版本 `1.0.0`，`runtimeVersion=1`，Android production 包名 `com.artsum.agenthub`。 |
 | Server | Fastify 5 + Socket.IO + Prisma；支持 standalone PGlite/本地文件和外部 Postgres/Redis/S3。 |
-| Wire | `@artsum/agenthub-wire`，版本 `1.0.5`，共享 Zod schema 与 TypeScript 协议类型。 |
+| Wire | `@artsum/agenthub-wire`，版本 `1.0.6`，共享 Zod schema 与 TypeScript 协议类型。 |
 | Agent | `agenthub-agent`，支持登录、列机器/会话、spawn、send、history、wait 和 stop；尚未发布到 npm。 |
 | App Logs | 仅供本地开发调试的日志接收服务。 |
 
