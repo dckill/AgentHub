@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/codex/codexAppServerClient', () => ({
-    CodexAppServerClient: vi.fn().mockImplementation(() => ({
+    CodexAppServerClient: vi.fn().mockImplementation(function () { return {
         supportsRollback: true,
         connect: mocks.connect,
         disconnect: mocks.disconnect,
@@ -27,7 +27,7 @@ vi.mock('@/codex/codexAppServerClient', () => ({
         rollbackThread: mocks.rollbackThread,
         injectItems: mocks.injectItems,
         listModels: mocks.listModels,
-    })),
+    }; }),
 }));
 
 vi.mock('@/ui/logger', () => ({
@@ -46,7 +46,7 @@ const machine = {
     encryptionVariant: 'legacy' as const,
 };
 
-function rpcClient(stopSession: ReturnType<typeof vi.fn> = vi.fn(), spawnSession: ReturnType<typeof vi.fn> = vi.fn()) {
+function rpcClient(stopSession = vi.fn(), spawnSession = vi.fn()) {
     const client = new ApiMachineClient('token', machine as any);
     client.setRPCHandlers({
         spawnSession,

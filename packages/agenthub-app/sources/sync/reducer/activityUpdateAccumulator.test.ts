@@ -3,7 +3,7 @@ import type { ApiEphemeralActivityUpdate } from '../apiTypes';
 import { ActivityUpdateAccumulator } from './activityUpdateAccumulator';
 
 describe('ActivityUpdateAccumulator Smart Debounce', () => {
-    let mockFlushHandler: ReturnType<typeof vi.fn>;
+    let mockFlushHandler: ReturnType<typeof vi.fn<(updates: Map<string, ApiEphemeralActivityUpdate>) => void>>;
     let accumulator: ActivityUpdateAccumulator;
 
     beforeEach(() => {
@@ -23,7 +23,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -31,20 +31,16 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: true
+                thinking: true,
             };
 
             accumulator.addUpdate(update1);
             expect(mockFlushHandler).toHaveBeenCalledTimes(1);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(1, 
-                new Map([['session1', update1]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(1, new Map([['session1', update1]]));
 
             accumulator.addUpdate(update2);
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update2]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, new Map([['session1', update2]]));
         });
 
         it('should emit immediately when thinking state changes from true to false', () => {
@@ -53,7 +49,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: true
+                thinking: true,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -61,16 +57,14 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update1);
             accumulator.addUpdate(update2);
 
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update2]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, new Map([['session1', update2]]));
         });
 
         it('should emit immediately when active state changes', () => {
@@ -79,7 +73,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -87,16 +81,14 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: false,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update1);
             accumulator.addUpdate(update2);
 
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update2]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, new Map([['session1', update2]]));
         });
 
         it('should emit immediately for first update to new session', () => {
@@ -105,15 +97,13 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update);
 
             expect(mockFlushHandler).toHaveBeenCalledTimes(1);
-            expect(mockFlushHandler).toHaveBeenCalledWith(
-                new Map([['session1', update]])
-            );
+            expect(mockFlushHandler).toHaveBeenCalledWith(new Map([['session1', update]]));
         });
     });
 
@@ -124,7 +114,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -132,7 +122,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             const update3: ApiEphemeralActivityUpdate = {
@@ -140,7 +130,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1200,
-                thinking: false
+                thinking: false,
             };
 
             // First update is immediate (new session)
@@ -155,8 +145,9 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
             // Fast forward time to trigger debounce
             vi.advanceTimersByTime(500);
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update3]]) // Should have the latest update
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(
+                2,
+                new Map([['session1', update3]]), // Should have the latest update
             );
         });
 
@@ -166,7 +157,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const session2Update1: ApiEphemeralActivityUpdate = {
@@ -174,7 +165,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session2',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const session1Update2: ApiEphemeralActivityUpdate = {
@@ -182,7 +173,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             const session2Update2: ApiEphemeralActivityUpdate = {
@@ -190,7 +181,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session2',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             // First updates are immediate (new sessions)
@@ -206,7 +197,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
             // Fast forward time to trigger debounce
             vi.advanceTimersByTime(500);
             expect(mockFlushHandler).toHaveBeenCalledTimes(3);
-            
+
             // Should batch both sessions in one call
             const lastCall = mockFlushHandler.mock.calls[2][0] as Map<string, ApiEphemeralActivityUpdate>;
             expect(lastCall.size).toBe(2);
@@ -221,7 +212,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -229,7 +220,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 2000, // +1 second
-                thinking: false
+                thinking: false,
             };
 
             const update3: ApiEphemeralActivityUpdate = {
@@ -237,7 +228,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 3000, // +1 second
-                thinking: false
+                thinking: false,
             };
 
             // First update is immediate (new session)
@@ -255,8 +246,9 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
             // Fast forward 500ms - should flush the latest update
             vi.advanceTimersByTime(500);
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update3]]) // Should have the latest update
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(
+                2,
+                new Map([['session1', update3]]), // Should have the latest update
             );
         });
     });
@@ -268,7 +260,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -276,7 +268,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             const update3: ApiEphemeralActivityUpdate = {
@@ -284,7 +276,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1200,
-                thinking: true // Significant change
+                thinking: true, // Significant change
             };
 
             // First update is immediate
@@ -300,8 +292,9 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
 
             // Should have batched update2 and update3 together in the second call
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update3]]) // update3 overwrites update2 since same session
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(
+                2,
+                new Map([['session1', update3]]), // update3 overwrites update2 since same session
             );
         });
 
@@ -312,7 +305,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const session2Initial: ApiEphemeralActivityUpdate = {
@@ -320,7 +313,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session2',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             // First updates are immediate (new sessions)
@@ -334,7 +327,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             const session2Debounced: ApiEphemeralActivityUpdate = {
@@ -342,7 +335,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session2',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(session1Debounced);
@@ -355,7 +348,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1200,
-                thinking: true // Significant change
+                thinking: true, // Significant change
             };
 
             accumulator.addUpdate(session1Significant);
@@ -377,16 +370,14 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 { type: 'activity', id: 'session1', active: true, activeAt: 1400, thinking: false },
             ];
 
-            updates.forEach(update => accumulator.addUpdate(update));
+            updates.forEach((update) => accumulator.addUpdate(update));
 
             // All should be immediate due to thinking state changes
             expect(mockFlushHandler).toHaveBeenCalledTimes(5);
-            
+
             // Verify each call had the correct update
             updates.forEach((update, index) => {
-                expect(mockFlushHandler).toHaveBeenNthCalledWith(index + 1, 
-                    new Map([['session1', update]])
-                );
+                expect(mockFlushHandler).toHaveBeenNthCalledWith(index + 1, new Map([['session1', update]]));
             });
         });
     });
@@ -398,7 +389,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -406,12 +397,12 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update1);
             accumulator.addUpdate(update2); // This should be pending
-            
+
             expect(mockFlushHandler).toHaveBeenCalledTimes(1);
 
             accumulator.cancel();
@@ -427,7 +418,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -435,21 +426,19 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update1);
             accumulator.addUpdate(update2); // This should be pending
-            
+
             expect(mockFlushHandler).toHaveBeenCalledTimes(1);
 
             accumulator.flush();
 
             // Should have flushed immediately
             expect(mockFlushHandler).toHaveBeenCalledTimes(2);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update2]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, new Map([['session1', update2]]));
         });
 
         it('should reset all state', () => {
@@ -458,7 +447,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1000,
-                thinking: false
+                thinking: false,
             };
 
             const update2: ApiEphemeralActivityUpdate = {
@@ -466,12 +455,12 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1100,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update1);
             accumulator.addUpdate(update2);
-            
+
             accumulator.reset();
 
             // After reset, next update should be treated as new session (immediate)
@@ -480,13 +469,11 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
                 id: 'session1',
                 active: true,
                 activeAt: 1200,
-                thinking: false
+                thinking: false,
             };
 
             accumulator.addUpdate(update3);
-            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, 
-                new Map([['session1', update3]])
-            );
+            expect(mockFlushHandler).toHaveBeenNthCalledWith(2, new Map([['session1', update3]]));
         });
 
         it('should discard a delayed update when reset is called before the debounce fires', () => {
@@ -513,9 +500,7 @@ describe('ActivityUpdateAccumulator Smart Debounce', () => {
             vi.advanceTimersByTime(500);
 
             expect(mockFlushHandler).toHaveBeenCalledTimes(1);
-            expect(mockFlushHandler).not.toHaveBeenLastCalledWith(
-                new Map([['old-session', update2]]),
-            );
+            expect(mockFlushHandler).not.toHaveBeenLastCalledWith(new Map([['old-session', update2]]));
         });
     });
 });

@@ -45,7 +45,7 @@
     "@noble/ciphers": "^2.2.0",
     "@noble/hashes": "^2.0.1",
     "@paralleldrive/cuid2": "^2.2.2",
-    "zod": "3.25.76"
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/node": ">=20",
@@ -53,7 +53,7 @@
     "release-it": "^19.0.6",
     "shx": "^0.3.3",
     "typescript": "5.9.3",
-    "vitest": "^3.2.6"
+    "vitest": "4.1.12"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

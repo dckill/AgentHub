@@ -8,7 +8,7 @@ const thread = z.object({
     id: z.string(),
     cwd: z.string(),
     parentThreadId: z.string().nullable().optional(),
-    source: z.unknown(),
+    source: z.unknown().optional(),
     forkedFromId: z.string().nullable().optional(),
 });
 

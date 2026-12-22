@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AccountRequest } from './accountLifecycle';
 import type { DecryptedArtifact } from './artifactTypes';
-import {
-    runArtifactBodyFetch,
-    runArtifactCreate,
-    runArtifactUpdate,
-} from './artifactCrudLifecycle';
+import { runArtifactBodyFetch, runArtifactCreate, runArtifactUpdate } from './artifactCrudLifecycle';
 
 const artifact: DecryptedArtifact = {
     id: 'artifact-1',
@@ -21,13 +17,14 @@ const artifact: DecryptedArtifact = {
 
 function runner(): {
     runRequest: <T>(generation: number, operation: (request: AccountRequest) => Promise<T>) => Promise<T>;
-    assertCurrent: ReturnType<typeof vi.fn>;
+    assertCurrent: ReturnType<typeof vi.fn<() => void>>;
 } {
     const assertCurrent = vi.fn();
-    const runRequest = async <T>(_generation: number, operation: (request: AccountRequest) => Promise<T>) => operation({
-        signal: new AbortController().signal,
-        assertCurrent,
-    });
+    const runRequest = async <T>(_generation: number, operation: (request: AccountRequest) => Promise<T>) =>
+        operation({
+            signal: new AbortController().signal,
+            assertCurrent,
+        });
     return { runRequest, assertCurrent };
 }
 

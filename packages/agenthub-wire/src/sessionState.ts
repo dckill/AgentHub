@@ -163,8 +163,8 @@ export const AgentStateSchema = z.object({
     native: NativeRuntimeSchema.optional().catch(undefined),
     controlledByUser: z.boolean().nullish(),
     usageLimits: UsageLimitsSchema.optional(),
-    requests: z.record(PermissionRequestSchema).nullish(),
-    completedRequests: z.record(CompletedPermissionRequestSchema).nullish(),
+    requests: z.record(z.string(), PermissionRequestSchema).nullish(),
+    completedRequests: z.record(z.string(), CompletedPermissionRequestSchema).nullish(),
     agentGoalStatus: AgentGoalStatusSchema.optional(),
 });
 

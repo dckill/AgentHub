@@ -168,7 +168,7 @@ export function checkReleaseMetadata(repoRoot = root): MetadataIssue[] {
       issues.push({ code: "ci-release-gate", message: "provider matrix runner tag must be protected provider-matrix" });
     }
     const expectedProviderTools = {
-      "@anthropic-ai/claude-code": "2.1.207",
+      "@anthropic-ai/claude-code": "2.1.251",
       "@openai/codex": "0.144.1",
     };
     for (const [name, version] of Object.entries(expectedProviderTools)) {

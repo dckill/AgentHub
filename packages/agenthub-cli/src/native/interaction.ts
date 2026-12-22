@@ -18,7 +18,7 @@ const field = z
 const schema = z
     .object({
         type: z.literal('object'),
-        properties: z.record(field),
+        properties: z.record(z.string(), field),
         required: z.array(z.string()).max(12).optional(),
         additionalProperties: z.literal(false).optional(),
         $schema: z.string().max(256).optional(),

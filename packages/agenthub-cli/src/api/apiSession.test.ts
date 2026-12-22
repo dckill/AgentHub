@@ -157,6 +157,10 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mockBackoff.mockReset();
+        mockDelay.mockReset();
+        mockAxiosGet.mockReset();
+        mockAxiosPost.mockReset();
         rmSync(journalRoot, { recursive: true, force: true });
         socketHandlers = {};
         session = makeSession();

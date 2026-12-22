@@ -61,7 +61,7 @@ function makeTestConfig(): Config {
 
 describe('auth', () => {
     let config: Config;
-    let consoleSpy: ReturnType<typeof vi.spyOn>;
+    let consoleSpy: import('vitest').MockInstance<typeof console.log>;
 
     beforeEach(() => {
         config = makeTestConfig();

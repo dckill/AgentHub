@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ManagedCredential } from '@/sync/apiCredentials';
-import { runCredentialsLoad } from './credentialsLifecycle';
+import { runCredentialsLoad } from '@/app/(app)/settings/credentialsLifecycle';
 
 const credential: ManagedCredential = {
     id: 'credential-1',

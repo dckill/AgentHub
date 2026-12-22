@@ -1,5 +1,12 @@
 # Changelog
 
+## Version 35 - 2026-12-22
+
+This update addresses security issues in app dependencies.
+
+- Updated networking and message validation libraries
+- Updated the offline diagram renderer
+
 ## Version 34 - 2026-12-21
 
 Keep your session list tidy and continue from saved messages.

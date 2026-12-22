@@ -1,3 +1,4 @@
+import { sessionPreferenceActions } from './sessionPreferenceActions';
 import { create } from 'zustand';
 import equal from 'fast-deep-equal';
 import { Session, Machine, GitStatus, MachineMetadata } from './storageTypes';
@@ -7,7 +8,7 @@ import { Message } from './typesMessage';
 import { NormalizedMessage } from './typesRaw';
 import { applySettings, Settings, settingsDefaults } from './settings';
 import { LocalSettings, applyLocalSettings } from './localSettings';
-import { Purchases, purchasesDefaults } from './purchases';
+import { purchasesDefaults } from './purchases';
 import { Profile, profileDefaults } from './profile';
 import {
     loadSettings,
@@ -15,7 +16,6 @@ import {
     saveLocalSettings,
     saveSettings,
     loadPurchases,
-    savePurchases,
     loadProfile,
     saveProfile,
     loadSessionDrafts,
@@ -34,7 +34,6 @@ import {
     saveSessionLastViewedState,
 } from './persistence';
 import type { PermissionModeKey } from '@/utils/permissionMode';
-import { sync } from './sync';
 import { isMutableTool } from '@/components/tools/knownTools';
 import { projectManager } from './projectManager';
 import { DecryptedArtifact } from './artifactTypes';
@@ -46,24 +45,14 @@ import {
     isSessionActive,
     resolveSessionOnlineState,
 } from './storageProjection';
-import type { ProjectListViewItem, SessionListItem, SessionListViewItem } from './storageProjection';
+import type { SessionListItem } from './storageProjection';
 import type { SessionState } from '@/utils/sessionUtils';
 import type { LatestSessionUsage } from './sessionUsage';
 import type { OfficialCodexThread } from './officialThreads';
-import {
-    applyBoundedFilePreviewCache,
-    isFilePreviewCacheEntryFresh,
-    touchFilePreviewCache,
-    type FilePreviewCache,
-} from './filePreviewCachePolicy';
-import {
-    countRunningToolsInMessages,
-    mergeMessagesNewestFirst,
-    selectRetainedSessionMessageIds,
-    updateRunningToolCount,
-} from './sessionMessageIndex';
+import { applyBoundedFilePreviewCache, touchFilePreviewCache } from './filePreviewCachePolicy';
+import { countRunningToolsInMessages, mergeMessagesNewestFirst, updateRunningToolCount } from './sessionMessageIndex';
 import type { SessionMessageLoadError } from './sessionMessageLoadState';
-import { isTopLevelSession, selectSideChatSessions } from './sideChatSessions';
+import { isTopLevelSession } from './sideChatSessions';
 export type {
     ProjectGroupData,
     ProjectListViewItem,
@@ -87,11 +76,10 @@ import {
     applyBoundedSessionMessageUpdate,
     boundSessionMessages,
     preserveNewerLocalArchiveProjection,
-    type SessionInput,
 } from './storageSessionProjection';
+import type { StorageState } from './storageState';
 
 export type { StorageState } from './storageState';
-import type { StorageState } from './storageState';
 
 export const storage = create<StorageState>()((set, get) => {
     let { settings, version } = loadSettings();
@@ -978,135 +966,7 @@ export const storage = create<StorageState>()((set, get) => {
                     ...updates,
                 };
             }),
-        updateSessionDraft: (sessionId: string, draft: string | null) =>
-            set((state) => {
-                const session = state.sessions[sessionId];
-                if (!session) return state;
-
-                // Don't store empty strings, convert to null
-                const normalizedDraft = draft?.trim() ? draft : null;
-
-                // Collect all drafts for persistence
-                const allDrafts: Record<string, string> = {};
-                Object.entries(state.sessions).forEach(([id, sess]) => {
-                    if (id === sessionId) {
-                        if (normalizedDraft) {
-                            allDrafts[id] = normalizedDraft;
-                        }
-                    } else if (sess.draft) {
-                        allDrafts[id] = sess.draft;
-                    }
-                });
-
-                // Persist drafts
-                saveSessionDrafts(allDrafts);
-
-                const updatedSessions = {
-                    ...state.sessions,
-                    [sessionId]: {
-                        ...session,
-                        draft: normalizedDraft,
-                    },
-                };
-
-                return {
-                    ...state,
-                    sessions: updatedSessions,
-                    sessionListViewData: buildSessionListViewData(
-                        updatedSessions,
-                        state.settings.hideInactiveSessions,
-                        buildCurrentViewStateMap(state),
-                    ),
-                };
-            }),
-        updateSessionPermissionMode: (sessionId: string, mode: string) =>
-            set((state) => {
-                const session = state.sessions[sessionId];
-                if (!session) return state;
-
-                // Update the session with the new permission mode
-                const updatedSessions = {
-                    ...state.sessions,
-                    [sessionId]: {
-                        ...session,
-                        permissionMode: mode,
-                    },
-                };
-
-                // Collect all permission modes for persistence
-                const allModes: Record<string, string> = {};
-                Object.entries(updatedSessions).forEach(([id, sess]) => {
-                    if (sess.permissionMode && sess.permissionMode !== 'default') {
-                        allModes[id] = sess.permissionMode;
-                    }
-                });
-
-                // Persist permission modes (only non-default values to save space)
-                saveSessionPermissionModes(allModes);
-
-                // No need to rebuild sessionListViewData since permission mode doesn't affect the list display
-                return {
-                    ...state,
-                    sessions: updatedSessions,
-                };
-            }),
-        updateSessionModelMode: (sessionId: string, mode: string) =>
-            set((state) => {
-                const session = state.sessions[sessionId];
-                if (!session) return state;
-
-                // Update the session with the new model mode
-                const updatedSessions = {
-                    ...state.sessions,
-                    [sessionId]: {
-                        ...session,
-                        modelMode: mode,
-                    },
-                };
-
-                // Persist model modes so the selection survives app restart (#1028).
-                // Only non-default values are kept — matches the permissionMode pattern above.
-                const allModes: Record<string, string> = {};
-                Object.entries(updatedSessions).forEach(([id, sess]) => {
-                    if (sess.modelMode && sess.modelMode !== 'default') {
-                        allModes[id] = sess.modelMode;
-                    }
-                });
-                saveSessionModelModes(allModes);
-
-                // No need to rebuild sessionListViewData since model mode doesn't affect the list display
-                return {
-                    ...state,
-                    sessions: updatedSessions,
-                };
-            }),
-        updateSessionEffortLevel: (sessionId: string, level: string) =>
-            set((state) => {
-                const session = state.sessions[sessionId];
-                if (!session) return state;
-
-                const updatedSessions = {
-                    ...state.sessions,
-                    [sessionId]: {
-                        ...session,
-                        effortLevel: level,
-                    },
-                };
-
-                // Persist effort levels so the selection survives app restart (#1028).
-                const allLevels: Record<string, string> = {};
-                Object.entries(updatedSessions).forEach(([id, sess]) => {
-                    if (sess.effortLevel) {
-                        allLevels[id] = sess.effortLevel;
-                    }
-                });
-                saveSessionEffortLevels(allLevels);
-
-                return {
-                    ...state,
-                    sessions: updatedSessions,
-                };
-            }),
+        ...sessionPreferenceActions(set, buildCurrentViewStateMap),
         markSessionViewed: (sessionId: string) =>
             set((state) => {
                 const session = state.sessions[sessionId];

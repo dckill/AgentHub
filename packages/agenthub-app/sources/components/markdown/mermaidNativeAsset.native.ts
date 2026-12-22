@@ -6,7 +6,7 @@ let scriptPromise: Promise<string> | null = null;
 export function loadBundledMermaidScript(): Promise<string> {
     if (!scriptPromise) {
         scriptPromise = (async () => {
-            const asset = Asset.fromModule(require('@/assets/vendor/mermaid-11.16.0.mermaidjs'));
+            const asset = Asset.fromModule(require('@/assets/vendor/mermaid-11.16.1.mermaidjs'));
             await asset.downloadAsync();
             const uri = asset.localUri ?? asset.uri;
             if (!uri) {

@@ -5,61 +5,39 @@ import Constants from 'expo-constants';
 import { apiSocket, getAgentHubClientId } from '@/sync/apiSocket';
 import type { AuthCredentials } from '@/auth/tokenStorage';
 import { Encryption } from '@/sync/encryption/encryption';
-import { decodeBase64 } from '@/encryption/base64';
-import { encryptBlob } from '@/encryption/blob';
 import { storage } from './storage';
 import { ApiMessage } from './apiTypes';
 import type { ApiEphemeralActivityUpdate } from './apiTypes';
-import { Session, Machine } from './storageTypes';
+import { Session } from './storageTypes';
 import { InvalidateSync } from '@/utils/sync';
 import { ActivityUpdateAccumulator } from './reducer/activityUpdateAccumulator';
 import { randomUUID } from 'expo-crypto';
-import { getOrCreateDeviceId } from './deviceIdentity';
-import { claimSessionControl, getSessionControl } from './sessionControlApi';
-import { ensureSendControl } from './sendControlLifecycle';
-import { buildUserMessageContent } from './sendMessageContent';
-import { enqueueUploadedAttachments } from './sendAttachmentApplication';
-import { enqueueTextMessage } from './sendTextMessageApplication';
-import { resolveSentFrom } from './sendMessagePlatform';
-import { completeSendMessage } from './sendMessageCompletion';
+import { getSessionControl } from './sessionControlApi';
 import { sessionControlStore } from './sessionControlStore';
 import * as Notifications from 'expo-notifications';
 import { syncCurrentPushToken } from './pushRegistration';
 import { Platform, AppState, type AppStateStatus } from 'react-native';
-import { isRunningOnMac } from '@/utils/platform';
-import { NormalizedMessage, normalizeRawMessage } from './typesRaw';
+import { NormalizedMessage } from './typesRaw';
 import { Settings, settingsDefaults } from './settings';
-import { Profile } from './profile';
 import { loadPendingSettings, savePendingSettings } from './persistence';
-import { trackMessageSent } from '@/track';
-import type { MessageSentSource } from '@/track';
 import { parseToken } from '@/utils/parseToken';
 import { getServerUrl } from './serverConfig';
 import { log } from '@/log';
 import { gitStatusSync } from './gitStatusSync';
 import { projectManager } from './projectManager';
-import { Message } from './typesMessage';
 import { EncryptionCache } from './encryption/encryptionCache';
-import { systemPrompt } from './prompt/systemPrompt';
-import { fetchArtifact, createArtifact, updateArtifact } from './apiArtifacts';
-import { DecryptedArtifact, Artifact } from './artifactTypes';
+import { DecryptedArtifact } from './artifactTypes';
 import { ArtifactEncryption } from './encryption/artifactEncryption';
-import { matchesTakeoverModes, type TakeoverModes } from './sessionModes';
-import { resolveSendMessageContext } from './sendMessageContext';
 import { MessageIngestService } from './messageIngestService';
 import { encryptedOutboxStorage } from './persistence';
-import { OutboxService, type OutboxMessage } from './outboxService';
-import { AccountLifecycle, type AccountRequest } from './accountLifecycle';
+import { OutboxService } from './outboxService';
+import { AccountLifecycle } from './accountLifecycle';
 import { fileSearchCache } from './suggestionFile';
 import { useFileTransferStore } from './fileTransferStore';
 import { httpClient } from './authenticatedHttpClient';
-import { createAbortScope } from './httpClient';
 import { PaginationRetryGuard } from './paginationRetryGuard';
 import { classifySessionMessageLoadError } from './sessionMessageLoadState';
-import { requestAttachmentUpload, uploadEncryptedAttachment } from './apiAttachments';
-import { uploadImageAttachments } from './sendAttachmentUploadApplication';
 import { DataKeyRegistry } from './dataKeyRegistry';
-import { areArtifactSessionsEqual } from './artifactSessions';
 import { MessagePaginationState } from './messagePaginationState';
 import { runActivityFlushLifecycle } from './activityFlushLifecycle';
 import { cleanupDeletedSession } from './sessionDeleteCleanup';
@@ -74,10 +52,6 @@ import { decryptSessionSnapshot, type SessionSnapshotRecord } from './sessionSna
 import { loadSessionSnapshot } from './sessionSnapshotLoadLifecycle';
 import { type MachineSnapshotRecord } from './machineSnapshotApplication';
 import { runSessionOlderMessagesFetch } from './sessionOlderMessagesFetchLifecycle';
-import { runArtifactBodyFetch, runArtifactCreate, runArtifactUpdate } from './artifactCrudLifecycle';
-import { applyArtifactBodyFetch } from './artifactBodyFetchApplication';
-import { applyArtifactCreate } from './artifactCreateApplication';
-import { applyArtifactUpdateRequest } from './artifactUpdateRequestApplication';
 import { decodeAccountSettingsSnapshot } from './accountSettingsSnapshot';
 import { applyServerSettings as applyServerSettingsSnapshot } from './serverSettingsApplication';
 import { applyLocalSettingsUpdate } from './settingsLocalUpdateLifecycle';
@@ -93,12 +67,9 @@ import { BackgroundSendWatchdog } from './backgroundSendWatchdog';
 import { retrySessionMessages, runSessionVisibility } from './sessionVisibilityLifecycle';
 import { applyAppStateChange } from './appStateLifecycle';
 import { subscribeAppStateListener } from './appStateSubscriptionLifecycle';
-import { prepareSendMessage } from './sendMessagePreparation';
-import { dispatchSendMessage } from './sendMessageDispatch';
 import { createAccountSyncs, initializeAccountSyncs } from './syncStartupLifecycle';
 import { stopAccountSyncs } from './syncAccountLifecycle';
 import { shutdownAccount } from './syncShutdownLifecycle';
-import { runArtifactListSync } from './artifactListSyncLifecycle';
 import { bindSyncRealtimeEvents } from './syncRealtimeSubscriptionLifecycle';
 import { SnapshotRetry } from './snapshotRetry';
 import { runSessionSnapshotSync } from './sessionSnapshotSyncLifecycle';
@@ -106,7 +77,6 @@ import { createSessionSnapshotPageFetcher } from './sessionSnapshotPageRequest';
 import { runMachineSnapshotSync } from './machineSnapshotSyncLifecycle';
 import { runSettingsSyncLifecycle } from './settingsSyncLifecycle';
 import { runSessionOutboxLifecycle } from './sessionOutboxLifecycle';
-import { runSendMessageLifecycle } from './sendMessageLifecycle';
 import { createSyncRealtimeUpdateContexts } from './syncRealtimeUpdateContext';
 import { createSyncEphemeralUpdateContext } from './syncEphemeralUpdateContext';
 import { createArtifactOperations } from './artifactOperations';
@@ -116,26 +86,8 @@ type V3GetSessionMessagesResponse = {
     hasMore: boolean;
 };
 
-type SendMessageOptions = {
-    takeoverModes?: TakeoverModes;
-    onAttachmentFailure?: (index: number) => void;
-    displayText?: string;
-    fileReferences?: string[];
-    images?: Array<{
-        data: string;
-        mimeType: string;
-        name?: string;
-        width?: number;
-        height?: number;
-    }>;
-    source?: MessageSentSource;
-};
-
-export type SendMessageResult = {
-    sent: boolean;
-    failedAttachments: number;
-    controlDenied?: boolean;
-};
+import { sendSessionMessage, type SendMessageOptions, type SendMessageResult } from './sendSessionMessage';
+export type { SendMessageResult } from './sendSessionMessage';
 
 type ApiSessionRecord = SessionSnapshotRecord;
 
@@ -556,160 +508,23 @@ class Sync {
 
     async sendMessage(sessionId: string, text: string, options?: SendMessageOptions): Promise<SendMessageResult> {
         const generation = this.requireAccountGeneration();
-        const isCurrent = () => this.accountLifecycle.isCurrent(generation);
-        const initialFailureCount = options?.images?.length ?? 0;
-        return runSendMessageLifecycle({
-            isCurrent,
-            prepare: async () => {
-                const preparation = await prepareSendMessage({
-                    initialControl: sessionControlStore.getState().get(sessionId),
-                    ensureControl: (initial) =>
-                        ensureSendControl({
-                            initial,
-                            getCurrent: () => sessionControlStore.getState().get(sessionId),
-                            getRemoteState: () => getSessionControl(sessionId),
-                            claimRemote: () => claimSessionControl(sessionId),
-                            apply: (state) => sessionControlStore.getState().apply(state),
-                            isCurrent,
-                        }),
-                    getEncryption: () => this.encryption.getSessionEncryption(sessionId),
-                    getSession: () => storage.getState().sessions[sessionId],
-                    initialFailureCount,
-                    onControlError: (error) =>
-                        console.warn('Failed to establish session control before sending:', error),
-                    isCurrent,
-                });
-                if (preparation.kind === 'control-denied') {
-                    return {
-                        kind: 'failed' as const,
-                        result: { sent: false, failedAttachments: 0, controlDenied: true },
-                    };
-                }
-                if (preparation.kind === 'missing-encryption') {
-                    console.error(`Session ${sessionId} not found`);
-                    return {
-                        kind: 'failed' as const,
-                        result: { sent: false, failedAttachments: preparation.failedAttachments },
-                    };
-                }
-                if (preparation.kind === 'missing-session') {
-                    console.error(`Session ${sessionId} not found in storage`);
-                    return {
-                        kind: 'failed' as const,
-                        result: { sent: false, failedAttachments: preparation.failedAttachments },
-                    };
-                }
-                return { kind: 'ready' as const, value: preparation };
+        return sendSessionMessage(
+            {
+                accountLifecycle: this.accountLifecycle,
+                getEncryption: () => this.encryption,
+                getCredentials: () => this.credentials,
+                enqueueMessages: (id, messages) => this.enqueueMessages(id, messages),
+                outbox: this.outbox,
+                backgroundSendWatchdog: this.backgroundSendWatchdog,
+                isActive: () => this.appState === 'active',
+                invalidate: () => this.getSendSync(sessionId).invalidate(),
+                hasPendingOutboxMessages: () => this.hasPendingOutboxMessages(),
             },
-            dispatch: async ({ encryption, session }) => {
-                const { permissionMode, model, effort, displayText, fileReferences, images, source } =
-                    resolveSendMessageContext({
-                        session: options?.takeoverModes ? { ...session, ...options.takeoverModes } : session,
-                        options,
-                    });
-                if (
-                    options?.takeoverModes &&
-                    !matchesTakeoverModes(options.takeoverModes, { permissionMode, model, effort })
-                ) {
-                    return { sent: false, failedAttachments: 0 };
-                }
-
-                const sentFrom = resolveSentFrom(Platform.OS, Platform.OS === 'ios' && isRunningOnMac());
-                const batch: OutboxMessage[] = [];
-                const projected: NormalizedMessage[] = [];
-                return dispatchSendMessage({
-                    text,
-                    images,
-                    context: {
-                        displayText,
-                        fileReferences,
-                        sentFrom,
-                        permissionMode,
-                        model,
-                        effort,
-                        source,
-                        metadata: session.metadata,
-                    },
-                    uploadAttachments: async (imageInputs) =>
-                        this.accountLifecycle.runRequest(generation, async (request) =>
-                            uploadImageAttachments({
-                                sessionId,
-                                images: imageInputs,
-                                onFailure: options?.onAttachmentFailure,
-                                credentials: this.credentials,
-                                blobKey: this.encryption.getSessionBlobKey(sessionId),
-                                decodeBase64,
-                                encryptBlob,
-                                requestUpload: requestAttachmentUpload,
-                                uploadEncrypted: uploadEncryptedAttachment,
-                                logFailure: (message) => {
-                                    if (message.startsWith('Upload unavailable for session')) {
-                                        log.log(`[attachments] ${message}`);
-                                    } else {
-                                        log.log(`[attachments] Image upload failed (${message})`);
-                                    }
-                                },
-                                isCurrent,
-                                signal: request.signal,
-                            }),
-                        ),
-                    enqueueAttachments: (attachments) =>
-                        enqueueUploadedAttachments({
-                            sessionId,
-                            attachments,
-                            createId: randomUUID,
-                            now: Date.now,
-                            encryptRawRecord: (record) => encryption.encryptRawRecord(record),
-                            normalizeRawMessage,
-                            enqueueMessages: (_id, messages) => projected.push(...messages),
-                            enqueueOutbox: (_id, message) => batch.push(message),
-                            isCurrent,
-                        }),
-                    buildContent: (context, uploaded) =>
-                        buildUserMessageContent({
-                            imageReferences: uploaded.map(({ ref, name }) => ({ ref, name })),
-                            text,
-                            displayText: context.displayText,
-                            fileReferences: context.fileReferences,
-                            sentFrom: context.sentFrom,
-                            turnOriginDevice: getOrCreateDeviceId(),
-                            permissionMode: context.permissionMode,
-                            model: context.model,
-                            effort: context.effort,
-                            appendSystemPrompt: systemPrompt,
-                        }),
-                    enqueueText: (content) =>
-                        enqueueTextMessage({
-                            sessionId,
-                            content,
-                            createId: randomUUID,
-                            now: Date.now,
-                            encryptRawRecord: (record) => encryption.encryptRawRecord(record),
-                            normalizeRawMessage,
-                            enqueueMessages: (_id, messages) => projected.push(...messages),
-                            enqueueOutbox: (_id, message) => batch.push(message),
-                            isCurrent,
-                        }).then(() => undefined),
-                    complete: () => {
-                        this.outbox.enqueueGroup(sessionId, batch);
-                        this.enqueueMessages(sessionId, projected);
-                        completeSendMessage({
-                            source,
-                            metadata: session.metadata,
-                            track: trackMessageSent,
-                            invalidate: () => this.getSendSync(sessionId).invalidate(),
-                            startWatchdog: () =>
-                                this.backgroundSendWatchdog.maybeStart({
-                                    isWeb: Platform.OS === 'web',
-                                    isActive: this.appState === 'active',
-                                    hasPending: this.hasPendingOutboxMessages(),
-                                }),
-                        });
-                    },
-                    isCurrent,
-                });
-            },
-        });
+            generation,
+            sessionId,
+            text,
+            options,
+        );
     }
 
     /** Server sent us settings — merge any pending local changes on top, then apply as one update. */

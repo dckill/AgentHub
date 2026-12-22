@@ -42,16 +42,13 @@ describe('Tauri production security policy', () => {
         const cargo = readFileSync(resolve(appRoot, 'src-tauri/Cargo.toml'), 'utf8');
         const toolchain = readFileSync(resolve(appRoot, 'src-tauri/rust-toolchain.toml'), 'utf8');
 
-        expect(cargo).toContain('rust-version = "1.85"');
+        expect(cargo).toContain('rust-version = "1.97"');
         expect(cargo).toContain('custom-protocol = ["tauri/custom-protocol"]');
-        expect(toolchain).toContain('channel = "1.85.1"');
+        expect(toolchain).toContain('channel = "1.97.0"');
     });
 
     it('patches Unistyles dynamic CSS updates for WebKitGTK compatibility', () => {
-        const patchScript = readFileSync(
-            resolve(appRoot, '../../patches/fix-unistyles-webkit-style-tag.cjs'),
-            'utf8',
-        );
+        const patchScript = readFileSync(resolve(appRoot, '../../patches/fix-unistyles-webkit-style-tag.cjs'), 'utf8');
         const rootPostinstall = readFileSync(resolve(appRoot, '../../scripts/postinstall.cjs'), 'utf8');
 
         expect(patchScript).toContain('this.styleTag.textContent = this.getStyles()');

@@ -10,8 +10,8 @@
     "@prisma/adapter-pg": "7.10.0",
     "@prisma/client": "7.10.0",
     "@socket.io/redis-streams-adapter": "^0.2.2",
-    "fastify": "^5.8.5",
-    "fastify-type-provider-zod": "^4.0.2",
+    "fastify": "5.12.6",
+    "fastify-type-provider-zod": "7.0.0",
     "ioredis": "^5.6.1",
     "minio": "^8.0.7",
     "pglite-prisma-adapter": "0.7.2",
@@ -22,13 +22,29 @@
     "reflect-metadata": "^0.2.2",
     "socket.io": "^4.8.1",
     "tweetnacl": "^1.0.3",
-    "zod": "3.25.76"
+    "zod": "4.6.6"
   },
   "pnpm": {
     "dependenciesMeta": {
       "@artsum/agenthub-wire": {
         "injected": true
       }
+    },
+    "overrides": {
+      "fast-uri@3": "3.1.9",
+      "fast-uri@4": "4.2.3",
+      "engine.io": "6.6.13",
+      "find-my-way": "9.7.0",
+      "ws@8": "8.23.0",
+      "decode-uri-component": "0.5.1",
+      "fast-copy": "4.1.0",
+      "stream-json": "3.7.0",
+      "zod": "4.6.6",
+      "fast-xml-parser": "5.12.1",
+      "semver@7": "7.8.6"
+    },
+    "patchedDependencies": {
+      "minio@8.0.7": "../../patches/minio@8.0.7.patch"
     }
   }
 }

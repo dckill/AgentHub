@@ -134,13 +134,13 @@ describe("Claude runtime licensing boundary", () => {
     expect(sdkSource).not.toContain("@anthropic-ai/claude-agent-sdk");
 
     const providerManifest = readManifest("scripts/provider-tools/package.json");
-    expect(providerManifest.dependencies?.["@anthropic-ai/claude-code"]).toBe("2.1.207");
+    expect(providerManifest.dependencies?.["@anthropic-ai/claude-code"]).toBe("2.1.251");
   });
 
   it("installs every protected provider executable from a frozen integrity lock", () => {
     const providerManifest = readManifest("scripts/provider-tools/package.json");
     expect(providerManifest.dependencies).toEqual({
-      "@anthropic-ai/claude-code": "2.1.207",
+      "@anthropic-ai/claude-code": "2.1.251",
       "@openai/codex": "0.144.1",
     });
     expect(providerManifest.pnpm?.onlyBuiltDependencies).toEqual([

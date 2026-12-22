@@ -21,11 +21,13 @@ vi.mock('expo-store-review', () => ({
 }));
 
 vi.mock('react-native-mmkv', () => ({
-    MMKV: vi.fn(() => ({
-        getString: (key: string) => localValues.get(key),
-        set: (key: string, value: string) => localValues.set(key, value),
-        delete: (key: string) => localValues.delete(key),
-    })),
+    MMKV: vi.fn(function () {
+        return {
+            getString: (key: string) => localValues.get(key),
+            set: (key: string, value: string) => localValues.set(key, value),
+            delete: (key: string) => localValues.delete(key),
+        };
+    }),
 }));
 
 vi.mock('@/modal', () => ({
@@ -88,7 +90,7 @@ describe('requestReview', () => {
         requestReview();
         await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
 
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
         expect(confirmMock).toHaveBeenCalledTimes(1);
     });
 
@@ -97,7 +99,7 @@ describe('requestReview', () => {
         const { requestReview } = await import('./requestReview');
 
         requestReview();
-        await new Promise(resolve => setTimeout(resolve, 0));
+        await new Promise((resolve) => setTimeout(resolve, 0));
 
         expect(confirmMock).not.toHaveBeenCalled();
     });

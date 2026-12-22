@@ -82,10 +82,11 @@ describe('authenticated core page accessibility boundary', () => {
 
     it('keeps picker options named and removes click-away surfaces from Tab order', () => {
         const screen = read('app/(app)/new/index.tsx');
+        const controls = read('components/NewSessionSetupControls.tsx');
 
-        expect(screen).toContain('accessibilityRole="radio"');
-        expect(screen).toContain('accessibilityState={{ checked: isSelected }}');
-        expect(screen).toContain('aria-checked={isSelected}');
+        expect(controls).toContain('accessibilityRole="radio"');
+        expect(controls).toContain('accessibilityState={{ checked: isSelected }}');
+        expect(controls).toContain('aria-checked={isSelected}');
         expect(screen).toContain('<ChoiceSheet');
         expect(read('components/ChoiceSheet.tsx')).toMatch(
             /Click-away backdrop[\s\S]{0,500}accessible=\{false\}[\s\S]{0,160}tabIndex=\{-1\}/,

@@ -4,14 +4,14 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const appRoot = resolve(__dirname, '../../..');
-const assetPath = resolve(appRoot, 'sources/assets/vendor/mermaid-11.16.0.mermaidjs');
+const assetPath = resolve(appRoot, 'sources/assets/vendor/mermaid-11.16.1.mermaidjs');
 
 describe('bundled Native Mermaid asset', () => {
-    it('ships the exact audited Mermaid 11.16.0 browser bundle for offline rendering', () => {
+    it('ships the exact audited Mermaid 11.16.1 browser bundle for offline rendering', () => {
         expect(existsSync(assetPath)).toBe(true);
         const digest = createHash('sha384').update(readFileSync(assetPath)).digest('base64');
-        expect(digest).toBe('T/0lMUdJpd2S1ZHtRiofG3htU3xPCrFVeAQ1UUE2TJwlEJSV5NUwn30kP28n238E');
-        expect(JSON.parse(readFileSync(require.resolve('mermaid/package.json'), 'utf8')).version).toBe('11.16.0');
+        expect(digest).toBe('aBQXj4hK6Jm05i7aQAsUV3bLdSUrHX1BGYfMB0166TtWt/RRaw+h0Eelme9OCOvy');
+        expect(JSON.parse(readFileSync(require.resolve('mermaid/package.json'), 'utf8')).version).toBe('11.16.1');
         const installedDigest = createHash('sha384')
             .update(readFileSync(require.resolve('mermaid/dist/mermaid.min.js')))
             .digest('base64');

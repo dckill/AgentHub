@@ -8,7 +8,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const zlib = require('zlib');
 const tar = require('tar');
 const os = require('os');
 const packageJson = require('../package.json');
@@ -116,19 +115,11 @@ async function unpackArchive(archivePath, destination, platform = os.platform())
     if (!archiveStats.isFile() || archiveStats.isSymbolicLink()) {
         throw new Error(`Bundled tool archive must be a regular file: ${archivePath}`);
     }
-    await new Promise((resolve, reject) => {
-        fs.createReadStream(archivePath)
-            .on('error', reject)
-            .pipe(zlib.createGunzip())
-            .on('error', reject)
-            .pipe(tar.extract({
-                cwd: destination,
-                preserveMode: true,
-                preserveOwner: false,
-                strict: true,
-            }))
-            .on('finish', resolve)
-            .on('error', reject);
+    await tar.extract({
+        file: archivePath,
+        cwd: destination,
+        preserveOwner: false,
+        strict: true,
     });
 
     if (platform !== 'win32') {

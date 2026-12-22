@@ -6,7 +6,7 @@ authors = ["you"]
 license = ""
 repository = ""
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.97"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -27,3 +27,6 @@ log = "0.4"
 tauri = { version = "2.8.2", features = [] }
 tauri-plugin-log = "2"
 keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
+
+[patch.crates-io]
+glib = { path = "../../../patches/rust/glib-0.18.5" }

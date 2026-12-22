@@ -48,7 +48,7 @@
   },
   "dependencies": {
     "@artsum/agenthub-wire": "workspace:*",
-    "axios": "^1.16.0",
+    "axios": "1.20.0",
     "chalk": "^5.6.2",
     "commander": "^13.1.0",
     "qrcode-terminal": "^0.12.0",
@@ -62,7 +62,7 @@
     "release-it": "^19.0.6",
     "tsx": "^4.20.6",
     "typescript": "5.9.3",
-    "vitest": "^3.2.6"
+    "vitest": "4.1.12"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org"

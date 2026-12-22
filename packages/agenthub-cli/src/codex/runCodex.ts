@@ -1,3 +1,4 @@
+import { createCodexMessageMode } from './codexMessageMode';
 import { CodexRuntime,type Launch } from '../native/codexRuntime';
 import { reportSchema } from '../native/runtime';
 import { elicit } from '../native/interaction';
@@ -12,10 +13,8 @@ import { DiffProcessor } from './utils/diffProcessor';
 import { randomUUID } from 'node:crypto';
 import { ensureCodexInstalled } from './ensureCodexInstalled';
 import { logger } from '@/ui/logger';
-import { Credentials, readSettings } from '@/persistence';
+import { Credentials,readSettings } from '@/persistence';
 import { initialMachineMetadata } from '@/daemon/run';
-import { configuration } from '@/configuration';
-import packageJson from '../../package.json';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
 import { projectPath } from '@/projectPath';
 import { join } from 'node:path';
@@ -23,9 +22,8 @@ import { createSessionMetadata } from '@/utils/createSessionMetadata';
 import { startAgentHubServer } from '@/claude/utils/startAgentHubServer';
 import { MessageBuffer } from "@/ui/ink/messageBuffer";
 import { CodexDisplay } from "@/ui/ink/CodexDisplay";
-import { trimIdent } from "@/utils/trimIdent";
 import { notifyDaemonSessionStarted } from "@/daemon/controlClient";
-import { encodeBase64, decodeBase64 } from '@/api/encryption';
+import { encodeBase64,decodeBase64 } from '@/api/encryption';
 import type { Session as ApiSession } from '@/api/types';
 import { registerKillSessionHandler } from "@/claude/registerKillSessionHandler";
 import { connectionState } from '@/utils/serverConnectionErrors';
@@ -33,30 +31,30 @@ import { setupOfflineReconnection } from '@/utils/setupOfflineReconnection';
 import type { ApiSessionClient } from '@/api/apiSession';
 import { resolveCodexExecutionPolicy } from './executionPolicy';
 import {
-    closeCodexTurnWithStatus,
-    mapCodexMcpMessageToSessionEnvelopes,
-    mapCodexThreadItemToSessionEnvelopes,
-    mapCodexProcessorMessageToSessionEnvelopes,
+closeCodexTurnWithStatus,
+mapCodexMcpMessageToSessionEnvelopes,
+mapCodexThreadItemToSessionEnvelopes,
+mapCodexProcessorMessageToSessionEnvelopes,
 } from './utils/sessionProtocolMapper';
 import { resumeExistingThread } from './resumeExistingThread';
 import { createOfficialCodexThreadSync } from './officialThreadSync';
 import { emitReadyIfIdle } from './emitReadyIfIdle';
 import { discoverCodexSkillCommands } from './codexSkills';
 import {
-    codexGoalActionCapabilities,
-    mapCodexGoalEventToAgentGoalStatus,
-    parseCodexGoalActionParams,
-    parseCodexGoalCommand,
-    type CodexGoalCommand,
+codexGoalActionCapabilities,
+mapCodexGoalEventToAgentGoalStatus,
+parseCodexGoalActionParams,
+parseCodexGoalCommand,
+type CodexGoalCommand,
 } from './codexGoalStatus';
-import { routeCodexUserMessage, cancelCodexRoutes, hasPendingCodexRoutes } from './routeCodexUserMessage';
-import { createRunnerShutdownCoordinator, type RunnerShutdownCoordinator } from '@/sessionProtocol/RunnerShutdownCoordinator';
-import { registerRunnerFatalHandlers, registerRunnerSignalHandlers } from '@/sessionProtocol/processSignalHandlers';
-import { createEnvelope, type SessionEnvelope } from '@artsum/agenthub-wire';
-import { enqueueCodexUserText, isCodexClearText } from './codexClearCommand';
+import { routeCodexUserMessage,cancelCodexRoutes,hasPendingCodexRoutes } from './routeCodexUserMessage';
+import { createRunnerShutdownCoordinator,type RunnerShutdownCoordinator } from '@/sessionProtocol/RunnerShutdownCoordinator';
+import { registerRunnerFatalHandlers,registerRunnerSignalHandlers } from '@/sessionProtocol/processSignalHandlers';
+import { createEnvelope,type SessionEnvelope } from '@artsum/agenthub-wire';
+import { enqueueCodexUserText,isCodexClearText } from './codexClearCommand';
 import { prepareCodexInlineImageInputs } from './utils/imageInput';
 
-import { buildCodexMessageModeHash, buildCodexTurnPrompt, describeCodexFailure, shouldTerminateCodexSessionAfterError } from './codexRunnerHelpers';
+import { buildCodexMessageModeHash,buildCodexTurnPrompt,describeCodexFailure,shouldTerminateCodexSessionAfterError } from './codexRunnerHelpers';
 export { buildCodexMessageModeHash, buildCodexTurnPrompt, shouldTerminateCodexSessionAfterError } from './codexRunnerHelpers';
 
 /**
@@ -215,27 +213,7 @@ export async function runCodex(opts: {
 
     const messageQueue = new MessageQueue2<EnhancedMode>(buildCodexMessageModeHash);
 
-    // Track current overrides to apply per message
-    // Use shared PermissionMode type from api/types for cross-agent compatibility
-    let currentPermissionMode: import('@/api/types').PermissionMode | undefined = opts.initialPermissionMode;
-    let currentModel: string | undefined = opts.initialModel;
-    let currentEffort: string | undefined;
-    let currentAppendSystemPrompt: string | undefined;
-
-    // Valid Codex permission modes from remote messages. Matches the modes
-    // the mobile UI exposes for Codex sessions (see modelModeOptions.ts:
-    // getCodexPermissionModes). Anything outside this set is silently ignored — the
-    // previous code blindly cast `message.meta.permissionMode as PermissionMode`
-    // at runtime, meaning a crafted value like `'totally_unsafe'` would be
-    // accepted and then fall through to the `default` branch in
-    // resolveCodexExecutionPolicy() — or worse, an attacker-chosen valid value
-    // could escalate sandbox scope (issue #1092).
-    const VALID_REMOTE_PERMISSION_MODES: readonly PermissionMode[] = [
-        'default',
-        'read-only',
-        'safe-yolo',
-        'yolo',
-    ];
+    const messageMode = createCodexMessageMode(opts.initialPermissionMode, opts.initialModel);
 
     const seenCodexEnvelopeIds = new Set<string>();
     const observedCodexEnvelopes = new Map<string, SessionEnvelope>();
@@ -262,52 +240,7 @@ export async function runCodex(opts: {
             }));
         }
 
-        // Resolve permission mode (validate against Codex-native modes)
-        let messagePermissionMode = currentPermissionMode;
-        if (message.meta?.permissionMode) {
-            const incoming = message.meta.permissionMode as PermissionMode;
-            if (VALID_REMOTE_PERMISSION_MODES.includes(incoming)) {
-                messagePermissionMode = incoming;
-                currentPermissionMode = messagePermissionMode;
-                logger.debug(`[Codex] Permission mode updated from user message to: ${currentPermissionMode}`);
-            } else {
-                logger.debug(`[Codex] Ignoring invalid permission mode from user message: ${String(message.meta.permissionMode)}`);
-            }
-        } else {
-            logger.debug(`[Codex] User message received with no permission mode override, using current: ${currentPermissionMode ?? 'default (effective)'}`);
-        }
-
-        // Resolve model; explicit null resets to default (undefined)
-        let messageModel = currentModel;
-        if (message.meta?.hasOwnProperty('model')) {
-            messageModel = message.meta.model || undefined;
-            currentModel = messageModel;
-            logger.debug(`[Codex] Model updated from user message: ${messageModel || 'reset to default'}`);
-        } else {
-            logger.debug(`[Codex] User message received with no model override, using current: ${currentModel || 'default'}`);
-        }
-
-        let messageEffort = currentEffort;
-        if (message.meta?.hasOwnProperty('effort')) {
-            messageEffort = message.meta.effort || undefined;
-            currentEffort = messageEffort;
-            logger.debug(`[Codex] Reasoning effort updated from user message: ${messageEffort || 'reset to default'}`);
-        }
-
-        let messageAppendSystemPrompt = currentAppendSystemPrompt;
-        if (message.meta?.hasOwnProperty('appendSystemPrompt')) {
-            messageAppendSystemPrompt = message.meta.appendSystemPrompt || undefined;
-            currentAppendSystemPrompt = messageAppendSystemPrompt;
-        }
-
-        const enhancedMode: EnhancedMode = {
-            permissionMode: messagePermissionMode || 'default',
-            model: messageModel,
-            effort: messageEffort,
-            clientUserMessageId: message.localKey,
-            appendSystemPrompt: messageAppendSystemPrompt,
-            images: message.meta?.images,
-        };
+        const enhancedMode: EnhancedMode = messageMode.resolve(message);
         if (isClearCommand) {
             cancelCodexRoutes(messageQueue);
             if (message.localKey) session.recordInputDelivery?.({id:message.localKey,status:'received'});
@@ -696,7 +629,7 @@ export async function runCodex(opts: {
     runtime=client.runtime=new CodexRuntime(()=>session,(action,generation,reauthorize)=>{
         if(thinking || hasPendingCodexRoutes(messageQueue) || messageQueue.size() || client.turnId)throw new Error('Codex busy');
         messageQueue.push(action.type==='review'?'代码审查':'执行排队消息',{
-            permissionMode:currentPermissionMode??'default',nativeLaunch:{action,generation,reauthorize},
+            permissionMode:messageMode.permissionMode??'default',nativeLaunch:{action,generation,reauthorize},
         },{separate:true});
     },updateCodexGoalState);
     const handleCodexGoalCommand = async (
@@ -839,7 +772,7 @@ export async function runCodex(opts: {
                 messageBuffer.addMessage('Turn aborted', 'status');
             }
         } else if (msg.type === 'token_count') {
-            session.sendTokenCountUsageData('codex', msg as Record<string, unknown>, currentModel);
+            session.sendTokenCountUsageData('codex', msg as Record<string, unknown>, messageMode.model);
         }
 
         if (msg.type === 'task_started') {

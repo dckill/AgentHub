@@ -280,8 +280,13 @@ const spawnSessionResultSchema = z.union([
   z.object({ type: z.literal('error'), errorMessage: z.string() }),
 ]);
 
-const forkResultSchema = (idField: 'newClaudeSessionId' | 'newCodexThreadId') => z.union([
-  z.object({ type: z.literal('success'), [idField]: z.string() }),
+const claudeForkResultSchema = z.union([
+  z.object({ type: z.literal('success'), newClaudeSessionId: z.string() }),
+  z.object({ type: z.literal('error'), errorMessage: z.string() }),
+]);
+
+const codexForkResultSchema = z.union([
+  z.object({ type: z.literal('success'), newCodexThreadId: z.string() }),
   z.object({ type: z.literal('error'), errorMessage: z.string() }),
 ]);
 
@@ -537,7 +542,7 @@ const commonRpcMethodSchemas = {
   },
   'claude-fork-session': {
     request: z.object({ directory: z.string(), claudeSessionId: z.string() }),
-    response: forkResultSchema('newClaudeSessionId'),
+    response: claudeForkResultSchema,
   },
   'claude-list-rewind-points': {
     request: z.object({ directory: z.string(), claudeSessionId: z.string() }),
@@ -548,11 +553,11 @@ const commonRpcMethodSchemas = {
   },
   'claude-duplicate-session': {
     request: z.object({ directory: z.string(), claudeSessionId: z.string(), cutAfterUuid: z.string() }),
-    response: forkResultSchema('newClaudeSessionId'),
+    response: claudeForkResultSchema,
   },
   'codex-fork-thread': {
     request: z.object({ directory: z.string(), codexThreadId: z.string() }),
-    response: forkResultSchema('newCodexThreadId'),
+    response: codexForkResultSchema,
   },
   'codex-list-rewind-points': {
     request: z.object({ directory: z.string().optional(), codexThreadId: z.string() }),
@@ -563,7 +568,7 @@ const commonRpcMethodSchemas = {
   },
   'codex-duplicate-thread': {
     request: z.object({ directory: z.string(), codexThreadId: z.string(), cutAfterItemId: z.string(), includeAnswer: z.boolean().optional(), operationId: z.string().uuid().optional() }),
-    response: forkResultSchema('newCodexThreadId'),
+    response: codexForkResultSchema,
   },
   'codex-list-models': {
     request: z.object({

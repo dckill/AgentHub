@@ -27,7 +27,7 @@ describe('web keyboard activation', () => {
             'components/ScaleSlider.tsx',
             'components/glass/SegmentedControl.tsx',
             'components/usage/UsagePanel.tsx',
-            'app/(app)/new/index.tsx',
+            'components/NewSessionSetupControls.tsx',
         ];
 
         for (const file of files) {
