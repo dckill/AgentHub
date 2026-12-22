@@ -51,6 +51,9 @@ yarn-error.*
 CLAUDE.local.md
 CLAUDE.md
 .claude/CLAUDE.md
+!/CLAUDE.md
+!/packages/agenthub-cli/CLAUDE.md
+!/packages/agenthub-server/deploy/integration-tests/CLAUDE.md
 
 .dev/worktree/*
 .worktrees/
@@ -82,10 +85,3 @@ agenthub-workspaces/
 /packages/agenthub-app/coverage/
 /packages/agenthub-app/reports/
 /artifacts/
-
-# Public snapshots keep raw internal evidence and machine diagnostics in the
-# private GitLab repository.
-/docs/audits/evidence/
-/reports/
-/packages/agenthub-cli/.env.dev
-/packages/agenthub-cli/.env.integration-test

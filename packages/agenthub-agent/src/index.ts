@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { supportedAgentSchema } from '@artsum/agenthub-wire';
 import { Command } from 'commander';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
@@ -10,13 +11,13 @@ import type { Credentials } from './credentials';
 import { authLogin, authLogout, authStatus } from './auth';
 import { listSessions, listActiveSessions, createSession, getSessionMessages, listMachines } from './api';
 import type { DecryptedMachine, DecryptedSession } from './api';
-import { resumeSessionOnMachine, spawnSessionOnMachine, type SupportedAgent } from './machineRpc';
+import { requestCodexReview, resumeSessionOnMachine, spawnSessionOnMachine, type SupportedAgent } from './machineRpc';
 import { SessionClient } from './session';
 import { formatMachineTable, formatSessionTable, formatSessionStatus, formatMessageHistory, formatJson } from './output';
 
 // --- Helpers ---
 
-const SUPPORTED_AGENTS: SupportedAgent[] = ['claude', 'codex'];
+const SUPPORTED_AGENTS = supportedAgentSchema.options;
 
 function resolveByPrefix<T extends { id: string }>(items: T[], value: string, label: string): T {
     if (!value || value.trim().length === 0) {
@@ -232,15 +233,40 @@ program
     });
 
 program
+    .command('review')
+    .description('Request one read-only Codex review of a completed Claude delivery on its machine')
+    .argument('<session-id>', 'Claude session ID or prefix')
+    .requiredOption('--base <commit>', 'Base commit SHA')
+    .requiredOption('--summary <text>', 'Delivery summary')
+    .option('--digest <sha256>', 'Digest from the preview for this exact delivery and tracked diff')
+    .option('--confirm', 'Send the reviewed snapshot to the local Codex account')
+    .action(async (sessionId: string, opts: { base: string; summary: string; confirm?: boolean; digest?: string }) => {
+        if (!!opts.confirm !== !!opts.digest) throw new Error('Both --digest and --confirm are required to submit');
+        const config = loadConfig();
+        const creds = requireCredentials(config);
+        const session = await resolveSession(config, creds, sessionId);
+        const result = await requestCodexReview(config, session, creds.token, {
+            baseCommit: opts.base, summary: opts.summary, expectedDigest: opts.digest,
+        });
+        if (!opts.confirm) {
+            console.log(JSON.stringify(result.preview, null, 2));
+            console.log('Tracked diff only. Untracked files are excluded. Repeat with --confirm --digest <sha256> to submit.');
+            return;
+        }
+        console.log('Review accepted. Use status to check the result.');
+    });
+
+program
     .command('spawn')
     .description('Spawn a new session on a machine')
     .requiredOption('--machine <machine-id>', 'Machine ID or prefix')
     .option('--path <path>', 'Working directory path (defaults to machine home directory)')
     .option('--agent <agent>', `Agent to start (${SUPPORTED_AGENTS.join(', ')})`, (value: string) => {
-        if (!SUPPORTED_AGENTS.includes(value as SupportedAgent)) {
+        const parsed = supportedAgentSchema.safeParse(value);
+        if (!parsed.success) {
             throw new Error(`--agent must be one of: ${SUPPORTED_AGENTS.join(', ')}`);
         }
-        return value as SupportedAgent;
+        return parsed.data;
     })
     .option('--create-dir', 'Allow creating the directory if it does not exist')
     .option('--json', 'Output as JSON')
@@ -308,7 +334,7 @@ program
         const machine = await resolveMachine(config, creds, machineId);
         ensureMachineCanResume(machine);
 
-        const result = await resumeSessionOnMachine(config, machine, creds.token, session.id);
+        const result = await resumeSessionOnMachine(config, machine, creds.token, session.id, session.runnerEpoch);
         const payload = {
             sourceSessionId: session.id,
             machineId: machine.id,

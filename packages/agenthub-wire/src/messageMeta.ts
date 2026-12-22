@@ -13,6 +13,8 @@ export const MessageMetaSchema = z.object({
   allowedTools: z.array(z.string()).nullable().optional(),
   disallowedTools: z.array(z.string()).nullable().optional(),
   displayText: z.string().optional(),
+  // Encrypted references, never the uploaded bytes or a public URL.
+  imageReferences: z.array(z.object({ ref: z.string(), name: z.string() })).optional(),
   fileReferences: z.array(z.string()).optional(),
   images: z.array(z.object({
     data: z.string(),

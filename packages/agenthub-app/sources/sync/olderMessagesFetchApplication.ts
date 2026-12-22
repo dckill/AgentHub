@@ -40,11 +40,12 @@ export async function runOlderMessagesFetchApplication<Request extends OlderMess
             runInLock: params.runInLock,
             runPage: async (request) => {
                 request.assertCurrent();
+                const currentFirstSeq = params.currentFirstSeq();
                 return runOlderMessagePage({
-                    currentFirstSeq: params.currentFirstSeq(),
+                    currentFirstSeq,
                     currentLastSeq: params.currentLastSeq(),
                     fetchPage: () => params.fetchPage(
-                        `/v3/sessions/${params.sessionId}/messages?direction=backward&before_seq=${params.beforeSeq}&limit=100`,
+                        `/v3/sessions/${params.sessionId}/messages?direction=backward&before_seq=${currentFirstSeq ?? params.beforeSeq}&limit=100`,
                         request.signal,
                     ),
                     processPage: (messages) => params.processPage(messages, request),

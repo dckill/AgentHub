@@ -2,6 +2,7 @@
   "compilerOptions": {},
   "extends": "./packages/agenthub-app/node_modules/expo/tsconfig.base.json",
   "exclude": [
+    "references/agent-ides",
     "packages/agenthub-app/src-tauri/target"
   ]
 }

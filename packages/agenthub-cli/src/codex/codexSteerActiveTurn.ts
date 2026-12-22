@@ -1,6 +1,6 @@
 export type CodexSteerActiveTurnResult =
     | { steered: true; turnId: string }
-    | { steered: false; reason: 'no-active-turn' | 'rejected'; error?: unknown };
+    | { steered: false; reason: 'no-active-turn' | 'rejected' | 'unconfirmed' | 'failed'; error?: unknown };
 
 export interface SteerCodexActiveTurnOptions {
     threadId: string | null | undefined;
@@ -35,6 +35,9 @@ export async function steerCodexActiveTurn(
         return { steered: true, turnId: result.turnId || options.turnId };
     } catch (error) {
         options.onError?.(error);
-        return { steered: false, reason: 'rejected', error };
+        const message = error instanceof Error ? error.message : String(error);
+        const reason = /no active turn|turn.*(?:not active|already completed)|expected.*turn.*(?:mismatch|does not match)|^steer rejected$/i.test(message)
+            ? 'rejected' : /\(code=-?\d+\)$/.test(message) ? 'failed' : 'unconfirmed';
+        return { steered: false, reason, error };
     }
 }

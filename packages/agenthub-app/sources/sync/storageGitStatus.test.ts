@@ -121,6 +121,18 @@ function gitStatus(branch: string): GitStatus {
 }
 
 describe('storage git status projection', () => {
+    it('merges daemon and metadata revisions independently across late snapshots and deltas', () => {
+        const { applyMachines } = storage.getState();
+        applyMachines([machine({ daemonStateVersion: 5, daemonState: { startedWithCliVersion: '1.1.18' } })]);
+        applyMachines([machine({ metadataVersion: 3, daemonStateVersion: 4 })], true);
+        applyMachines([machine({ metadataVersion: 2, daemonStateVersion: 3 })]);
+        expect(storage.getState().machines.m1).toMatchObject({
+            metadataVersion: 3,
+            daemonStateVersion: 5,
+            daemonState: { startedWithCliVersion: '1.1.18' },
+        });
+    });
+
     afterEach(() => {
         vi.useRealTimers();
     });
@@ -151,7 +163,7 @@ describe('storage git status projection', () => {
         storage.getState().applySessions([session()]);
 
         const before = storage.getState().projectListViewData;
-        expect(before?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(before?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: expect.objectContaining({ branch: null }),
         });
@@ -159,7 +171,7 @@ describe('storage git status projection', () => {
         storage.getState().applyGitStatus('s1', gitStatus('feature/instant-branch'));
 
         const after = storage.getState().projectListViewData;
-        expect(after?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(after?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: expect.objectContaining({ branch: 'feature/instant-branch' }),
         });
@@ -167,14 +179,9 @@ describe('storage git status projection', () => {
 
     it('removes sessions missing from a full sessions refresh', () => {
         storage.getState().applyMachines([machine()], true);
-        storage.getState().applySessions([
-            session({ id: 'deleted-session' }),
-            session({ id: 'kept-session' }),
-        ]);
+        storage.getState().applySessions([session({ id: 'deleted-session' }), session({ id: 'kept-session' })]);
 
-        storage.getState().applySessions([
-            session({ id: 'kept-session', updatedAt: 300 }),
-        ], true);
+        storage.getState().applySessions([session({ id: 'kept-session', updatedAt: 300 })], true);
 
         expect(storage.getState().sessions['deleted-session']).toBeUndefined();
         expect(storage.getState().sessions['kept-session']).toBeDefined();
@@ -187,14 +194,9 @@ describe('storage git status projection', () => {
 
     it('keeps existing sessions during an incremental session update', () => {
         storage.getState().applyMachines([machine()], true);
-        storage.getState().applySessions([
-            session({ id: 'other-session' }),
-            session({ id: 'updated-session' }),
-        ]);
+        storage.getState().applySessions([session({ id: 'other-session' }), session({ id: 'updated-session' })]);
 
-        storage.getState().applySessions([
-            session({ id: 'updated-session', updatedAt: 300 }),
-        ]);
+        storage.getState().applySessions([session({ id: 'updated-session', updatedAt: 300 })]);
 
         expect(storage.getState().sessions['other-session']).toBeDefined();
         expect(storage.getState().sessions['updated-session']?.updatedAt).toBe(300);
@@ -307,15 +309,11 @@ describe('storage git status projection', () => {
 
     it('marks a completed active session as unviewed until the session is opened', () => {
         storage.getState().applyMachines([machine()], true);
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: true, updatedAt: 200 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: true, updatedAt: 200 })]);
 
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: false, updatedAt: 300 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: false, updatedAt: 300 })]);
 
-        expect(storage.getState().projectListViewData?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(storage.getState().projectListViewData?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: {
                 activeSessions: [
@@ -330,7 +328,7 @@ describe('storage git status projection', () => {
 
         storage.getState().markSessionViewed('s1');
 
-        expect(storage.getState().projectListViewData?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(storage.getState().projectListViewData?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: {
                 activeSessions: [
@@ -347,11 +345,9 @@ describe('storage git status projection', () => {
     it('does not mark initially loaded waiting sessions as unviewed completions', () => {
         storage.getState().applyMachines([machine()], true);
 
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: false, updatedAt: 300 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: false, updatedAt: 300 })]);
 
-        expect(storage.getState().projectListViewData?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(storage.getState().projectListViewData?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: {
                 activeSessions: [
@@ -370,20 +366,14 @@ describe('storage git status projection', () => {
         vi.setSystemTime(100);
 
         storage.getState().applyMachines([machine()], true);
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: true, updatedAt: 200 }),
-        ]);
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: false, updatedAt: 300 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: true, updatedAt: 200 })]);
+        storage.getState().applySessions([session({ id: 's1', thinking: false, updatedAt: 300 })]);
         vi.setSystemTime(350);
         storage.getState().markSessionViewed('s1');
 
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: false, updatedAt: 400 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: false, updatedAt: 400 })]);
 
-        expect(storage.getState().projectListViewData?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(storage.getState().projectListViewData?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: {
                 activeSessions: [
@@ -402,17 +392,13 @@ describe('storage git status projection', () => {
         vi.setSystemTime(100);
 
         storage.getState().applyMachines([machine()], true);
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: true, updatedAt: 200 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: true, updatedAt: 200 })]);
         storage.getState().markSessionViewed('s1');
 
         vi.setSystemTime(350);
-        storage.getState().applySessions([
-            session({ id: 's1', thinking: false, updatedAt: 300 }),
-        ]);
+        storage.getState().applySessions([session({ id: 's1', thinking: false, updatedAt: 300 })]);
 
-        expect(storage.getState().projectListViewData?.find(item => item.type === 'project-group')).toMatchObject({
+        expect(storage.getState().projectListViewData?.find((item) => item.type === 'project-group')).toMatchObject({
             type: 'project-group',
             project: {
                 activeSessions: [

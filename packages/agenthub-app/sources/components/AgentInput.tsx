@@ -105,7 +105,7 @@ interface AgentInputProps {
         };
     };
     autocompletePrefixes: string[];
-    autocompleteSuggestions: (query: string) => Promise<{ key: string, text: string, component: React.ElementType }[]>;
+    autocompleteSuggestions: (query: string) => Promise<{ key: string; text: string; component: React.ElementType }[]>;
     usageData?: {
         inputTokens: number;
         outputTokens: number;
@@ -125,497 +125,532 @@ interface AgentInputProps {
     onCompactPress?: () => void;
 }
 
-
-
 const getContextWarning = (percentageRemaining: number | null, alwaysShow: boolean = false, theme: Theme) => {
     if (percentageRemaining === null) {
         return null;
     }
     if (percentageRemaining <= 5) {
-        return { text: t('agentInput.context.remaining', { percent: percentageRemaining }), color: theme.colors.warningCritical };
+        return {
+            text: t('agentInput.context.remaining', { percent: percentageRemaining }),
+            color: theme.colors.warningCritical,
+        };
     } else if (percentageRemaining <= 10) {
-        return { text: t('agentInput.context.remaining', { percent: percentageRemaining }), color: theme.colors.warning };
+        return {
+            text: t('agentInput.context.remaining', { percent: percentageRemaining }),
+            color: theme.colors.warning,
+        };
     } else if (alwaysShow) {
         // Show context remaining in neutral color when not near limit
-        return { text: t('agentInput.context.remaining', { percent: percentageRemaining }), color: theme.colors.warning };
+        return {
+            text: t('agentInput.context.remaining', { percent: percentageRemaining }),
+            color: theme.colors.warning,
+        };
     }
     return null; // No display needed
 };
 
-export const AgentInput = React.memo(React.forwardRef<MultiTextInputHandle, AgentInputProps>((props, ref) => {
-    const styles = agentInputStylesheet;
-    const { theme } = useUnistyles();
-    const screenWidth = useWindowDimensions().width;
-    const sessionContext = props.sessionContext ?? {};
-    const settings = props.settings ?? {};
-    const attachments = props.attachments ?? {};
-    const isSendBlocked = props.blockSend ?? false;
+export const AgentInput = React.memo(
+    React.forwardRef<MultiTextInputHandle, AgentInputProps>((props, ref) => {
+        const styles = agentInputStylesheet;
+        const { theme } = useUnistyles();
+        const screenWidth = useWindowDimensions().width;
+        const sessionContext = props.sessionContext ?? {};
+        const settings = props.settings ?? {};
+        const attachments = props.attachments ?? {};
+        const isSendBlocked = props.blockSend ?? false;
 
-    const hasText = props.value.trim().length > 0;
-    const canPressSendButton = !props.isSending
-        && !props.isSendDisabled
-        && (isSendBlocked ? hasText : true);
-    const panelVisuals = getComposerPanelVisuals(theme);
-    const actionVisuals = getComposerActionButtonVisuals(theme);
+        const hasText = props.value.trim().length > 0 || !!attachments.localFiles?.length;
+        const canPressSendButton = !props.isSending && !props.isSendDisabled && (isSendBlocked ? hasText : true);
+        const panelVisuals = getComposerPanelVisuals(theme);
+        const actionVisuals = getComposerActionButtonVisuals(theme);
 
-    // Use session context metadata for existing sessions and agent type for new sessions.
-    const isCodex = sessionContext.metadata?.flavor === 'codex' || sessionContext.agentType === 'codex';
-    const displayPermissionMode = React.useMemo(() => (
-        settings.permissionMode ? hackMode(settings.permissionMode) : null
-    ), [settings.permissionMode]);
-    const permissionModeKey = displayPermissionMode?.key ?? 'default';
-    const availableModes = React.useMemo(() => (
-        hackModes(settings.availableModes ?? [])
-    ), [settings.availableModes]);
-    const availableModels = settings.availableModels ?? [];
-    const availableEffortLevels = settings.availableEffortLevels ?? [];
-    const isSandboxEnabled = React.useMemo(() => {
-        const sandbox = sessionContext.metadata?.sandbox as unknown;
-        if (!sandbox) {
-            return false;
-        }
-        if (typeof sandbox === 'object' && sandbox !== null && 'enabled' in sandbox) {
-            return Boolean((sandbox as { enabled?: unknown }).enabled);
-        }
-        return true;
-    }, [sessionContext.metadata?.sandbox]);
-    const isSandboxedYoloMode = isSandboxEnabled && (
-        permissionModeKey === 'bypassPermissions' || permissionModeKey === 'yolo'
-    );
-
-    const withSandboxSuffix = React.useCallback((label: string, modeKey?: string) => {
-        if (!isSandboxEnabled) {
-            return label;
-        }
-        if (modeKey === 'bypassPermissions' || modeKey === 'yolo') {
-            return `${label} ${t('session.sandboxed')}`;
-        }
-        return label;
-    }, [isSandboxEnabled]);
-
-    // Calculate context warning
-    const contextUsageInput = React.useMemo(() => ({
-        contextSize: props.usageData?.contextSize,
-        contextWindow: props.usageData?.contextWindow,
-        flavor: sessionContext.metadata?.flavor ?? sessionContext.agentType,
-        modelKey: settings.modelMode?.key ?? sessionContext.metadata?.currentModelCode,
-        metadata: sessionContext.metadata,
-    }), [
-        sessionContext.agentType,
-        sessionContext.metadata,
-        settings.modelMode?.key,
-        props.usageData?.contextSize,
-        props.usageData?.contextWindow,
-    ]);
-    const contextWarning = getContextWarning(
-        getContextRemainingPercent(contextUsageInput),
-        props.alwaysShowContextSize ?? false,
-        theme,
-    );
-    const contextUsagePercent = getContextUsagePercent(contextUsageInput);
-
-    const agentInputEnterToSend = useSetting('agentInputEnterToSend');
-    const sendState: ComposerSendState = isSendBlocked
-        ? 'locked'
-        : (!props.isSendDisabled && (hasText || props.isSending)) ? 'active' : 'idle';
-    const sendVisuals = getComposerSendButtonVisuals(theme, sendState);
-    const sendChrome = getComposerSendButtonChrome(theme);
-    const actionRowLayout = getComposerActionRowLayout();
-    const amberButtonVisuals = getAmberRaisedButtonVisuals(theme);
-    // Abort button state
-    const [isAborting, setIsAborting] = React.useState(false);
-    const shakerRef = React.useRef<ShakeInstance>(null);
-    const sendBlockShakerRef = React.useRef<ShakeInstance>(null);
-    const inputRef = React.useRef<MultiTextInputHandle>(null);
-
-    // Forward ref to the MultiTextInput
-    React.useImperativeHandle(ref, () => inputRef.current!, []);
-
-    // Autocomplete state - track text and selection together
-    const [inputState, setInputState] = React.useState<TextInputState>({
-        text: props.value,
-        selection: { start: 0, end: 0 }
-    });
-
-    // Handle combined text and selection state changes
-    const handleInputStateChange = React.useCallback((newState: TextInputState) => {
-        // console.log('📝 Input state changed:', JSON.stringify(newState));
-        setInputState(newState);
-    }, []);
-
-    // Use the tracked selection from inputState
-    const activeWord = useActiveWord(inputState.text, inputState.selection, props.autocompletePrefixes);
-    // Using default options: clampSelection=true, autoSelectFirst=true, wrapAround=true
-    // To customize: useActiveSuggestions(activeWord, props.autocompleteSuggestions, { clampSelection: false, wrapAround: false })
-    const [suggestions, selected, moveUp, moveDown] = useActiveSuggestions(activeWord, props.autocompleteSuggestions, { clampSelection: true, wrapAround: true });
-
-    // Debug logging
-    // React.useEffect(() => {
-    //     console.log('🔍 Autocomplete Debug:', JSON.stringify({
-    //         value: props.value,
-    //         inputState,
-    //         activeWord,
-    //         suggestionsCount: suggestions.length,
-    //         selected,
-    //         prefixes: props.autocompletePrefixes
-    //     }, null, 2));
-    // }, [props.value, inputState, activeWord, suggestions.length, selected]);
-
-    // Handle suggestion selection
-    const handleSuggestionSelect = React.useCallback((index: number) => {
-        if (!suggestions[index] || !inputRef.current) return;
-
-        const suggestion = suggestions[index];
-
-        // Apply the suggestion
-        const result = applySuggestion(
-            inputState.text,
-            inputState.selection,
-            suggestion.text,
-            props.autocompletePrefixes,
-            true // add space after
+        // Use session context metadata for existing sessions and agent type for new sessions.
+        const isCodex = sessionContext.metadata?.flavor === 'codex' || sessionContext.agentType === 'codex';
+        const displayPermissionMode = React.useMemo(
+            () => (settings.permissionMode ? hackMode(settings.permissionMode) : null),
+            [settings.permissionMode],
         );
-
-        // Use imperative API to set text and selection
-        inputRef.current.setTextAndSelection(result.text, {
-            start: result.cursorPosition,
-            end: result.cursorPosition
-        });
-
-        // console.log('Selected suggestion:', suggestion.text);
-
-        // Small haptic feedback
-        hapticsLight();
-    }, [suggestions, inputState, props.autocompletePrefixes]);
-
-    const insertSlashCommand = React.useCallback((insertText: string, addSpace: boolean) => {
-        const text = inputState.text ?? props.value;
-        const selection = inputState.selection ?? { start: text.length, end: text.length };
-        const result = applySuggestion(
-            text,
-            selection,
-            insertText,
-            ['/'],
-            addSpace,
-        );
-
-        inputRef.current?.setTextAndSelection(result.text, {
-            start: result.cursorPosition,
-            end: result.cursorPosition,
-        });
-        props.onChangeText(result.text);
-    }, [inputState.selection, inputState.text, props]);
-
-    // Settings modal state
-    const [showSettings, setShowSettings] = React.useState(false);
-    const [attachmentMenuOpen, setAttachmentMenuOpen] = React.useState(false);
-    const [slashMenuOpen, setSlashMenuOpen] = React.useState(false);
-
-    // Handle settings button press
-    const handleSettingsPress = React.useCallback(() => {
-        setAttachmentMenuOpen(false);
-        setSlashMenuOpen(false);
-        setShowSettings(prev => !prev);
-    }, []);
-
-    // Handle settings selection
-    const handleSettingsSelect = React.useCallback((mode: PermissionMode) => {
-        hapticsLight();
-        settings.onPermissionModeChange?.(mode);
-        setShowSettings(false);
-    }, [settings.onPermissionModeChange]);
-
-    // Handle abort button press
-    const handleAbortPress = React.useCallback(async () => {
-        if (!props.onAbort) return;
-
-        hapticsError();
-        setIsAborting(true);
-        const startTime = Date.now();
-
-        try {
-            await props.onAbort?.();
-
-            // Ensure minimum 300ms loading time
-            const elapsed = Date.now() - startTime;
-            if (elapsed < 300) {
-                await new Promise(resolve => setTimeout(resolve, 300 - elapsed));
+        const permissionModeKey = displayPermissionMode?.key ?? 'default';
+        const availableModes = React.useMemo(() => hackModes(settings.availableModes ?? []), [settings.availableModes]);
+        const availableModels = settings.availableModels ?? [];
+        const availableEffortLevels = settings.availableEffortLevels ?? [];
+        const isSandboxEnabled = React.useMemo(() => {
+            const sandbox = sessionContext.metadata?.sandbox as unknown;
+            if (!sandbox) {
+                return false;
             }
-        } catch (error) {
-            // Shake on error
-            shakerRef.current?.shake();
-            console.error('Abort RPC call failed:', error);
-        } finally {
-            setIsAborting(false);
-        }
-    }, [props.onAbort]);
-
-    const handleBlockedSendAttempt = React.useCallback(() => {
-        if (!isSendBlocked || !hasText || props.isSending) return;
-        hapticsError();
-        sendBlockShakerRef.current?.shake();
-    }, [hasText, isSendBlocked, props.isSending]);
-
-    const handleSendPress = React.useCallback(() => {
-        if (isSendBlocked) {
-            handleBlockedSendAttempt();
-            return;
-        }
-        if (props.isSendDisabled || props.isSending) return;
-
-        hapticsLight();
-        if (hasText) {
-            props.onSend();
-        }
-    }, [handleBlockedSendAttempt, hasText, isSendBlocked, props]);
-
-    // Handle keyboard navigation
-    const handleKeyPress = React.useCallback((event: KeyPressEvent): boolean => {
-        // Handle autocomplete navigation first
-        if (suggestions.length > 0) {
-            if (event.key === 'ArrowUp') {
-                moveUp();
-                return true;
-            } else if (event.key === 'ArrowDown') {
-                moveDown();
-                return true;
-            } else if ((event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey))) {
-                // Both Enter and Tab select the current suggestion
-                // If none selected (selected === -1), select the first one
-                const indexToSelect = selected >= 0 ? selected : 0;
-                handleSuggestionSelect(indexToSelect);
-                return true;
-            } else if (event.key === 'Escape') {
-                // Clear suggestions by collapsing selection (triggers activeWord to clear)
-                if (inputRef.current) {
-                    const cursorPos = inputState.selection.start;
-                    inputRef.current.setTextAndSelection(inputState.text, {
-                        start: cursorPos,
-                        end: cursorPos
-                    });
-                }
-                return true;
+            if (typeof sandbox === 'object' && sandbox !== null && 'enabled' in sandbox) {
+                return Boolean((sandbox as { enabled?: unknown }).enabled);
             }
-        }
-
-        // Handle Escape for abort when no suggestions are visible
-        if (event.key === 'Escape' && props.showAbortButton && props.onAbort && !isAborting) {
-            handleAbortPress();
             return true;
-        }
+        }, [sessionContext.metadata?.sandbox]);
+        const isSandboxedYoloMode =
+            isSandboxEnabled && (permissionModeKey === 'bypassPermissions' || permissionModeKey === 'yolo');
 
-        // Original key handling
-        if (Platform.OS === 'web') {
-            // On mobile web (touch devices), Enter should insert a newline since
-            // there's no Shift key available. Users send via the send button instead.
-            // Use pointer:coarse media query instead of ontouchstart/maxTouchPoints
-            // to avoid false positives on Windows touch-screen laptops with keyboards.
-            const isTouchDevice = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-            if (agentInputEnterToSend && event.key === 'Enter' && !event.shiftKey && !isTouchDevice) {
-                if (props.value.trim()) {
-                    if (isSendBlocked) {
-                        handleBlockedSendAttempt();
-                    } else if (!props.isSendDisabled) {
-                        props.onSend();
-                    }
-                    return true; // Key was handled
+        const withSandboxSuffix = React.useCallback(
+            (label: string, modeKey?: string) => {
+                if (!isSandboxEnabled) {
+                    return label;
                 }
-            }
-            // Handle Shift+Tab for permission mode switching
-            if (event.key === 'Tab' && event.shiftKey && settings.onPermissionModeChange && availableModes.length > 0) {
-                const currentIndex = availableModes.findIndex((mode) => mode.key === permissionModeKey);
-                const nextIndex = ((currentIndex >= 0 ? currentIndex : 0) + 1) % availableModes.length;
-                settings.onPermissionModeChange(availableModes[nextIndex]);
+                if (modeKey === 'bypassPermissions' || modeKey === 'yolo') {
+                    return `${label} ${t('session.sandboxed')}`;
+                }
+                return label;
+            },
+            [isSandboxEnabled],
+        );
+
+        // Calculate context warning
+        const contextUsageInput = React.useMemo(
+            () => ({
+                contextSize: props.usageData?.contextSize,
+                contextWindow: props.usageData?.contextWindow,
+                flavor: sessionContext.metadata?.flavor ?? sessionContext.agentType,
+                modelKey: settings.modelMode?.key ?? sessionContext.metadata?.currentModelCode,
+                metadata: sessionContext.metadata,
+            }),
+            [
+                sessionContext.agentType,
+                sessionContext.metadata,
+                settings.modelMode?.key,
+                props.usageData?.contextSize,
+                props.usageData?.contextWindow,
+            ],
+        );
+        const contextWarning = getContextWarning(
+            getContextRemainingPercent(contextUsageInput),
+            props.alwaysShowContextSize ?? false,
+            theme,
+        );
+        const contextUsagePercent = getContextUsagePercent(contextUsageInput);
+
+        const agentInputEnterToSend = useSetting('agentInputEnterToSend');
+        const sendState: ComposerSendState = isSendBlocked
+            ? 'locked'
+            : !props.isSendDisabled && (hasText || props.isSending)
+              ? 'active'
+              : 'idle';
+        const sendVisuals = getComposerSendButtonVisuals(theme, sendState);
+        const sendChrome = getComposerSendButtonChrome(theme);
+        const actionRowLayout = getComposerActionRowLayout();
+        const amberButtonVisuals = getAmberRaisedButtonVisuals(theme);
+        // Abort button state
+        const [isAborting, setIsAborting] = React.useState(false);
+        const shakerRef = React.useRef<ShakeInstance>(null);
+        const sendBlockShakerRef = React.useRef<ShakeInstance>(null);
+        const inputRef = React.useRef<MultiTextInputHandle>(null);
+
+        // Forward ref to the MultiTextInput
+        React.useImperativeHandle(ref, () => inputRef.current!, []);
+
+        // Autocomplete state - track text and selection together
+        const [inputState, setInputState] = React.useState<TextInputState>({
+            text: props.value,
+            selection: { start: 0, end: 0 },
+        });
+
+        // Handle combined text and selection state changes
+        const handleInputStateChange = React.useCallback((newState: TextInputState) => {
+            // console.log('📝 Input state changed:', JSON.stringify(newState));
+            setInputState(newState);
+        }, []);
+
+        // Use the tracked selection from inputState
+        const activeWord = useActiveWord(inputState.text, inputState.selection, props.autocompletePrefixes);
+        // Using default options: clampSelection=true, autoSelectFirst=true, wrapAround=true
+        // To customize: useActiveSuggestions(activeWord, props.autocompleteSuggestions, { clampSelection: false, wrapAround: false })
+        const [suggestions, selected, moveUp, moveDown] = useActiveSuggestions(
+            activeWord,
+            props.autocompleteSuggestions,
+            { clampSelection: true, wrapAround: true },
+        );
+
+        // Debug logging
+        // React.useEffect(() => {
+        //     console.log('🔍 Autocomplete Debug:', JSON.stringify({
+        //         value: props.value,
+        //         inputState,
+        //         activeWord,
+        //         suggestionsCount: suggestions.length,
+        //         selected,
+        //         prefixes: props.autocompletePrefixes
+        //     }, null, 2));
+        // }, [props.value, inputState, activeWord, suggestions.length, selected]);
+
+        // Handle suggestion selection
+        const handleSuggestionSelect = React.useCallback(
+            (index: number) => {
+                if (!suggestions[index] || !inputRef.current) return;
+
+                const suggestion = suggestions[index];
+
+                // Apply the suggestion
+                const result = applySuggestion(
+                    inputState.text,
+                    inputState.selection,
+                    suggestion.text,
+                    props.autocompletePrefixes,
+                    true, // add space after
+                );
+
+                // Use imperative API to set text and selection
+                inputRef.current.setTextAndSelection(result.text, {
+                    start: result.cursorPosition,
+                    end: result.cursorPosition,
+                });
+
+                // console.log('Selected suggestion:', suggestion.text);
+
+                // Small haptic feedback
                 hapticsLight();
-                return true; // Key was handled, prevent default tab behavior
+            },
+            [suggestions, inputState, props.autocompletePrefixes],
+        );
+
+        const insertSlashCommand = React.useCallback(
+            (insertText: string, addSpace: boolean) => {
+                const text = inputState.text ?? props.value;
+                const selection = inputState.selection ?? { start: text.length, end: text.length };
+                const result = applySuggestion(text, selection, insertText, ['/'], addSpace);
+
+                inputRef.current?.setTextAndSelection(result.text, {
+                    start: result.cursorPosition,
+                    end: result.cursorPosition,
+                });
+                props.onChangeText(result.text);
+            },
+            [inputState.selection, inputState.text, props],
+        );
+
+        // Settings modal state
+        const [showSettings, setShowSettings] = React.useState(false);
+        const [attachmentMenuOpen, setAttachmentMenuOpen] = React.useState(false);
+        const [slashMenuOpen, setSlashMenuOpen] = React.useState(false);
+
+        // Handle settings button press
+        const handleSettingsPress = React.useCallback(() => {
+            setAttachmentMenuOpen(false);
+            setSlashMenuOpen(false);
+            setShowSettings((prev) => !prev);
+        }, []);
+
+        // Handle settings selection
+        const handleSettingsSelect = React.useCallback(
+            (mode: PermissionMode) => {
+                hapticsLight();
+                settings.onPermissionModeChange?.(mode);
+                setShowSettings(false);
+            },
+            [settings.onPermissionModeChange],
+        );
+
+        // Handle abort button press
+        const handleAbortPress = React.useCallback(async () => {
+            if (!props.onAbort) return;
+
+            hapticsError();
+            setIsAborting(true);
+            const startTime = Date.now();
+
+            try {
+                await props.onAbort?.();
+
+                // Ensure minimum 300ms loading time
+                const elapsed = Date.now() - startTime;
+                if (elapsed < 300) {
+                    await new Promise((resolve) => setTimeout(resolve, 300 - elapsed));
+                }
+            } catch (error) {
+                // Shake on error
+                shakerRef.current?.shake();
+                console.error('Abort RPC call failed:', error);
+            } finally {
+                setIsAborting(false);
             }
+        }, [props.onAbort]);
 
-        }
-        return false; // Key was not handled
-    }, [suggestions, moveUp, moveDown, selected, handleSuggestionSelect, props.showAbortButton, props.onAbort, isAborting, handleAbortPress, agentInputEnterToSend, props.value, props.onSend, settings.onPermissionModeChange, availableModes, permissionModeKey, isSendBlocked, handleBlockedSendAttempt, props.isSendDisabled]);
+        const handleBlockedSendAttempt = React.useCallback(() => {
+            if (!isSendBlocked || !hasText || props.isSending) return;
+            hapticsError();
+            sendBlockShakerRef.current?.shake();
+        }, [hasText, isSendBlocked, props.isSending]);
 
+        const handleSendPress = React.useCallback(() => {
+            if (isSendBlocked) {
+                handleBlockedSendAttempt();
+                return;
+            }
+            if (props.isSendDisabled || props.isSending) return;
 
+            hapticsLight();
+            if (hasText) {
+                props.onSend();
+            }
+        }, [handleBlockedSendAttempt, hasText, isSendBlocked, props]);
 
+        // Handle keyboard navigation
+        const handleKeyPress = React.useCallback(
+            (event: KeyPressEvent): boolean => {
+                // Handle autocomplete navigation first
+                if (suggestions.length > 0) {
+                    if (event.key === 'ArrowUp') {
+                        moveUp();
+                        return true;
+                    } else if (event.key === 'ArrowDown') {
+                        moveDown();
+                        return true;
+                    } else if (event.key === 'Enter' || (event.key === 'Tab' && !event.shiftKey)) {
+                        // Both Enter and Tab select the current suggestion
+                        // If none selected (selected === -1), select the first one
+                        const indexToSelect = selected >= 0 ? selected : 0;
+                        handleSuggestionSelect(indexToSelect);
+                        return true;
+                    } else if (event.key === 'Escape') {
+                        // Clear suggestions by collapsing selection (triggers activeWord to clear)
+                        if (inputRef.current) {
+                            const cursorPos = inputState.selection.start;
+                            inputRef.current.setTextAndSelection(inputState.text, {
+                                start: cursorPos,
+                                end: cursorPos,
+                            });
+                        }
+                        return true;
+                    }
+                }
 
-    return (
-        <View style={[
-            styles.container,
-            { paddingHorizontal: screenWidth > 700 ? 12 : 8 }
-        ]}>
-            <View style={[
-                styles.innerContainer,
-                { maxWidth: layout.maxWidth }
-            ]}>
-                {/* Autocomplete suggestions overlay */}
-                {suggestions.length > 0 && (
-                    <View style={[
-                        styles.autocompleteOverlay,
-                        { paddingHorizontal: screenWidth > 700 ? 0 : 8 }
-                    ]}>
-                        <AgentInputAutocomplete
-                            suggestions={suggestions.map(s => {
-                                const Component = s.component;
-                                return <Component key={s.key} />;
-                            })}
-                            selectedIndex={selected}
-                            onSelect={handleSuggestionSelect}
-                            itemHeight={48}
+                // Handle Escape for abort when no suggestions are visible
+                if (event.key === 'Escape' && props.showAbortButton && props.onAbort && !isAborting) {
+                    handleAbortPress();
+                    return true;
+                }
+
+                // Original key handling
+                if (Platform.OS === 'web') {
+                    // On mobile web (touch devices), Enter should insert a newline since
+                    // there's no Shift key available. Users send via the send button instead.
+                    // Use pointer:coarse media query instead of ontouchstart/maxTouchPoints
+                    // to avoid false positives on Windows touch-screen laptops with keyboards.
+                    const isTouchDevice =
+                        typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+                    if (agentInputEnterToSend && event.key === 'Enter' && !event.shiftKey && !isTouchDevice) {
+                        if (hasText) {
+                            if (isSendBlocked) {
+                                handleBlockedSendAttempt();
+                            } else if (!props.isSendDisabled && !props.isSending) {
+                                props.onSend();
+                            }
+                            return true; // Key was handled
+                        }
+                    }
+                    // Handle Shift+Tab for permission mode switching
+                    if (
+                        event.key === 'Tab' &&
+                        event.shiftKey &&
+                        settings.onPermissionModeChange &&
+                        availableModes.length > 0
+                    ) {
+                        const currentIndex = availableModes.findIndex((mode) => mode.key === permissionModeKey);
+                        const nextIndex = ((currentIndex >= 0 ? currentIndex : 0) + 1) % availableModes.length;
+                        settings.onPermissionModeChange(availableModes[nextIndex]);
+                        hapticsLight();
+                        return true; // Key was handled, prevent default tab behavior
+                    }
+                }
+                return false; // Key was not handled
+            },
+            [
+                suggestions,
+                moveUp,
+                moveDown,
+                selected,
+                handleSuggestionSelect,
+                props.showAbortButton,
+                props.onAbort,
+                isAborting,
+                handleAbortPress,
+                agentInputEnterToSend,
+                hasText,
+                props.onSend,
+                settings.onPermissionModeChange,
+                availableModes,
+                permissionModeKey,
+                isSendBlocked,
+                handleBlockedSendAttempt,
+                props.isSendDisabled,
+                props.isSending,
+            ],
+        );
+
+        return (
+            <View style={[styles.container, { paddingHorizontal: screenWidth > 700 ? 12 : 8 }]}>
+                <View style={[styles.innerContainer, { maxWidth: layout.maxWidth }]}>
+                    {/* Autocomplete suggestions overlay */}
+                    {suggestions.length > 0 && (
+                        <View style={[styles.autocompleteOverlay, { paddingHorizontal: screenWidth > 700 ? 0 : 8 }]}>
+                            <AgentInputAutocomplete
+                                suggestions={suggestions.map((s) => {
+                                    const Component = s.component;
+                                    return <Component key={s.key} />;
+                                })}
+                                selectedIndex={selected}
+                                onSelect={handleSuggestionSelect}
+                                itemHeight={48}
+                            />
+                        </View>
+                    )}
+
+                    {/* Settings overlay */}
+                    {showSettings && (
+                        <AgentInputSettingsOverlay
+                            isCodex={isCodex}
+                            isWide={screenWidth > 700}
+                            availableModes={availableModes}
+                            permissionModeKey={permissionModeKey}
+                            availableModels={availableModels}
+                            modelModeKey={settings.modelMode?.key}
+                            availableEffortLevels={availableEffortLevels}
+                            effortLevelKey={settings.effortLevel?.key}
+                            onDismiss={() => setShowSettings(false)}
+                            onPermissionModeChange={handleSettingsSelect}
+                            onModelModeChange={settings.onModelModeChange}
+                            onEffortLevelChange={settings.onEffortLevelChange}
+                            withSandboxSuffix={withSandboxSuffix}
                         />
-                    </View>
-                )}
+                    )}
 
-                {/* Settings overlay */}
-                {showSettings && (
-                    <AgentInputSettingsOverlay
-                        isCodex={isCodex}
-                        isWide={screenWidth > 700}
-                        availableModes={availableModes}
-                        permissionModeKey={permissionModeKey}
-                        availableModels={availableModels}
-                        modelModeKey={settings.modelMode?.key}
-                        availableEffortLevels={availableEffortLevels}
-                        effortLevelKey={settings.effortLevel?.key}
-                        onDismiss={() => setShowSettings(false)}
-                        onPermissionModeChange={handleSettingsSelect}
-                        onModelModeChange={settings.onModelModeChange}
-                        onEffortLevelChange={settings.onEffortLevelChange}
-                        withSandboxSuffix={withSandboxSuffix}
-                    />
-                )}
+                    {/* Connection status, context warning, and permission mode */}
+                    {(props.connectionStatus ||
+                        contextWarning ||
+                        (displayPermissionMode && permissionModeKey !== 'default')) && (
+                        <AgentInputStatusBar
+                            connectionStatus={props.connectionStatus}
+                            contextWarning={contextWarning}
+                            displayPermissionMode={displayPermissionMode}
+                            permissionModeKey={permissionModeKey}
+                            isSandboxedYoloMode={isSandboxedYoloMode}
+                            withSandboxSuffix={withSandboxSuffix}
+                        />
+                    )}
 
-                {/* Connection status, context warning, and permission mode */}
-                {(props.connectionStatus || contextWarning || (displayPermissionMode && permissionModeKey !== 'default')) && (
-                    <AgentInputStatusBar
-                        connectionStatus={props.connectionStatus}
-                        contextWarning={contextWarning}
-                        displayPermissionMode={displayPermissionMode}
-                        permissionModeKey={permissionModeKey}
-                        isSandboxedYoloMode={isSandboxedYoloMode}
-                        withSandboxSuffix={withSandboxSuffix}
-                    />
-                )}
-
-                {/* Box 1: Context Information (Machine + Path) - Only show if either exists */}
-                <AgentInputContextChips
-                    machineName={sessionContext.machineName}
-                    onMachineClick={sessionContext.onMachineClick}
-                    currentPath={sessionContext.currentPath}
-                    onPathClick={sessionContext.onPathClick}
-                />
-
-                {/* File reference chips */}
-                <AgentInputReferenceChips
-                    fileReferences={attachments.fileReferences}
-                    onFileReferencesChange={attachments.onFileReferencesChange}
-                    localFiles={attachments.localFiles}
-                    onLocalFileRemove={attachments.onLocalFileRemove}
-                />
-
-                <AgentInputFloatingOverlays
-                    attachmentMenuOpen={attachmentMenuOpen}
-                    slashMenuOpen={slashMenuOpen}
-                    isWide={screenWidth > 700}
-                    sessionId={sessionContext.sessionId}
-                    hideCompactCommand={props.hideCompactCommand}
-                    overlayBackdropStyle={styles.overlayBackdrop}
-                    settingsOverlayStyle={styles.settingsOverlay}
-                    onAttachmentDismiss={() => setAttachmentMenuOpen(false)}
-                    onProjectFiles={() => {
-                        setAttachmentMenuOpen(false);
-                        attachments.onFilePickerOpen?.();
-                    }}
-                    onLocalFiles={() => {
-                        setAttachmentMenuOpen(false);
-                        attachments.onLocalFilePick?.();
-                    }}
-                    onSlashDismiss={() => setSlashMenuOpen(false)}
-                    onSlashSelect={(cmd) => {
-                        setSlashMenuOpen(false);
-                        insertSlashCommand(
-                            cmd.insertText ?? `/${cmd.command}`,
-                            !cmd.insertText,
-                        );
-                    }}
-                />
-
-                {/* Box 2: Action Area (Input + Send) */}
-                <Shaker ref={sendBlockShakerRef}>
-                <View style={styles.unifiedPanel}>
-                    <LinearGradient
-                        pointerEvents="none"
-                        colors={panelVisuals.gradientColors}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.unifiedPanelGradient}
-                    />
-                    <View
-                        pointerEvents="none"
-                        style={[
-                            styles.unifiedPanelTopHighlight,
-                            { backgroundColor: panelVisuals.topHighlightColor },
-                        ]}
-                    />
-                    <LinearGradient
-                        pointerEvents="none"
-                        colors={['rgba(0, 0, 0, 0)', panelVisuals.bottomShadeColor]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 0, y: 1 }}
-                        style={styles.unifiedPanelBottomShade}
-                    />
-                    <AgentInputTextField
-                        inputRef={inputRef}
-                        inputContainerStyle={styles.inputContainer}
-                        value={props.value}
-                        minHeight={props.minHeight}
-                        textColor={panelVisuals.inputTextColor}
-                        placeholderTextColor={panelVisuals.placeholderColor}
-                        onChangeText={props.onChangeText}
-                        placeholder={props.placeholder}
-                        onKeyPress={handleKeyPress}
-                        onStateChange={handleInputStateChange}
+                    {/* Box 1: Context Information (Machine + Path) - Only show if either exists */}
+                    <AgentInputContextChips
+                        machineName={sessionContext.machineName}
+                        onMachineClick={sessionContext.onMachineClick}
+                        currentPath={sessionContext.currentPath}
+                        onPathClick={sessionContext.onPathClick}
                     />
 
-                    <AgentInputActionRail
-                        actionVisuals={actionVisuals}
-                        actionRowLayout={actionRowLayout}
+                    {/* File reference chips */}
+                    <AgentInputReferenceChips
+                        fileReferences={attachments.fileReferences}
+                        onFileReferencesChange={attachments.onFileReferencesChange}
+                        localFiles={attachments.localFiles}
+                        onLocalFileRemove={attachments.onLocalFileRemove}
+                    />
+
+                    <AgentInputFloatingOverlays
                         attachmentMenuOpen={attachmentMenuOpen}
                         slashMenuOpen={slashMenuOpen}
-                        settingsOpen={showSettings}
-                        showAttachmentButton={Boolean(attachments.onFilePickerOpen)}
-                        showSlashCommandButton={Boolean(props.onSlashCommandSelect)}
-                        showSettingsButton={Boolean(settings.onPermissionModeChange)}
-                        onAttachmentPress={() => {
-                            setShowSettings(false);
-                            setSlashMenuOpen(false);
-                            setAttachmentMenuOpen(prev => !prev);
-                        }}
-                        onSlashCommandPress={() => {
-                            setShowSettings(false);
-                            setAttachmentMenuOpen(false);
-                            setSlashMenuOpen(prev => !prev);
-                        }}
-                        onSettingsPress={handleSettingsPress}
-                        onAbort={props.onAbort}
-                        isAborting={isAborting}
-                        shakerRef={shakerRef}
-                        onAbortPress={handleAbortPress}
-                        contextUsagePercent={contextUsagePercent}
-                        onCompactPress={props.onCompactPress}
+                        isWide={screenWidth > 700}
                         sessionId={sessionContext.sessionId}
-                        onFileViewerPress={attachments.onFileViewerPress}
-                        sendState={sendState}
-                        sendVisuals={sendVisuals}
-                        sendChrome={sendChrome}
-                        amberButtonVisuals={amberButtonVisuals}
-                        canPressSendButton={canPressSendButton}
-                        isSendBlocked={isSendBlocked}
-                        isSending={props.isSending}
-                        hasText={hasText}
-                        onSendPress={handleSendPress}
+                        hideCompactCommand={props.hideCompactCommand}
+                        overlayBackdropStyle={styles.overlayBackdrop}
+                        settingsOverlayStyle={styles.settingsOverlay}
+                        onAttachmentDismiss={() => setAttachmentMenuOpen(false)}
+                        onProjectFiles={() => {
+                            setAttachmentMenuOpen(false);
+                            attachments.onFilePickerOpen?.();
+                        }}
+                        onLocalFiles={() => {
+                            setAttachmentMenuOpen(false);
+                            attachments.onLocalFilePick?.();
+                        }}
+                        onSlashDismiss={() => setSlashMenuOpen(false)}
+                        onSlashSelect={(cmd) => {
+                            setSlashMenuOpen(false);
+                            insertSlashCommand(cmd.insertText ?? `/${cmd.command}`, !cmd.insertText);
+                        }}
                     />
+
+                    {/* Box 2: Action Area (Input + Send) */}
+                    <Shaker ref={sendBlockShakerRef}>
+                        <View style={styles.unifiedPanel}>
+                            <LinearGradient
+                                pointerEvents="none"
+                                colors={panelVisuals.gradientColors}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={styles.unifiedPanelGradient}
+                            />
+                            <View
+                                pointerEvents="none"
+                                style={[
+                                    styles.unifiedPanelTopHighlight,
+                                    { backgroundColor: panelVisuals.topHighlightColor },
+                                ]}
+                            />
+                            <LinearGradient
+                                pointerEvents="none"
+                                colors={['rgba(0, 0, 0, 0)', panelVisuals.bottomShadeColor]}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 0, y: 1 }}
+                                style={styles.unifiedPanelBottomShade}
+                            />
+                            <AgentInputTextField
+                                inputRef={inputRef}
+                                inputContainerStyle={styles.inputContainer}
+                                value={props.value}
+                                minHeight={props.minHeight}
+                                textColor={panelVisuals.inputTextColor}
+                                placeholderTextColor={panelVisuals.placeholderColor}
+                                onChangeText={props.onChangeText}
+                                placeholder={props.placeholder}
+                                onKeyPress={handleKeyPress}
+                                onStateChange={handleInputStateChange}
+                            />
+
+                            <AgentInputActionRail
+                                actionVisuals={actionVisuals}
+                                actionRowLayout={actionRowLayout}
+                                attachmentMenuOpen={attachmentMenuOpen}
+                                slashMenuOpen={slashMenuOpen}
+                                settingsOpen={showSettings}
+                                showAttachmentButton={Boolean(attachments.onFilePickerOpen)}
+                                showSlashCommandButton={Boolean(props.onSlashCommandSelect)}
+                                showSettingsButton={Boolean(settings.onPermissionModeChange)}
+                                onAttachmentPress={() => {
+                                    setShowSettings(false);
+                                    setSlashMenuOpen(false);
+                                    setAttachmentMenuOpen((prev) => !prev);
+                                }}
+                                onSlashCommandPress={() => {
+                                    setShowSettings(false);
+                                    setAttachmentMenuOpen(false);
+                                    setSlashMenuOpen((prev) => !prev);
+                                }}
+                                onSettingsPress={handleSettingsPress}
+                                onAbort={props.onAbort}
+                                isAborting={isAborting}
+                                shakerRef={shakerRef}
+                                onAbortPress={handleAbortPress}
+                                contextUsagePercent={contextUsagePercent}
+                                onCompactPress={props.onCompactPress}
+                                sessionId={sessionContext.sessionId}
+                                onFileViewerPress={attachments.onFileViewerPress}
+                                sendState={sendState}
+                                sendVisuals={sendVisuals}
+                                sendChrome={sendChrome}
+                                amberButtonVisuals={amberButtonVisuals}
+                                canPressSendButton={canPressSendButton}
+                                isSendBlocked={isSendBlocked}
+                                isSending={props.isSending}
+                                hasText={hasText}
+                                onSendPress={handleSendPress}
+                            />
+                        </View>
+                    </Shaker>
                 </View>
-                </Shaker>
             </View>
-        </View>
-    );
-}));
+        );
+    }),
+);

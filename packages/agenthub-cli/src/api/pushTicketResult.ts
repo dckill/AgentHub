@@ -1,5 +1,6 @@
 export type PushTicketLike = {
     status?: string;
+    details?: { error?: string };
 };
 
 export type PushTicketChunkResult = {
@@ -18,7 +19,8 @@ export function classifyPushTicketChunk(tickets: readonly PushTicketLike[]): Pus
     const delivered = tickets.some((ticket) => ticket.status === 'ok');
     return {
         delivered,
-        shouldRetry: !delivered && errorCount === tickets.length,
+        shouldRetry: !delivered && errorCount === tickets.length
+            && tickets.some(ticket => ticket.details?.error !== 'DeviceNotRegistered'),
         errorCount,
     };
 }

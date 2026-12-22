@@ -28,7 +28,7 @@ export function resolveCollapsedGroupIds(
     for (const item of items) {
         if ((item.type !== 'tool-group' && item.type !== 'agent-work-group') || !item.id) continue;
         const manual = values?.get(item.id);
-        const shouldCollapse = manual ?? (!item.hasPendingPermission && !item.hasRunning);
+        const shouldCollapse = manual ?? (!item.hasPendingPermission && (item.type === 'agent-work-group' || !item.hasRunning));
         if (shouldCollapse) collapsed.add(item.id);
     }
 

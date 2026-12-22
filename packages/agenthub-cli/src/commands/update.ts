@@ -1,5 +1,8 @@
 import type { CliUpdateStatus } from '@artsum/agenthub-wire';
 import { CliUpdateManager } from '@/update/cliUpdater';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import { projectPath } from '@/projectPath';
 import { configuration } from '@/configuration';
 
 function printStatus(status: CliUpdateStatus): void {
@@ -35,5 +38,16 @@ Usage:
   const versionIndex = args.indexOf('--version');
   const version = versionIndex >= 0 ? args[versionIndex + 1] : undefined;
   if (versionIndex >= 0 && !version) throw new Error('--version requires an exact semantic version');
-  printStatus(await manager.apply(version));
+  const result = await manager.apply(version);
+  printStatus(result);
+  // The integrity-pinned installer disables npm lifecycle scripts. Run maintenance
+  // using the new executable after a successful interactive update.
+  if (result.phase === 'restarting' && process.env.AGENTHUB_SKIP_MAINTENANCE !== '1') {
+    try {
+      execFileSync(process.execPath, [join(projectPath(),'dist','index.mjs'), 'doctor', '--fix', '--postinstall'],
+        {stdio:'inherit',timeout:30000,windowsHide:true});
+    } catch {
+      console.warn('CLI updated. Run agenthub doctor to check the background service.');
+    }
+  }
 }

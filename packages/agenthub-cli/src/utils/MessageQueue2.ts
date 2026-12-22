@@ -4,6 +4,7 @@ interface QueueItem<T> {
     message: string;
     mode: T;
     modeHash: string;
+    separate?: boolean;
     isolate?: boolean; // If true, this message must be processed alone
 }
 
@@ -37,7 +38,7 @@ export class MessageQueue2<T> {
     /**
      * Push a message to the queue with a mode.
      */
-    push(message: string, mode: T): void {
+    push(message: string, mode: T, options?: { separate: boolean }): void {
         if (this.closed) {
             throw new Error('Cannot push to closed queue');
         }
@@ -49,6 +50,7 @@ export class MessageQueue2<T> {
             message,
             mode,
             modeHash,
+            separate: options?.separate,
             isolate: false
         });
 
@@ -213,6 +215,13 @@ export class MessageQueue2<T> {
     /**
      * Get the current queue size
      */
+    /** Only remove ordinary messages still pending when the user confirmed. */
+    discardPending(matches: (mode: T) => boolean): number {
+        const before = this.queue.length;
+        this.queue = this.queue.filter(item => item.isolate || !matches(item.mode));
+        return before - this.queue.length;
+    }
+
     size(): number {
         return this.queue.length;
     }
@@ -257,7 +266,7 @@ export class MessageQueue2<T> {
         const targetModeHash = firstItem.modeHash;
 
         // If the first message requires isolation, only process it alone
-        if (firstItem.isolate) {
+        if (firstItem.isolate || firstItem.separate) {
             const item = this.queue.shift()!;
             sameModeMessages.push(item.message);
             logger.debug(`[MessageQueue2] Collected isolated message with mode hash: ${targetModeHash}`);
@@ -265,7 +274,7 @@ export class MessageQueue2<T> {
             // Collect all messages with the same mode until we hit an isolated message
             while (this.queue.length > 0 &&
                 this.queue[0].modeHash === targetModeHash &&
-                !this.queue[0].isolate) {
+                !this.queue[0].separate && !this.queue[0].isolate) {
                 const item = this.queue.shift()!;
                 sameModeMessages.push(item.message);
             }

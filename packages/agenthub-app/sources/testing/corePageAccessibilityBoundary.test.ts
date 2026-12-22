@@ -6,10 +6,17 @@ const appSources = path.resolve(__dirname, '..');
 const read = (relativePath: string) => fs.readFileSync(path.join(appSources, relativePath), 'utf8');
 
 describe('authenticated core page accessibility boundary', () => {
-    it('keeps the settings page semantic without a decorative banner', () => {
+    it('keeps the themed settings artwork decorative on Web and Native', () => {
         const settings = read('components/SettingsView.tsx');
+        const banner = settings.match(/<Image[\s\S]*?agenthub-settings-banner[\s\S]*?\/>/)?.[0] ?? '';
 
-        expect(settings).not.toContain('agenthub-settings-banner');
+        expect(banner).toContain('agenthub-settings-banner-light.png');
+        expect(banner).toContain('agenthub-settings-banner-dark.png');
+        expect(banner).toContain('alt=""');
+        expect(banner).toContain('accessibilityLabel=""');
+        expect(banner).toContain('accessible={false}');
+        expect(banner).toContain('accessibilityElementsHidden');
+        expect(banner).toContain('importantForAccessibility="no-hide-descendants"');
         expect(settings).toContain('role="main"');
         expect(settings).toContain('role="heading"');
         expect(settings).toContain('aria-level={1}');
@@ -26,18 +33,23 @@ describe('authenticated core page accessibility boundary', () => {
         expect(screen).toContain('Math.max(MINIMUM_TAP_TARGET + 2, s(COMPOSER_SEND_BUTTON_SIZE))');
         expect(screen).toContain('Math.max(11, s(COMPOSER_INPUT_VERTICAL_PADDING))');
         expect(screen).toContain('<Text role="heading" aria-level={1} style={styles.screenReaderHeading}>');
-        expect(styles).toMatch(/collapseToggle:\s*\{[\s\S]{0,180}minWidth: MINIMUM_TAP_TARGET,[\s\S]{0,80}minHeight: MINIMUM_TAP_TARGET,/);
+        expect(styles).toMatch(
+            /collapseToggle:\s*\{[\s\S]{0,180}minWidth: MINIMUM_TAP_TARGET,[\s\S]{0,80}minHeight: MINIMUM_TAP_TARGET,/,
+        );
         expect(styles).toMatch(/setupChip:\s*\{[\s\S]{0,100}minHeight: MINIMUM_TAP_TARGET,/);
         expect(styles).toMatch(/advancedHeader:\s*\{[\s\S]{0,100}minHeight: MINIMUM_TAP_TARGET,/);
         expect(styles).toMatch(/advancedPill:\s*\{[\s\S]{0,100}minHeight: MINIMUM_TAP_TARGET,/);
         expect(styles).toMatch(/collapsedRow:\s*\{[\s\S]{0,180}minHeight: MINIMUM_TAP_TARGET,/);
-        expect(styles).toMatch(/collapsedIconButton:\s*\{[\s\S]{0,120}width: MINIMUM_TAP_TARGET,[\s\S]{0,80}height: MINIMUM_TAP_TARGET,/);
+        expect(styles).toMatch(
+            /collapsedIconButton:\s*\{[\s\S]{0,120}width: MINIMUM_TAP_TARGET,[\s\S]{0,80}height: MINIMUM_TAP_TARGET,/,
+        );
         expect(screen).not.toContain('width: s(34), height: s(28)');
-        expect(screen).toContain('minHeight: Math.max(MINIMUM_TAP_TARGET, s(42))');
-        expect(screen).toMatch(/setupSubtitle[\s\S]{0,260}numberOfLines=\{2\}/);
+        expect(screen).not.toContain('setShowAdvancedSettings');
+        expect(styles).toMatch(/setupChipRow:[\s\S]{0,110}flexWrap: 'nowrap'/);
+        expect(screen).toMatch(/styles\.setupSubtitle[^>]*numberOfLines=\{2\}/);
         expect(screen).not.toMatch(/<ScrollView\s+horizontal[\s\S]{0,300}styles\.advancedPillRow/);
-        expect(styles).toMatch(/advancedPillRow:\s*\{[\s\S]{0,160}flexWrap: 'wrap',/);
-        expect(screen).toMatch(/advancedPillText[\s\S]{0,260}numberOfLines=\{2\}/);
+        expect(styles).toMatch(/advancedPillRow:\s*\{[\s\S]{0,160}flexWrap: 'nowrap',/);
+        expect(screen).toMatch(/advancedPillText[\s\S]{0,380}numberOfLines=\{1\}/);
         expect(styles).toMatch(/searchInput:\s*\{[\s\S]{0,100}minHeight: MINIMUM_TAP_TARGET,/);
         expect(header).toMatch(/backButton:\s*\{[\s\S]{0,120}width: 44,[\s\S]{0,80}height: 44,/);
         expect(header).toContain('role="banner"');
@@ -74,7 +86,10 @@ describe('authenticated core page accessibility boundary', () => {
         expect(screen).toContain('accessibilityRole="radio"');
         expect(screen).toContain('accessibilityState={{ checked: isSelected }}');
         expect(screen).toContain('aria-checked={isSelected}');
-        expect(screen).toMatch(/Click-away backdrop[\s\S]{0,500}accessible=\{false\}[\s\S]{0,160}tabIndex=\{-1\}/);
+        expect(screen).toContain('<ChoiceSheet');
+        expect(read('components/ChoiceSheet.tsx')).toMatch(
+            /Click-away backdrop[\s\S]{0,500}accessible=\{false\}[\s\S]{0,160}tabIndex=\{-1\}/,
+        );
     });
 
     it('exposes the Devices page as the document main region with a level-one heading', () => {

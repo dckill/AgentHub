@@ -1,10 +1,13 @@
+import { inflateRawSync } from 'node:zlib';
 import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { decodeBase64, decrypt, encodeBase64, encrypt } from '@/api/encryption';
 import { RpcHandlerManager } from '@/api/rpc/RpcHandlerManager';
 import { registerCommonHandlers } from './registerCommonHandlers';
+import { getRpcRoute, parseRpcResponseEnvelopeWire, serializeRpcRequestEnvelope } from '@artsum/agenthub-wire';
 
 const key = new Uint8Array(32).fill(7);
 
@@ -21,12 +24,25 @@ async function callCommonHandler(root: string, method: string, params: Record<st
     });
     registerCommonHandlers(manager, root);
 
-    const encrypted = encodeBase64(encrypt(key, 'legacy', params));
+    const issuedAt = Date.now();
+    const requestId = randomUUID();
+    const encrypted = encodeBase64(encrypt(key, 'legacy', serializeRpcRequestEnvelope({
+        scope: 'scope',
+        method,
+        requestId,
+        issuedAt,
+        expiresAt: issuedAt + 30_000,
+        payload: params,
+    })));
     const response = await manager.handleRequest({
-        method: `scope:${method}`,
+        method: getRpcRoute('scope', method),
         params: encrypted,
     });
-    return decrypt(key, 'legacy', decodeBase64(response)) as any;
+    return parseRpcResponseEnvelopeWire(decrypt(key, 'legacy', decodeBase64(response)), {
+        expectedScope: 'scope',
+        expectedMethod: method,
+        expectedRequestId: requestId,
+    }).payload as any;
 }
 
 describe('registerCommonHandlers readFile', () => {
@@ -37,6 +53,19 @@ describe('registerCommonHandlers readFile', () => {
             await rm(root, { recursive: true, force: true });
             root = null;
         }
+    });
+
+    it('compresses only opted-in, compressible previews before encryption', async () => {
+        root = await mkdtemp(join(tmpdir(), 'agenthub-read-file-'));
+        const path = join(root, 'note.txt');
+        await writeFile(path, '手机预览'.repeat(4000));
+        const plain = await callReadFile(root, { path });
+        const compressed = await callReadFile(root, { path, acceptEncoding: 'deflate-raw' });
+        expect(compressed.__fileRpcEncoding).toBe('deflate-raw');
+        expect(JSON.stringify(compressed).length).toBeLessThan(plain.content.length / 10);
+        expect(JSON.parse(inflateRawSync(Buffer.from(compressed.data, 'base64')).toString())).toEqual(plain);
+        await writeFile(path, 'small');
+        expect(await callReadFile(root, { path, acceptEncoding: 'deflate-raw' })).toMatchObject({ content: 'c21hbGw=' });
     });
 
     it('reads a requested byte range for resumable downloads', async () => {
@@ -81,11 +110,24 @@ describe('registerCommonHandlers readFile', () => {
             logger: () => {},
         });
         manager.registerHandler('abort', async () => undefined);
-        const encrypted = encodeBase64(encrypt(key, 'legacy', { reason: 'user cancelled' }));
+        const issuedAt = Date.now();
+        const requestId = randomUUID();
+        const encrypted = encodeBase64(encrypt(key, 'legacy', serializeRpcRequestEnvelope({
+            scope: 'scope',
+            method: 'abort',
+            requestId,
+            issuedAt,
+            expiresAt: issuedAt + 30_000,
+            payload: { reason: 'user cancelled' },
+        })));
 
-        const response = await manager.handleRequest({ method: 'scope:abort', params: encrypted });
+        const response = await manager.handleRequest({ method: getRpcRoute('scope', 'abort'), params: encrypted });
 
-        expect(decrypt(key, 'legacy', decodeBase64(response))).toBeNull();
+        expect(parseRpcResponseEnvelopeWire(decrypt(key, 'legacy', decodeBase64(response)), {
+            expectedScope: 'scope',
+            expectedMethod: 'abort',
+            expectedRequestId: requestId,
+        }).payload).toBeNull();
     });
 
     it('deletes a file through the common deleteFile handler', async () => {
@@ -139,7 +181,7 @@ describe('registerCommonHandlers readFile', () => {
         await expect(stat(join(root, 'PWNED'))).rejects.toThrow();
     });
 
-    it('classifies symlink targets when listing a directory', async () => {
+    it('lists symlinks without following their targets', async () => {
         root = await mkdtemp(join(tmpdir(), 'agenthub-list-directory-'));
         await mkdir(join(root, 'real-dir'));
         await writeFile(join(root, 'real-file.txt'), 'hello');
@@ -150,12 +192,12 @@ describe('registerCommonHandlers readFile', () => {
 
         expect(result.success).toBe(true);
         expect(result.entries).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'linked-dir', type: 'directory' }),
-            expect.objectContaining({ name: 'linked-file.txt', type: 'file' }),
+            expect.objectContaining({ name: 'linked-dir', type: 'other' }),
+            expect.objectContaining({ name: 'linked-file.txt', type: 'other' }),
         ]));
     });
 
-    it('includes symlink targets in directory trees without recursively traversing symlink directories', async () => {
+    it('omits symlinks from directory trees without reading target metadata', async () => {
         root = await mkdtemp(join(tmpdir(), 'agenthub-directory-tree-'));
         await mkdir(join(root, 'real-dir'));
         await writeFile(join(root, 'real-dir', 'nested.txt'), 'inside');
@@ -166,11 +208,7 @@ describe('registerCommonHandlers readFile', () => {
         const result = await callCommonHandler(root, 'getDirectoryTree', { path: root, maxDepth: 2 });
 
         expect(result.success).toBe(true);
-        expect(result.tree.children).toEqual(expect.arrayContaining([
-            expect.objectContaining({ name: 'linked-dir', type: 'directory' }),
-            expect.objectContaining({ name: 'linked-file.txt', type: 'file' }),
-        ]));
-        const linkedDir = result.tree.children.find((entry: { name: string }) => entry.name === 'linked-dir');
-        expect(linkedDir).not.toHaveProperty('children');
+        expect(result.tree.children.map((entry: any) => entry.name)).not.toContain('linked-dir');
+        expect(result.tree.children.map((entry: any) => entry.name)).not.toContain('linked-file.txt');
     });
 });

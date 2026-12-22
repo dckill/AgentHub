@@ -18,21 +18,19 @@ export const unstable_settings = {
 };
 
 function DevRouteScreens() {
-    return (
-        <>
-            <Stack.Screen name="dev/index" options={{ headerTitle: 'Developer Tools' }} />
-            <Stack.Screen name="dev/list-demo" options={{ headerTitle: 'List Components Demo' }} />
-            <Stack.Screen name="dev/typography" options={{ headerTitle: 'Typography' }} />
-            <Stack.Screen name="dev/colors" options={{ headerTitle: 'Colors' }} />
-            <Stack.Screen name="dev/tools2" options={{ headerTitle: 'Tool Views Demo' }} />
-            <Stack.Screen name="dev/code-surfaces" options={{ headerTitle: 'Code Surfaces' }} />
-            <Stack.Screen name="dev/lifecycle-status" options={{ headerShown: false }} />
-            <Stack.Screen name="dev/agent-input-demo" options={{ headerTitle: 'Agent Input Demo' }} />
-            <Stack.Screen name="dev/shimmer-demo" options={{ headerTitle: 'Shimmer View Demo' }} />
-            <Stack.Screen name="dev/multi-text-input" options={{ headerTitle: 'Multi Text Input' }} />
-            <Stack.Screen name="dev/session-composer" options={{ headerTitle: 'Session Composer' }} />
-        </>
-    );
+    return [
+        <Stack.Screen key="dev/index" name="dev/index" options={{ headerTitle: 'Developer Tools' }} />,
+        <Stack.Screen key="dev/list-demo" name="dev/list-demo" options={{ headerTitle: 'List Components Demo' }} />,
+        <Stack.Screen key="dev/typography" name="dev/typography" options={{ headerTitle: 'Typography' }} />,
+        <Stack.Screen key="dev/colors" name="dev/colors" options={{ headerTitle: 'Colors' }} />,
+        <Stack.Screen key="dev/tools2" name="dev/tools2" options={{ headerTitle: 'Tool Views Demo' }} />,
+        <Stack.Screen key="dev/code-surfaces" name="dev/code-surfaces" options={{ headerTitle: 'Code Surfaces' }} />,
+        <Stack.Screen key="dev/lifecycle-status" name="dev/lifecycle-status" options={{ headerShown: false }} />,
+        <Stack.Screen key="dev/agent-input-demo" name="dev/agent-input-demo" options={{ headerTitle: 'Agent Input Demo' }} />,
+        <Stack.Screen key="dev/shimmer-demo" name="dev/shimmer-demo" options={{ headerTitle: 'Shimmer View Demo' }} />,
+        <Stack.Screen key="dev/multi-text-input" name="dev/multi-text-input" options={{ headerTitle: 'Multi Text Input' }} />,
+        <Stack.Screen key="dev/session-composer" name="dev/session-composer" options={{ headerTitle: 'Session Composer' }} />,
+    ];
 }
 
 export default function RootLayout() {
@@ -317,7 +315,7 @@ export default function RootLayout() {
                     headerBackTitle: t('common.back'),
                 }}
             />
-            {exposeDevRoutes && <DevRouteScreens />}
+            {exposeDevRoutes && DevRouteScreens()}
             <Stack.Screen
                 name="session/recent"
                 options={{

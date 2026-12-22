@@ -1,8 +1,12 @@
+import { createHash,randomUUID } from 'node:crypto';
+import type { ClaudeRuntime } from '../native/claudeRuntime';
+import { reportSchema } from '../native/runtime';
+import { elicit } from '../native/interaction';
 import { EnhancedMode } from "./loop";
 import { query, type QueryOptions, type SDKMessage, type SDKSystemMessage, AbortError, SDKUserMessage } from '@/claude/sdk'
 import { mapToClaudeMode } from "./utils/permissionMode";
 import { claudeCheckSession } from "./utils/claudeCheckSession";
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { parseSpecialCommand } from "@/parsers/specialCommands";
 import { logger } from "@/lib";
 import { PushableAsyncIterable } from "@/utils/PushableAsyncIterable";
@@ -18,6 +22,7 @@ export async function claudeRemote(opts: {
 
     // Fixed parameters
     sessionId: string | null,
+    expectedDesktopId?: string,
     path: string,
     mcpServers?: Record<string, any>,
     claudeEnvVars?: Record<string, string>,
@@ -34,7 +39,8 @@ export async function claudeRemote(opts: {
 
     // Dynamic parameters
     nextMessage: () => Promise<{ message: string, mode: EnhancedMode, images?: Array<{ data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; name?: string; width?: number; height?: number }> } | null>,
-    onReady: () => void,
+    runtime?: ClaudeRuntime,
+    onReady: (failed:boolean) => void,
     isAborted: (toolCallId: string) => boolean,
 
     // Callbacks
@@ -43,13 +49,13 @@ export async function claudeRemote(opts: {
     onMessage: (message: SDKMessage) => void,
     onCompletionEvent?: (message: string) => void,
     onSessionReset?: () => void,
-    onSDKMetadata?: (metadata: { tools?: string[]; slashCommands?: string[]; mcpServers?: { name: string; status: string }[]; skills?: string[] }) => void,
+    onSDKMetadata?: (metadata: { model?: string; tools?: string[]; slashCommands?: string[]; mcpServers?: { name: string; status: string }[]; skills?: string[] }) => void,
     onUsageLimits?: (patch: UsageLimitsPatch) => void
 }) {
 
     // Check if session is valid
     let startFrom = opts.sessionId;
-    if (opts.sessionId && !claudeCheckSession(opts.sessionId, opts.path)) {
+    if (opts.sessionId && !claudeCheckSession(opts.sessionId, opts.path, opts.claudeEnvVars)) {
         startFrom = null;
     }
     
@@ -79,11 +85,19 @@ export async function claudeRemote(opts: {
         }
     }
 
-    // Set environment variables for Claude Code SDK
-    if (opts.claudeEnvVars) {
-        Object.entries(opts.claudeEnvVars).forEach(([key, value]) => {
-            process.env[key] = value;
-        });
+    let expectedId = opts.expectedDesktopId;
+    if (expectedId) {
+        if (startFrom && startFrom !== expectedId) throw new Error('Claude resume target changed');
+        startFrom = expectedId;
+    }
+    const pluginDirs: string[] = [];
+    const args = opts.claudeArgs ?? [];
+    for (let i = 0; i < args.length && args[i] !== '--'; i++) {
+        const arg = args[i];
+        if (arg !== '--plugin-dir' && !arg.startsWith('--plugin-dir=')) continue;
+        const directory = arg === '--plugin-dir' ? args[++i] : arg.slice('--plugin-dir='.length);
+        if (!directory || directory.startsWith('-')) throw new Error('Missing --plugin-dir path');
+        pluginDirs.push(resolve(opts.path, directory));
     }
 
     // Get initial message
@@ -118,8 +132,29 @@ export async function claudeRemote(opts: {
 
     // Prepare SDK options
     let mode = initial.mode;
+    const config=opts.runtime?.config;
+    opts.runtime?.patch({requestedModel:mode.model??'default'});
     const sdkOptions: QueryOptions = {
+        agent:config?.agent, maxBudgetUsd:config?.maxBudgetUsd,maxTurns:config?.maxTurns,
+        outputSchema:config?.report?reportSchema(config.report):undefined,
+        includePartialMessages:!!opts.runtime,
+        onInteraction:async (request,id,signal)=>{
+            if(request.subtype==='request_user_dialog'){
+                opts.runtime?.patch({notice:'当前设备不支持此类 Claude 对话框，已取消。'});
+                return {behavior:'cancelled'};
+            }
+            if(request.mode==='url')opts.runtime?.patch({notice:'请在本机完成 MCP 认证。'});
+            const result=await elicit(request,async questions=>{
+                opts.runtime?.interaction(id,'input');
+                const answer=await opts.canCallTool('AskUserQuestion',{questions},mode,{toolUseID:'form:'+id,signal})
+                    .finally(()=>opts.runtime?.interaction(id));
+                return answer.behavior==='allow'?answer.updatedInput.answers as Record<string,string>:undefined;
+            });
+            return result.action==='accept'?result:{action:'decline'};
+        },
         cwd: opts.path,
+        env: opts.claudeEnvVars,
+        pluginDirs,
         resume: startFrom ?? undefined,
         mcpServers: opts.mcpServers,
         permissionMode: mapToClaudeMode(initial.mode.permissionMode),
@@ -130,7 +165,11 @@ export async function claudeRemote(opts: {
         appendSystemPrompt: initial.mode.appendSystemPrompt ? initial.mode.appendSystemPrompt + '\n\n' + systemPrompt : systemPrompt,
         allowedTools: initial.mode.allowedTools ? initial.mode.allowedTools.concat(opts.allowedTools) : opts.allowedTools,
         disallowedTools: initial.mode.disallowedTools,
-        canCallTool: (toolName: string, input: unknown, options: { signal: AbortSignal; toolUseID: string }) => opts.canCallTool(toolName, input, mode, options),
+        canCallTool: async (toolName: string, input: unknown, options: { signal: AbortSignal; toolUseID: string }) => {
+            opts.runtime?.interaction(options.toolUseID,toolName==='AskUserQuestion'?'input':'approval');
+            try {return await opts.canCallTool(toolName, input, mode, options);}
+            finally {opts.runtime?.interaction(options.toolUseID);}
+        },
         abort: opts.signal,
         settingsPath: opts.hookSettingsPath,
     }
@@ -148,8 +187,18 @@ export async function claudeRemote(opts: {
     };
 
     // Push initial message
-    let messages = new PushableAsyncIterable<SDKUserMessage>();
+    const messages = new PushableAsyncIterable<SDKUserMessage>();
+    const submittedIds = new Set<string>();
+    const stamp=(input:EnhancedMode)=>{
+        const key=input.localKey;
+        const hex=key?createHash('sha256').update(key).digest('hex'):null;
+        const uuid=hex?[hex.slice(0,8),hex.slice(8,12),'5'+hex.slice(13,16),'8'+hex.slice(17,20),hex.slice(20,32)].join('-'):randomUUID();
+        submittedIds.add(uuid);
+        opts.runtime?.input(uuid,key);
+        return uuid;
+    };
     messages.push({
+        uuid:stamp(initial.mode),
         type: 'user',
         parent_tool_use_id: null,
         message: {
@@ -175,6 +224,8 @@ export async function claudeRemote(opts: {
         prompt: messages,
         options: sdkOptions,
     });
+
+    if(opts.runtime)void opts.runtime.start(response).catch(()=>opts.runtime?.patch({notice:'Claude 能力探测失败，继续使用基础会话。'}));
 
     // Expose query control methods to permission handler
     if (opts.onQueryReady) {
@@ -245,7 +296,25 @@ export async function claudeRemote(opts: {
         logger.debug(`[claudeRemote] Starting to iterate over response`);
 
         for await (const message of response) {
-            logger.debugLargeJson(`[claudeRemote] Message ${message.type}`, message);
+            if (expectedId && message.type === 'system' && message.subtype === 'init') {
+                if ((message as SDKSystemMessage).session_id !== expectedId) {
+                    throw new Error('Claude resumed a different desktop session');
+                }
+                expectedId = undefined;
+            }
+            opts.runtime?.event(message);
+            // --replay-user-messages acknowledges an already published input.
+            // Keep the delivery event above, but don't publish it as a second user turn.
+            if (message.type === 'user' && message.isReplay === true && !message.parent_tool_use_id &&
+                typeof message.uuid === 'string' && submittedIds.has(message.uuid)) {
+                const content = (message as SDKUserMessage).message?.content;
+                if (typeof content === 'string' ||
+                    (Array.isArray(content) && content.every(block => block.type === 'text' || block.type === 'image'))) {
+                    continue;
+                }
+            }
+            if(message.type==='stream_event')continue;
+            logger.debug(`[claudeRemote] Message ${message.type}`);
 
             // Handle messages
             opts.onMessage(message);
@@ -262,6 +331,7 @@ export async function claudeRemote(opts: {
                 // Emit SDK metadata (tools, slash commands) from init message
                 if (opts.onSDKMetadata) {
                     opts.onSDKMetadata({
+                        model: systemInit.model,
                         tools: systemInit.tools,
                         slashCommands: systemInit.slash_commands,
                         mcpServers: systemInit.mcp_servers?.map(s => ({ name: s.name, status: s.status })),
@@ -273,7 +343,7 @@ export async function claudeRemote(opts: {
                 // Start a watcher for to detect the session id
                 if (systemInit.session_id) {
                     logger.debug(`[claudeRemote] Waiting for session file to be written to disk: ${systemInit.session_id}`);
-                    const projectDir = getProjectPath(opts.path);
+                    const projectDir = getProjectPath(opts.path, opts.claudeEnvVars);
                     const found = await awaitFileExist(join(projectDir, `${systemInit.session_id}.jsonl`));
                     logger.debug(`[claudeRemote] Session file found: ${systemInit.session_id} ${found}`);
                     opts.onSessionFound(systemInit.session_id);
@@ -305,7 +375,7 @@ export async function claudeRemote(opts: {
                 }
 
                 // Send ready event
-                opts.onReady();
+                opts.onReady(message.is_error===true || String(message.subtype).startsWith("error"));
 
                 // Wait for next user message without blocking the message loop.
                 // Background task messages (task_started, task_progress, task_notification)
@@ -328,7 +398,8 @@ export async function claudeRemote(opts: {
                                 }))
                             ]
                             : next.message;
-                        messages.push({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content } });
+                        updateThinking(true);
+                        messages.push({ uuid:stamp(next.mode), type: 'user', parent_tool_use_id: null, message: { role: 'user', content } });
                     }
                 }).catch(() => {
                     messages.end();
@@ -356,6 +427,7 @@ export async function claudeRemote(opts: {
             throw e;
         }
     } finally {
+        messages.end();
         updateThinking(false);
     }
 }

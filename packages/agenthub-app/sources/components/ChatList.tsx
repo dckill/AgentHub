@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useSession, useSessionMessages, useSetting } from "@/sync/storage";
-import { ActivityIndicator, FlatList, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, View } from 'react-native';
+import { t } from '@/text';
+import { ActivityIndicator, Text, FlatList, NativeScrollEvent, NativeSyntheticEvent, Platform, Pressable, View } from 'react-native';
 import { useCallback } from 'react';
 import { useHeaderHeight } from '@/utils/responsive';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -38,7 +39,7 @@ const ListHeader = React.memo(() => {
     return <View style={{ flexDirection: 'row', alignItems: 'center', height: headerHeight + safeArea.top + 32 }} />;
 });
 
-const OlderMessagesFooter = React.memo((props: { isLoading: boolean }) => {
+const OlderMessagesFooter = React.memo((props: { isLoading: boolean; onLoad: () => void }) => {
     const { theme } = useUnistyles();
     const headerHeight = useHeaderHeight();
     const safeArea = useSafeAreaInsets();
@@ -46,7 +47,12 @@ const OlderMessagesFooter = React.memo((props: { isLoading: boolean }) => {
         <View style={{ minHeight: headerHeight + safeArea.top + 32, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: 12 }}>
             {props.isLoading ? (
                 <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-            ) : null}
+            ) : (
+                <Pressable accessibilityRole="button" onPress={props.onLoad}
+                    style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }}>
+                    <Text style={{ color: theme.colors.textLink }}>{t('status.loadEarlier')}</Text>
+                </Pressable>
+            )}
         </View>
     );
 });
@@ -54,7 +60,7 @@ const OlderMessagesFooter = React.memo((props: { isLoading: boolean }) => {
 const ListFooter = React.memo((props: { sessionId: string }) => {
     const session = useSession(props.sessionId)!;
     return (
-        <ChatFooter controlledByUser={session.agentState?.controlledByUser || false} />
+        <ChatFooter controlledByUser={session?.agentState?.controlledByUser || false} />
     )
 });
 
@@ -78,28 +84,7 @@ const ChatListInternal = React.memo((props: {
     );
     const session = useSession(props.sessionId);
     const collapseAgentWork = useSetting('collapseAgentWork');
-    const hasPendingPermission = Boolean(
-        session?.agentState?.requests && Object.keys(session.agentState.requests).length > 0,
-    );
-    const hasPendingUserAction = interactiveOptionsMessageId !== null || props.messages.some((message) => (
-        message.kind === 'tool-call'
-        && message.tool.name === 'AskUserQuestion'
-        && message.tool.state === 'running'
-    ));
-    const currentTurnBoundary = props.messages.findIndex((message) => message.kind === 'user-text');
-    const currentTurnMessages = currentTurnBoundary >= 0
-        ? props.messages.slice(0, currentTurnBoundary)
-        : props.messages;
-    const hasFinalAgentReply = currentTurnMessages.some((message) => (
-        message.kind === 'agent-event'
-        && message.event.type === 'ready'
-        && message.meta?.turnStatus === 'completed'
-        && typeof message.meta.finalTextId === 'string'
-    ));
-    const collapseCurrentTurn = session?.thinking !== true
-        && hasFinalAgentReply
-        && !hasPendingPermission
-        && !hasPendingUserAction;
+    const collapseCurrentTurn = session?.thinking !== true;
     const groupingOptions = React.useMemo(
         () => ({ collapseCurrentTurn }),
         [collapseCurrentTurn],
@@ -170,7 +155,7 @@ const ChatListInternal = React.memo((props: {
 
     const onContentSizeChange = useCallback(() => {
         if (isNearBottom.current) {
-            flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+            flatListRef.current?.scrollToOffset({ offset: 0, animated: false });
         }
     }, []);
 
@@ -237,7 +222,7 @@ const ChatListInternal = React.memo((props: {
                 onContentSizeChange={onContentSizeChange}
                 scrollEventThrottle={16}
                 ListHeaderComponent={<ListFooter sessionId={props.sessionId} />}
-                ListFooterComponent={props.hasMoreBefore || props.isLoadingBefore ? <OlderMessagesFooter isLoading={props.isLoadingBefore} /> : <ListHeader />}
+                ListFooterComponent={props.hasMoreBefore || props.isLoadingBefore ? <OlderMessagesFooter isLoading={props.isLoadingBefore} onLoad={() => sync.loadOlderMessages(props.sessionId)} /> : <ListHeader />}
             />
             {showScrollButton && (
                 <View style={styles.scrollButtonContainer}>

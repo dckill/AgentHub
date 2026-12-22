@@ -6,10 +6,8 @@ describe('Sync session store application boundary', () => {
     it('keeps session application as a direct storage projection without hidden ordering recalculation', () => {
         const source = readFileSync(resolve(__dirname, 'sync.ts'), 'utf8');
         const applyStart = source.indexOf('private applySessions =');
-        const applyEnd = source.indexOf('\n    }\n\n}', applyStart);
-        const applyBlock = applyStart >= 0 && applyEnd >= 0
-            ? source.slice(applyStart, applyEnd)
-            : '';
+        const applyEnd = source.indexOf('\n    };', applyStart);
+        const applyBlock = applyStart >= 0 && applyEnd >= 0 ? source.slice(applyStart, applyEnd) : '';
 
         expect(source).not.toContain('private recalculationLockCount');
         expect(source).not.toContain('private lastRecalculationTime');

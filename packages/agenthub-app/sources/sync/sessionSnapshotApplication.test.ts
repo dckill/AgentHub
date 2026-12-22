@@ -134,3 +134,20 @@ describe('applySessionSnapshot', () => {
         expect(result.ignoredEmptySnapshot).toBe(false);
     });
 });
+
+it('isolates a damaged encrypted record without dropping other sessions', async () => {
+    const rows = await decryptSessionSnapshot({
+        sessions: [encryptedSession({ id: 'broken' }), encryptedSession({ id: 'ok' })],
+        existingSessions: {},
+        encryption: {
+            decryptEncryptionKey: async () => new Uint8Array(32),
+            initializeSessions: vi.fn(),
+            getSessionEncryption: id => ({
+                decryptMetadata: async () => { if (id === 'broken') throw new Error('invalid tag'); return { path: '/repo' }; },
+                decryptAgentState: async () => ({}),
+            } as never),
+        },
+        request: { signal: new AbortController().signal, assertCurrent: vi.fn() },
+    });
+    expect(rows.map(row => row.id)).toEqual(['ok']);
+});

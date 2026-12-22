@@ -1,5 +1,6 @@
+import { KeyboardFormScrollView } from '@/components/KeyboardFormScrollView';
 import React, { useState } from 'react';
-import { View, Text, TextInput, ScrollView } from 'react-native';
+import { View, Text, TextInput } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { RoundButton } from '@/components/RoundButton';
@@ -98,7 +99,6 @@ export default function Restore() {
             await auth.login(token, normalizedKey, { restoreExistingAccount: true });
 
             router.replace(getPostAuthLoginRoute());
-
         } catch (error) {
             console.error('Restore error:', error);
             Modal.alert(t('common.error'), t('connect.invalidSecretKey'));
@@ -106,16 +106,15 @@ export default function Restore() {
     };
 
     return (
-        <ScrollView style={styles.scrollView}>
+        <KeyboardFormScrollView style={styles.scrollView}>
             <View style={styles.container}>
                 <View style={styles.contentWrapper}>
-                    <Text style={styles.instructionText}>
-                        Enter your secret key to restore access to your account.
-                    </Text>
+                    <Text style={styles.instructionText}>{t('connect.enterSecretKey')}</Text>
 
                     <TextInput
                         style={styles.textInput}
-                        placeholder="XXXXX-XXXXX-XXXXX..."
+                        accessibilityLabel={t('connect.enterSecretKey')}
+                        placeholder={t('connect.enterSecretKey')}
                         placeholderTextColor={theme.colors.input.placeholder}
                         value={restoreKey}
                         onChangeText={setRestoreKey}
@@ -125,13 +124,9 @@ export default function Restore() {
                         numberOfLines={4}
                     />
 
-                    <RoundButton
-                        title={t('connect.restoreAccount')}
-                        action={handleRestore}
-                        disabled={!canSubmit}
-                    />
+                    <RoundButton title={t('connect.restoreAccount')} action={handleRestore} disabled={!canSubmit} />
                 </View>
             </View>
-        </ScrollView>
+        </KeyboardFormScrollView>
     );
 }

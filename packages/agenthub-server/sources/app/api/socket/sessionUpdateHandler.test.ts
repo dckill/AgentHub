@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { db, activityCache, canControlSession } = vi.hoisted(() => ({
-    db: { session: { findUnique: vi.fn(), update: vi.fn() } },
-    activityCache: { invalidateSession: vi.fn(), clearSessionUpdates: vi.fn(), isSessionValid: vi.fn(), queueSessionUpdate: vi.fn() },
+    db: { session: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() } },
+    activityCache: { hasRecentSessionHeartbeat: vi.fn(), resumeSessionUpdates: vi.fn(), invalidateSession: vi.fn(), clearSessionUpdates: vi.fn(), isSessionValid: vi.fn(), queueSessionUpdate: vi.fn() },
     canControlSession: vi.fn(),
 }));
 
@@ -34,17 +34,18 @@ describe('sessionUpdateHandler archive lifecycle', () => {
     it('invalidates the activity cache after session-end deactivates the row', async () => {
         const handlers: Record<string, Function> = {};
         const socket = { id: 'socket-1', on: vi.fn((event: string, handler: Function) => { handlers[event] = handler; }) };
-        db.session.findUnique.mockResolvedValue({ id: 's1', accountId: 'u1' });
-        db.session.update.mockResolvedValue({});
+        db.session.findUnique.mockResolvedValue({ id: 's1', accountId: 'u1', controlEpoch: 5, lastActiveAt: new Date(0) });
+        db.session.updateMany.mockResolvedValue({ count: 1 });
         const callback = vi.fn();
+        canControlSession.mockResolvedValueOnce(true);
         const now = Date.now();
 
         sessionUpdateHandler('u1', socket as any, { connectionType: 'user-scoped' } as any);
         await handlers['session-end']({ sid: 's1', time: now }, callback);
 
-        expect(db.session.update).toHaveBeenCalledWith({
-            where: { id: 's1' },
-            data: { lastActiveAt: new Date(now), active: false, thinking: false, thinkingAt: new Date(now) },
+        expect(db.session.updateMany).toHaveBeenCalledWith({
+            where: { id: 's1', accountId: 'u1', controlEpoch: 5, lastActiveAt: { lte: new Date(now) } },
+            data: { runnerEpoch: { increment: 1 }, lastActiveAt: new Date(now), active: false, thinking: false, thinkingAt: new Date(now) },
         });
         expect(activityCache.clearSessionUpdates).toHaveBeenCalledWith('s1');
         expect(callback).toHaveBeenCalledWith({ result: 'success' });
@@ -114,4 +115,106 @@ describe('sessionUpdateHandler archive lifecycle', () => {
         await handlers['app-state']({ state: 'active' });
         expect(socket.data).toEqual({});
     });
+});
+
+it('does not broadcast activity if the session stopped while validating the heartbeat', async () => {
+    const { eventRouter } = await import('@/app/events/eventRouter');
+    vi.clearAllMocks();
+    const handlers: Record<string, Function> = {};
+    const socket = { on: (name: string, fn: Function) => { handlers[name] = fn; } };
+    sessionUpdateHandler('u1', socket as any, { connectionType: 'machine-scoped' } as any);
+    activityCache.isSessionValid.mockResolvedValue(true);
+    activityCache.queueSessionUpdate.mockReturnValue(false);
+    await handlers['session-alive']({ sid: 's1', time: Date.now(), thinking: true });
+    expect(activityCache.queueSessionUpdate).toHaveBeenCalledOnce();
+    expect(eventRouter.emitEphemeral).not.toHaveBeenCalled();
+});
+
+describe('runner ownership and lifecycle transitions', () => {
+    function setup() {
+        vi.clearAllMocks();
+        const handlers: Record<string, Function> = {};
+        sessionUpdateHandler('u1', { on: (name: string, fn: Function) => { handlers[name] = fn; } } as any,
+            { connectionType: 'session-scoped', sessionId: 's1' } as any);
+        db.session.findUnique.mockResolvedValue({ id: 's1', active: true, metadataVersion: 4, lastActiveAt: new Date(1) });
+        db.session.updateMany.mockResolvedValue({ count: 1 });
+        activityCache.hasRecentSessionHeartbeat.mockReturnValue(false);
+        return handlers;
+    }
+
+    it('reactivates only an explicit resume in the versioned metadata write', async () => {
+        const handlers = setup();
+        const data = { sid: 's1', expectedVersion: 4, metadata: 'encrypted' };
+        await handlers['update-metadata'](data, vi.fn());
+        expect(db.session.updateMany.mock.calls[0][0].data).not.toHaveProperty('active');
+        const legacy = vi.fn();
+        await handlers['update-metadata']({ ...data, resume: true }, legacy);
+        expect(legacy).toHaveBeenCalledWith({result:'stale-runner'});
+        expect(db.session.updateMany).toHaveBeenCalledOnce();
+        await handlers['update-metadata']({ ...data, resume: true, runnerEpoch: 0 }, vi.fn());
+        expect(db.session.updateMany.mock.calls[1][0]).toMatchObject({
+            where: { id: 's1', metadataVersion: 4 },
+            data: { active: true, thinking: false, lastActiveAt: expect.any(Date), metadataVersion: 5 },
+        });
+        expect(activityCache.resumeSessionUpdates).toHaveBeenCalledOnce();
+    });
+
+    it('blocks runner updates targeting another session', async () => {
+        const handlers = setup();
+        const reply = vi.fn();
+        await handlers['session-end']({ sid: 'other', time: Date.now() }, reply);
+        expect(reply).toHaveBeenCalledWith({ result: 'control-denied' });
+        await handlers['session-alive']({ sid: 'other', time: Date.now() });
+        expect(activityCache.isSessionValid).not.toHaveBeenCalled();
+    });
+
+    it('discards a delayed end after a newer heartbeat without deactivating the session', async () => {
+        const handlers = setup();
+        activityCache.hasRecentSessionHeartbeat.mockReturnValue(true);
+        const reply = vi.fn();
+        await handlers['session-end']({ sid: 's1', time: Date.now() - 100 }, reply);
+        expect(activityCache.clearSessionUpdates).not.toHaveBeenCalled();
+        expect(reply).toHaveBeenCalledWith({ result: 'success' });
+    });
+
+    it('releases the heartbeat block if a resume wins the conditional end write', async () => {
+        const handlers = setup();
+        db.session.updateMany.mockResolvedValueOnce({ count: 0 });
+        const { eventRouter } = await import('@/app/events/eventRouter');
+        await handlers['session-end']({ sid: 's1', time: Date.now() }, vi.fn());
+        expect(activityCache.resumeSessionUpdates).toHaveBeenCalledWith('s1');
+        expect(eventRouter.emitEphemeral).not.toHaveBeenCalled();
+    });
+});
+
+describe('session write fencing', () => {
+    it.each(['metadata', 'agentState'] as const)('returns the committed %s on a compare-and-set conflict', async field => {
+        const handlers: Record<string, Function> = {};
+        sessionUpdateHandler('u', { on: (name: string, fn: Function) => { handlers[name] = fn; } } as any,
+            { connectionType: 'user-scoped', deviceId: 'device' } as any);
+        const event = field === 'metadata' ? 'update-metadata' : 'update-state';
+        for (const changedOwner of [false, true]) {
+            canControlSession.mockResolvedValueOnce(true);
+            db.session.findUnique.mockResolvedValueOnce({ controlEpoch: 1, [field + 'Version']: 2 })
+                .mockResolvedValueOnce({ controlEpoch: changedOwner ? 3 : 1, [field + 'Version']: 3, [field]: 'winner' });
+            db.session.updateMany.mockResolvedValueOnce({ count: 0 });
+            const ack = vi.fn();
+            await handlers[event]({ sid: 's', expectedVersion: 2, [field]: 'loser' }, ack);
+            expect(db.session.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+                where: { accountId: 'u', id: 's', controlEpoch: 1, [field + 'Version']: 2 },
+            }));
+            expect(ack).toHaveBeenCalledWith(changedOwner ? { result: 'control-denied' }
+                : { result: 'version-mismatch', version: 3, [field]: 'winner' });
+        }
+    });
+});
+
+it('drops a heartbeat whose runner disconnected during validation', async () => {
+    const handlers: Record<string, Function> = {};
+    const socket = { disconnected: false, on: (name: string, fn: Function) => { handlers[name] = fn; } };
+    sessionUpdateHandler('u', socket as any, { connectionType: 'session-scoped', sessionId: 's' } as any);
+    activityCache.isSessionValid.mockImplementationOnce(async () => { socket.disconnected = true; return true; });
+    activityCache.queueSessionUpdate.mockClear();
+    await handlers['session-alive']({ sid: 's', time: Date.now(), thinking: true });
+    expect(activityCache.queueSessionUpdate).not.toHaveBeenCalled();
 });

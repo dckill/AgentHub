@@ -1,0 +1,81 @@
+[
+  {
+    "id": "e1",
+    "time": 1,
+    "turn": "t1",
+    "role": "user",
+    "ev": {
+      "t": "text",
+      "text": "请检查图片 🖼️"
+    }
+  },
+  {
+    "id": "e2",
+    "time": 2,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "turn-start"
+    }
+  },
+  {
+    "id": "e3",
+    "time": 3,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "tool-call-start",
+      "call": "c",
+      "name": "Read",
+      "title": "读取文件",
+      "description": "读取",
+      "args": {
+        "path": "图.png"
+      }
+    }
+  },
+  {
+    "id": "e4",
+    "time": 4,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "tool-call-end",
+      "call": "c"
+    }
+  },
+  {
+    "id": "e5",
+    "time": 5,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "file",
+      "ref": "sessions/s/attachments/x",
+      "name": "图.png",
+      "mimeType": "image/png",
+      "size": 20
+    }
+  },
+  {
+    "id": "e6",
+    "time": 6,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "text",
+      "text": "完成 ✅ 中文"
+    }
+  },
+  {
+    "id": "e7",
+    "time": 7,
+    "turn": "t1",
+    "role": "agent",
+    "ev": {
+      "t": "turn-end",
+      "status": "completed",
+      "finalTextId": "e6"
+    }
+  }
+]

@@ -17,9 +17,7 @@ type MachineEncryptedUpdateParams = {
 };
 
 /** Apply encrypted machine fields while keeping independent field failures isolated. */
-export async function applyMachineEncryptedUpdate(
-    params: MachineEncryptedUpdateParams,
-): Promise<Machine> {
+export async function applyMachineEncryptedUpdate(params: MachineEncryptedUpdateParams): Promise<Machine> {
     const updated = { ...params.machine };
     const onError = params.onError ?? (() => undefined);
 
@@ -32,7 +30,7 @@ export async function applyMachineEncryptedUpdate(
             onError('metadata', error);
             metadata = undefined;
         }
-        if (metadata !== undefined) {
+        if (metadata != null) {
             params.assertCurrent();
             updated.metadata = metadata;
             updated.metadataVersion = metadataUpdate.version;
@@ -43,12 +41,15 @@ export async function applyMachineEncryptedUpdate(
         const daemonStateUpdate = params.update.daemonState;
         let daemonState: Machine['daemonState'] | undefined;
         try {
-            daemonState = await params.encryption.decryptDaemonState(daemonStateUpdate.version, daemonStateUpdate.value);
+            daemonState = await params.encryption.decryptDaemonState(
+                daemonStateUpdate.version,
+                daemonStateUpdate.value,
+            );
         } catch (error) {
             onError('daemonState', error);
             daemonState = undefined;
         }
-        if (daemonState !== undefined) {
+        if (daemonState != null || (daemonState === null && !daemonStateUpdate.value)) {
             params.assertCurrent();
             updated.daemonState = daemonState;
             updated.daemonStateVersion = daemonStateUpdate.version;

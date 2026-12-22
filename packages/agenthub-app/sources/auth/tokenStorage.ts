@@ -1,3 +1,4 @@
+import { forgetBrowserSession, rememberBrowserSession, restoreBrowserSession } from './browserSession';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { isTauri } from '@/utils/isTauri';
@@ -5,7 +6,7 @@ import { TauriCredentialStorage } from './tauriCredentialStorage';
 
 const AUTH_KEY = 'auth_credentials';
 
-// Web credentials deliberately live only for the lifetime of this JS page.
+// Only explicit QR sign-ins opt into browser persistence. Token renewal never extends the deadline.
 // Native credentials are persisted by the operating-system secure store.
 let credentialsCache: string | null = null;
 
@@ -14,10 +15,10 @@ function removeLegacyWebCredentials(): void {
         return;
     }
 
-    for (const storage of [window.localStorage, window.sessionStorage]) {
+    for (const name of ['localStorage', 'sessionStorage'] as const) {
         try {
             // Never read or migrate the old value: delete the legacy secret in place.
-            storage.removeItem(AUTH_KEY);
+            window[name].removeItem(AUTH_KEY);
         } catch {
             // Storage can be unavailable in privacy/sandboxed contexts. This must not
             // prevent an otherwise memory-only login from working.
@@ -37,7 +38,16 @@ export const TokenStorage = {
                 return TauriCredentialStorage.getCredentials();
             }
             removeLegacyWebCredentials();
-            return credentialsCache ? JSON.parse(credentialsCache) as AuthCredentials : null;
+            if (credentialsCache) return JSON.parse(credentialsCache) as AuthCredentials;
+            if (typeof window === 'undefined' || !window.location) return null;
+            try {
+                const { getServerUrl } = await import('@/sync/serverConfig');
+                const restored = await restoreBrowserSession(getServerUrl());
+                if (restored) credentialsCache = JSON.stringify(restored);
+                return restored;
+            } catch {
+                return null;
+            }
         }
         try {
             const stored = await SecureStore.getItemAsync(AUTH_KEY);
@@ -50,12 +60,23 @@ export const TokenStorage = {
         }
     },
 
-    async setCredentials(credentials: AuthCredentials): Promise<boolean> {
+    async setCredentials(credentials: AuthCredentials, remember?: boolean): Promise<boolean> {
         if (Platform.OS === 'web') {
             if (isTauri()) {
                 return TauriCredentialStorage.setCredentials(credentials);
             }
             removeLegacyWebCredentials();
+            if (remember !== undefined) {
+                await forgetBrowserSession().catch(() => undefined);
+            }
+            if (remember) {
+                try {
+                    const { getServerUrl } = await import('@/sync/serverConfig');
+                    await rememberBrowserSession(credentials, getServerUrl());
+                } catch {
+                    console.warn('Browser storage unavailable, using in-memory sign-in');
+                }
+            }
             credentialsCache = JSON.stringify(credentials);
             return true;
         }
@@ -77,6 +98,11 @@ export const TokenStorage = {
             }
             removeLegacyWebCredentials();
             credentialsCache = null;
+            try {
+                await forgetBrowserSession();
+            } catch {
+                return false;
+            }
             return true;
         }
         try {

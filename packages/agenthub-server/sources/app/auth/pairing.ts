@@ -12,6 +12,9 @@ type PairingRecord = {
     consumedAt: Date | null;
     response: string | null;
     responseAccountId: string | null;
+    issuedTokenCiphertext?: Uint8Array | null;
+    issuedRefreshTokenCiphertext?: Uint8Array | null;
+    issuedResultExpiresAt?: Date | null;
 };
 
 type PairingDelegate = {
@@ -61,21 +64,14 @@ export async function createOrPollPairing(
         }
     }
     if (record.pollingSecretHash !== pollingSecretHash) return { state: 'invalid-secret' };
-    if (record.consumedAt || record.expiresAt <= now) return { state: 'gone' };
+    if (record.expiresAt <= now) return { state: 'gone' };
+    if (record.consumedAt) {
+        return record.issuedTokenCiphertext && record.issuedResultExpiresAt && record.issuedResultExpiresAt > now
+            ? { state: 'authorized', record }
+            : { state: 'gone' };
+    }
     if (!record.response || !record.responseAccountId) return { state: 'requested', record };
-
-    const claimed = await delegate.updateMany({
-        where: {
-            id: record.id,
-            pollingSecretHash,
-            consumedAt: null,
-            expiresAt: { gt: now },
-            response: { not: null },
-            responseAccountId: { not: null },
-        },
-        data: { consumedAt: now },
-    });
-    return claimed.count === 1 ? { state: 'authorized', record } : { state: 'gone' };
+    return { state: 'authorized', record };
 }
 
 export async function approvePairing(

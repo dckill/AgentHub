@@ -1,22 +1,33 @@
+import { runtimeLabel } from '@/text/runtimeLabel';
 import * as React from 'react';
 import { useAgentHubAction } from '@/hooks/useAgentHubAction';
 import { useNavigateToSession } from '@/hooks/useNavigateToSession';
 import { Modal } from '@/modal';
-import { applyArchiveStopObservation, applyArchiveStopProjection, forkAndSpawn, machineResumeSession, requestSessionArchiveStop } from '@/sync/ops';
+import {
+    applyArchiveStopObservation,
+    applyArchiveStopProjection,
+    forkAndSpawn,
+    machineResumeSession,
+    requestSessionArchiveStop,
+} from '@/sync/ops';
 import type { SessionArchiveStopResult } from '@/sync/ops';
 import { maybeCleanupWorktree } from '@/hooks/useWorktreeCleanup';
-import { storage, useLocalSetting, useMachine, useSetting } from '@/sync/storage';
+import { storage, useLocalSetting, useMachine } from '@/sync/storage';
 import { Machine, Session } from '@/sync/storageTypes';
 import { sync } from '@/sync/sync';
 import { t } from '@/text';
 import { AgentHubError } from '@/utils/errors';
-import { copySessionMetadataToClipboard, copySessionMetadataAndLogsToClipboard } from '@/utils/copySessionMetadataToClipboard';
+import {
+    copySessionMetadataToClipboard,
+    copySessionMetadataAndLogsToClipboard,
+} from '@/utils/copySessionMetadataToClipboard';
 import { useSessionStatus } from '@/utils/sessionUtils';
 import { isMachineOnline } from '@/utils/machineUtils';
 import { useRouter } from 'expo-router';
 import { useSession } from '@/sync/storage';
 import { useWorktreeMerge } from '@/hooks/useWorktreeMerge';
 import { getSessionForkSource } from '@/utils/sessionFork';
+import { showNativeRuntime } from '@/components/NativeRuntimeSheet';
 import { showDuplicateSheet } from '@/components/DuplicateSheet';
 import { runSessionArchiveActionLifecycle } from '@/sync/sessionArchiveActionLifecycle';
 import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';
@@ -42,8 +53,13 @@ type ResumeAvailability = {
     message: string;
 };
 
-function getResumeAvailability(session: Session, machine: Machine | null | undefined, isConnected: boolean): ResumeAvailability {
-    if (isConnected) {
+function getResumeAvailability(
+    session: Session,
+    machine: Machine | null | undefined,
+    isConnected: boolean,
+): ResumeAvailability {
+    const flavor = session.metadata?.flavor;
+    if (isConnected || (flavor && !['claude', 'codex', 'openai', 'gpt'].includes(flavor))) {
         return {
             canResume: false,
             canShowResume: false,
@@ -63,7 +79,12 @@ function getResumeAvailability(session: Session, machine: Machine | null | undef
         };
     }
 
-    const hasBackendResumeId = Boolean(session.metadata?.claudeSessionId || session.metadata?.codexThreadId);
+    const hasBackendResumeId =
+        flavor === 'claude'
+            ? !!session.metadata?.claudeSessionId
+            : flavor
+              ? !!session.metadata?.codexThreadId
+              : Boolean(session.metadata?.claudeSessionId || session.metadata?.codexThreadId);
     if (!hasBackendResumeId) {
         const message = t('sessionInfo.resumeSessionMissingBackendId');
         return {
@@ -101,25 +122,19 @@ function getResumeAvailability(session: Session, machine: Machine | null | undef
     };
 }
 
-export function useSessionQuickActions(
-    session: Session,
-    options: UseSessionQuickActionsOptions = {},
-) {
-    const {
-        onAfterArchive,
-        onAfterCopySessionMetadata,
-    } = options;
+export function useSessionQuickActions(session: Session, options: UseSessionQuickActionsOptions = {}) {
+    const { onAfterArchive, onAfterCopySessionMetadata } = options;
     const router = useRouter();
     const navigateToSession = useNavigateToSession();
     const sessionStatus = useSessionStatus(session);
     const machineId = session.metadata?.machineId ?? '';
     const machine = useMachine(machineId);
     const devModeEnabled = useLocalSetting('devModeEnabled');
-    const expResumeSession = useSetting('expResumeSession');
     const resumeAvailability = React.useMemo(
-        () => expResumeSession ? getResumeAvailability(session, machine, sessionStatus.isConnected) : { canResume: false, canShowResume: false, subtitle: '', message: '' },
-        [machine, session, sessionStatus.isConnected, expResumeSession],
+        () => getResumeAvailability(session, machine, sessionStatus.isConnected),
+        [machine, session, sessionStatus.isConnected],
     );
+
     const forkSource = React.useMemo(() => getSessionForkSource(session), [session]);
     const canFork = Boolean(forkSource && machine && isMachineOnline(machine));
 
@@ -158,12 +173,13 @@ export function useSessionQuickActions(
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         const result = await runSessionActionRequest({
             isCurrent,
-            request: () => machineResumeSession({
-                machineId,
-                sessionId: session.id,
-                model: session.modelMode ?? undefined,
-                permissionMode: session.permissionMode ?? undefined,
-            }),
+            request: () =>
+                machineResumeSession({
+                    machineId,
+                    sessionId: session.id,
+                    model: session.modelMode ?? undefined,
+                    permissionMode: session.permissionMode ?? undefined,
+                }),
         });
         if (result === null) return;
 
@@ -194,26 +210,40 @@ export function useSessionQuickActions(
     const [archivingSession, performArchive] = useAgentHubAction(async () => {
         const generation = sync.getAccountGeneration();
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        if (isCurrent() && storage.getState().socketStatus !== 'connected') {
+            sync.deferSessionAction(session.id, 'archive', session.seq);
+            Modal.alert(t('status.actionSaved'), t('status.confirmOnline'));
+            return;
+        }
         try {
-            await runSessionArchiveActionLifecycle<Extract<SessionArchiveStopResult, { source: 'daemon' }>, SessionArchiveStopResult>({
+            await runSessionArchiveActionLifecycle<
+                Extract<SessionArchiveStopResult, { source: 'daemon' }>,
+                SessionArchiveStopResult
+            >({
                 isCurrent,
                 cleanup: () => maybeCleanupWorktree(session.id, session.metadata?.path, session.metadata?.machineId),
                 // Prefer daemon-managed structured stopping; preserve legacy kill/archive
                 // fallback for old, offline, or already-exited runners.
-                stop: (onDaemonState) => requestSessionArchiveStop(session.id, machineId || undefined, {
-                    onDaemonState,
-                }),
+                stop: (onDaemonState) =>
+                    requestSessionArchiveStop(session.id, machineId || undefined, {
+                        expectedRunnerEpoch: session.runnerEpoch,
+                        onDaemonState,
+                    }),
                 applyObservation: (daemonState) => {
                     storage.getState().applySessions([applyArchiveStopObservation(session, daemonState)]);
                 },
                 applyProjection: (stopResult) => {
+                    sync.cancelSessionAction(session.id);
                     storage.getState().applySessions([applyArchiveStopProjection(session, stopResult)]);
                 },
                 refresh: () => sync.refreshSessions().catch(() => {}),
                 onAfterArchive: () => onAfterArchive?.(),
             });
         } catch (error) {
-            throw new AgentHubError(error instanceof Error ? error.message : t('sessionInfo.failedToArchiveSession'), false);
+            throw new AgentHubError(
+                error instanceof Error ? error.message : t('sessionInfo.failedToArchiveSession'),
+                false,
+            );
         }
     });
 
@@ -238,7 +268,8 @@ export function useSessionQuickActions(
             );
         }
         if (!isCurrent()) return;
-        if (session.permissionMode) storage.getState().updateSessionPermissionMode(result.sessionId, session.permissionMode);
+        if (session.permissionMode)
+            storage.getState().updateSessionPermissionMode(result.sessionId, session.permissionMode);
         if (session.modelMode) storage.getState().updateSessionModelMode(result.sessionId, session.modelMode);
         navigateToSession(result.sessionId);
     });
@@ -272,29 +303,76 @@ export function useSessionQuickActions(
             { id: 'details', icon: 'information-circle-outline', label: t('profile.details'), onPress: openDetails },
         ];
 
+        if (session.agentState?.native) {
+            items.push({
+                id: 'native-runtime',
+                icon: 'pulse-outline',
+                label: runtimeLabel('title'),
+                onPress: () => showNativeRuntime(session.id),
+            });
+        }
+
         if (resumeAvailability.canShowResume) {
-            items.push({ id: 'resume', icon: 'play-circle-outline', label: t('sessionInfo.resumeSession'), onPress: resumeSession });
+            items.push({
+                id: 'resume',
+                icon: 'play-circle-outline',
+                label: t('sessionInfo.resumeSession'),
+                onPress: resumeSession,
+            });
         }
 
         if (forkSource) {
-            items.push({ id: 'fork-session', icon: 'git-branch-outline', label: t('session.forkSession'), onPress: performFork });
-            items.push({ id: 'duplicate-session', icon: 'copy-outline', label: t('session.duplicateSession'), onPress: openDuplicateSheet });
+            items.push({
+                id: 'fork-session',
+                icon: 'git-branch-outline',
+                label: t('session.forkSession'),
+                onPress: performFork,
+            });
+            items.push({
+                id: 'duplicate-session',
+                icon: 'copy-outline',
+                label: t('session.duplicateSession'),
+                onPress: openDuplicateSheet,
+            });
         }
 
         if (canMerge) {
-            items.push({ id: 'merge-worktree', icon: 'git-merge-outline', label: t('sessionInfo.mergeWorktree'), onPress: mergeWorktreeAction });
+            items.push({
+                id: 'merge-worktree',
+                icon: 'git-merge-outline',
+                label: t('sessionInfo.mergeWorktree'),
+                onPress: mergeWorktreeAction,
+            });
         }
 
         if (canCopySessionMetadata) {
-            items.push({ id: 'copy-metadata', icon: 'bug-outline', label: t('sessionInfo.copyMetadata'), onPress: copySessionMetadata });
-            items.push({ id: 'copy-metadata-and-logs', icon: 'document-text-outline', label: t('sessionInfo.copyMetadata') + ' & Client Logs', onPress: copySessionMetadataAndLogs });
+            items.push({
+                id: 'copy-metadata',
+                icon: 'bug-outline',
+                label: t('sessionInfo.copyMetadata'),
+                onPress: copySessionMetadata,
+            });
+            items.push({
+                id: 'copy-metadata-and-logs',
+                icon: 'document-text-outline',
+                label: t('sessionInfo.copyMetadata') + ' & Client Logs',
+                onPress: copySessionMetadataAndLogs,
+            });
         }
 
-        items.push({ id: 'archive', icon: 'archive-outline', label: t('sessionInfo.archiveSession'), onPress: archiveSession, destructive: true });
+        items.push({
+            id: 'archive',
+            icon: 'archive-outline',
+            label: t('sessionInfo.archiveSession'),
+            onPress: archiveSession,
+            destructive: true,
+        });
 
         return items;
     }, [
         archiveSession,
+        session.id,
+        session.agentState?.native,
         canCopySessionMetadata,
         canMerge,
         copySessionMetadata,
@@ -309,11 +387,12 @@ export function useSessionQuickActions(
     ]);
 
     const showActionAlert = React.useCallback(() => {
-        const buttons: Array<{ text: string; onPress?: () => void; style?: 'cancel' | 'destructive' | 'default' }> = actionItems.map(item => ({
-            text: item.label,
-            onPress: item.onPress,
-            style: item.destructive ? 'destructive' as const : undefined,
-        }));
+        const buttons: Array<{ text: string; onPress?: () => void; style?: 'cancel' | 'destructive' | 'default' }> =
+            actionItems.map((item) => ({
+                text: item.label,
+                onPress: item.onPress,
+                style: item.destructive ? ('destructive' as const) : undefined,
+            }));
         buttons.push({ text: t('common.cancel'), style: 'cancel' });
         Modal.alert('Session', undefined, buttons);
     }, [actionItems]);

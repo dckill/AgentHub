@@ -1,3 +1,4 @@
+import { NativeRuntimeSchema } from '@artsum/agenthub-wire';
 import { EventEmitter } from 'node:events';
 import { io, Socket } from 'socket.io-client';
 import { decodeBase64, encodeBase64, encrypt, decrypt } from './encryption';
@@ -38,6 +39,9 @@ function checkIdleState(
         && typeof requests === 'object'
         && !Array.isArray(requests)
         && Object.keys(requests as Record<string, unknown>).length > 0;
+    const runtime = NativeRuntimeSchema.safeParse(state.native);
+    if (runtime.success && (runtime.data.phase !== 'idle' || runtime.data.delegation?.status === 'running' ||
+        runtime.data.tasks.some(task => !task.ambient && (task.status === 'running' || task.status === 'background')))) return false;
     return !controlledByUser && !hasRequests;
 }
 

@@ -1,3 +1,4 @@
+import { notifySessionInvalidation } from '@/app/presence/sessionInvalidation';
 import { eventRouter, buildNewSessionUpdate, buildSessionActivityEphemeral } from "@/app/events/eventRouter";
 import { type Fastify } from "../types";
 import { db } from "@/storage/db";
@@ -8,7 +9,7 @@ import { randomKeyNaked } from "@/utils/randomKeyNaked";
 import { allocateUserSeq } from "@/storage/seq";
 import { sessionDelete } from "@/app/session/sessionDelete";
 import { MAX_ENCRYPTED_HEADER_CHARS, MAX_ENCRYPTED_KEY_CHARS, MAX_ENCRYPTED_STATE_CHARS, MAX_IDENTIFIER_CHARS } from "../utils/validationLimits";
-import { AccountQuotaError, createWithinAccountQuota, readAccountQuotas } from "../utils/accountQuotas";
+import { AccountQuotaError, findOrCreateWithinAccountQuota, readAccountQuotas } from "../utils/accountQuotas";
 import { activityCache } from "@/app/presence/sessionCache";
 
 const accountQuotas = readAccountQuotas();
@@ -30,6 +31,7 @@ export function sessionRoutes(app: Fastify) {
                 createdAt: true,
                 updatedAt: true,
                 metadata: true,
+                runnerEpoch: true,
                 metadataVersion: true,
                 agentState: true,
                 agentStateVersion: true,
@@ -61,6 +63,7 @@ export function sessionRoutes(app: Fastify) {
                 return {
                     id: v.id,
                     seq: v.seq,
+                    runnerEpoch: v.runnerEpoch,
                     createdAt: v.createdAt.getTime(),
                     updatedAt: sessionUpdatedAt,
                     active: v.active,
@@ -97,6 +100,7 @@ export function sessionRoutes(app: Fastify) {
                 createdAt: true,
                 updatedAt: true,
                 metadata: true,
+                runnerEpoch: true,
                 metadataVersion: true,
                 agentState: true,
                 agentStateVersion: true,
@@ -123,6 +127,7 @@ export function sessionRoutes(app: Fastify) {
                 thinking: session.thinking,
                 thinkingAt: session.thinkingAt?.getTime() ?? null,
                 metadata: session.metadata,
+                runnerEpoch: session.runnerEpoch,
                 metadataVersion: session.metadataVersion,
                 agentState: session.agentState,
                 agentStateVersion: session.agentStateVersion,
@@ -158,6 +163,7 @@ export function sessionRoutes(app: Fastify) {
                 createdAt: true,
                 updatedAt: true,
                 metadata: true,
+                runnerEpoch: true,
                 metadataVersion: true,
                 agentState: true,
                 agentStateVersion: true,
@@ -173,6 +179,7 @@ export function sessionRoutes(app: Fastify) {
             sessions: sessions.map((v) => ({
                 id: v.id,
                 seq: v.seq,
+                runnerEpoch: v.runnerEpoch,
                 createdAt: v.createdAt.getTime(),
                 updatedAt: v.updatedAt.getTime(),
                 active: v.active,
@@ -242,6 +249,7 @@ export function sessionRoutes(app: Fastify) {
                 createdAt: true,
                 updatedAt: true,
                 metadata: true,
+                runnerEpoch: true,
                 metadataVersion: true,
                 agentState: true,
                 agentStateVersion: true,
@@ -268,6 +276,7 @@ export function sessionRoutes(app: Fastify) {
             sessions: resultSessions.map((v) => ({
                 id: v.id,
                 seq: v.seq,
+                runnerEpoch: v.runnerEpoch,
                 createdAt: v.createdAt.getTime(),
                 updatedAt: v.updatedAt.getTime(),
                 active: v.active,
@@ -300,96 +309,62 @@ export function sessionRoutes(app: Fastify) {
         const userId = request.userId;
         const { tag, metadata, dataEncryptionKey } = request.body;
 
-        const session = await db.session.findFirst({
-            where: {
-                accountId: userId,
-                tag: tag
+        let updSeq!: number;
+        const { row: session, created } = await findOrCreateWithinAccountQuota(
+            () => db.session.findFirst({ where: { accountId: userId, tag } }),
+            {
+                resource: 'sessions',
+                limit: accountQuotas.sessions,
+                count: (tx) => tx.session.count({ where: { accountId: userId } }),
+                create: async (tx) => {
+                    updSeq = await allocateUserSeq(userId, tx);
+                    return tx.session.create({
+                        data: {
+                            accountId: userId,
+                            tag,
+                            metadata,
+                            dataEncryptionKey: dataEncryptionKey ? new Uint8Array(Buffer.from(dataEncryptionKey, 'base64')) : undefined
+                        }
+                    });
+                }
+            },
+        ).catch(error => {
+            if (error instanceof AccountQuotaError) {
+                reply.code(429).send({ error: 'quota-exceeded', resource: 'sessions', limit: error.limit });
+                return { row: null, created: false };
             }
+            throw error;
         });
-        if (session) {
-            log({ module: 'session-create', sessionId: session.id, userId, tag }, `Found existing session: ${session.id} for tag ${tag}`);
-            activityCache.resumeSessionUpdates(session.id);
-            return reply.send({
-                session: {
-                    id: session.id,
-                    seq: session.seq,
-                    metadata: session.metadata,
-                    metadataVersion: session.metadataVersion,
-                    agentState: session.agentState,
-                    agentStateVersion: session.agentStateVersion,
-                    dataEncryptionKey: session.dataEncryptionKey ? Buffer.from(session.dataEncryptionKey).toString('base64') : null,
-                    active: session.active,
-                    activeAt: session.lastActiveAt.getTime(),
-                    thinking: session.thinking,
-                    thinkingAt: session.thinkingAt?.getTime() ?? null,
-                    createdAt: session.createdAt.getTime(),
-                    updatedAt: session.updatedAt.getTime(),
-                    lastMessage: null
-                }
-            });
-        } else {
-            log({ module: 'session-create', userId, tag }, `Creating new session for user ${userId} with tag ${tag}`);
-            let updSeq!: number;
-            let session;
-            try {
-                session = await createWithinAccountQuota({
-                    resource: 'sessions',
-                    limit: accountQuotas.sessions,
-                    count: (tx) => tx.session.count({ where: { accountId: userId } }),
-                    create: async (tx) => {
-                        updSeq = await allocateUserSeq(userId, tx);
-                        return tx.session.create({
-                            data: {
-                                accountId: userId,
-                                tag,
-                                metadata,
-                                dataEncryptionKey: dataEncryptionKey ? new Uint8Array(Buffer.from(dataEncryptionKey, 'base64')) : undefined
-                            }
-                        });
-                    }
-                });
-            } catch (error) {
-                if (error instanceof AccountQuotaError) {
-                    return reply.code(429).send({ error: 'quota-exceeded', resource: 'sessions', limit: error.limit });
-                }
-                throw error;
-            }
-            log({ module: 'session-create', sessionId: session.id, userId }, `Session created: ${session.id}`);
+        if (!session) return reply;
 
-            // Emit new session update
-            const updatePayload = buildNewSessionUpdate(session, updSeq, randomKeyNaked(12));
-            log({
-                module: 'session-create',
-                userId,
-                sessionId: session.id,
-                updateType: 'new-session',
-                updatePayload: JSON.stringify(updatePayload)
-            }, `Emitting new-session update to user-scoped connections`);
+        if (created) {
             eventRouter.emitUpdate({
                 userId,
-                payload: updatePayload,
-                recipientFilter: { type: 'user-scoped-only' }
+                payload: buildNewSessionUpdate(session, updSeq, randomKeyNaked(12)),
+                recipientFilter: { type: 'user-scoped-only' },
             });
-
-            return reply.send({
-                session: {
-                    id: session.id,
-                    seq: session.seq,
-                    metadata: session.metadata,
-                    metadataVersion: session.metadataVersion,
-                    agentState: session.agentState,
-                    agentStateVersion: session.agentStateVersion,
-                    dataEncryptionKey: session.dataEncryptionKey ? Buffer.from(session.dataEncryptionKey).toString('base64') : null,
-                    active: session.active,
-                    activeAt: session.lastActiveAt.getTime(),
-                    thinking: session.thinking,
-                    thinkingAt: session.thinkingAt?.getTime() ?? null,
-                    createdAt: session.createdAt.getTime(),
-                    updatedAt: session.updatedAt.getTime(),
-                    lastMessage: null
-                }
-            });
+        } else {
+            activityCache.resumeSessionUpdates(session.id);
         }
+        return reply.send({
+            session: {
+                id: session.id,
+                seq: session.seq,
+                metadata: session.metadata,
+                runnerEpoch: session.runnerEpoch,
+                metadataVersion: session.metadataVersion,
+                agentState: session.agentState,
+                agentStateVersion: session.agentStateVersion,
+                dataEncryptionKey: session.dataEncryptionKey ? Buffer.from(session.dataEncryptionKey).toString('base64') : null,
+                active: session.active,
+                activeAt: session.lastActiveAt.getTime(),
+                thinking: session.thinking,
+                thinkingAt: session.thinkingAt?.getTime() ?? null,
+                createdAt: session.createdAt.getTime(),
+                updatedAt: session.updatedAt.getTime(),
+                lastMessage: null
+            }
+        });
     });
 
     app.get('/v1/sessions/:sessionId/messages', {
@@ -451,6 +426,7 @@ export function sessionRoutes(app: Fastify) {
                 z.object({
                     metadata: z.string().max(MAX_ENCRYPTED_HEADER_CHARS * 2).optional(),
                     expectedMetadataVersion: z.number().int().nonnegative().optional(),
+                    runnerEpoch: z.number().int().nonnegative().optional(),
                 }).refine(
                     (body) => (body.metadata === undefined) === (body.expectedMetadataVersion === undefined),
                     { message: 'metadata and expectedMetadataVersion must be supplied together' },
@@ -473,23 +449,32 @@ export function sessionRoutes(app: Fastify) {
         // flight and must not re-cache or reactivate this session.
         activityCache.clearSessionUpdates(sessionId);
 
-        const result = await db.session.updateMany({
-            where: {
-                id: sessionId,
-                accountId: userId,
-                ...(archiveMetadata ? { metadataVersion: archiveMetadata.expectedMetadataVersion } : {}),
-            },
-            data: {
-                active: false,
-                lastActiveAt: new Date(),
-                thinking: false,
-                thinkingAt: new Date(),
-                ...(archiveMetadata ? {
-                    metadata: archiveMetadata.metadata,
-                    metadataVersion: archiveMetadata.expectedMetadataVersion + 1,
-                } : {}),
-            }
-        });
+        const archivedAt = new Date();
+        let result;
+        try {
+            result = await db.session.updateMany({
+                where: {
+                    id: sessionId,
+                    accountId: userId,
+                    ...(request.body?.runnerEpoch !== undefined ? { runnerEpoch: request.body.runnerEpoch } : {}),
+                    ...(archiveMetadata ? { metadataVersion: archiveMetadata.expectedMetadataVersion } : {}),
+                },
+                data: {
+                    runnerEpoch: { increment: 1 },
+                    active: false,
+                    lastActiveAt: archivedAt,
+                    thinking: false,
+                    thinkingAt: archivedAt,
+                    ...(archiveMetadata ? {
+                        metadata: archiveMetadata.metadata,
+                        metadataVersion: archiveMetadata.expectedMetadataVersion + 1,
+                    } : {}),
+                }
+            });
+        } catch (error) {
+            activityCache.resumeSessionUpdates(sessionId);
+            throw error;
+        }
 
         if (result.count === 0) {
             activityCache.resumeSessionUpdates(sessionId);
@@ -498,6 +483,7 @@ export function sessionRoutes(app: Fastify) {
             });
         }
 
+        notifySessionInvalidation(sessionId, userId);
         // Notify all clients about the session deactivation
         const sessionActivity = buildSessionActivityEphemeral(sessionId, false, Date.now(), false);
         eventRouter.emitEphemeral({
@@ -510,6 +496,26 @@ export function sessionRoutes(app: Fastify) {
     });
 
     // Delete session
+    app.post('/v1/sessions/:sessionId/prune-empty', {
+        schema: {
+            params: z.object({ sessionId: z.string() }),
+            body: z.object({
+                metadataVersion: z.number().int().nonnegative(),
+                runnerEpoch: z.number().int().nonnegative(),
+                agentStateVersion: z.number().int().nonnegative(),
+            }).strict(),
+        },
+        preHandler: app.authenticate,
+    }, async (request, reply) => {
+        const { sessionId } = request.params;
+        const deleted = await sessionDelete({ uid: request.userId }, sessionId, request.body);
+        if (deleted) {
+            activityCache.clearSessionUpdates(sessionId);
+            notifySessionInvalidation(sessionId, request.userId);
+        }
+        return reply.send({ deleted });
+    });
+
     app.delete('/v1/sessions/:sessionId', {
         schema: {
             params: z.object({
@@ -522,13 +528,20 @@ export function sessionRoutes(app: Fastify) {
         const { sessionId } = request.params;
 
         activityCache.clearSessionUpdates(sessionId);
-        const deleted = await sessionDelete({ uid: userId }, sessionId);
+        let deleted;
+        try {
+            deleted = await sessionDelete({ uid: userId }, sessionId);
+        } catch (error) {
+            activityCache.resumeSessionUpdates(sessionId);
+            throw error;
+        }
 
         if (!deleted) {
             activityCache.resumeSessionUpdates(sessionId);
             return reply.code(404).send({ error: 'Session not found or not owned by user' });
         }
 
+        notifySessionInvalidation(sessionId, userId);
         return reply.send({ success: true });
     });
 }

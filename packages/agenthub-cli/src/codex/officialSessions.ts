@@ -1,3 +1,4 @@
+import { desktopScope, type DiscoveryOptions } from '../native/desktopSessions';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
@@ -137,15 +138,19 @@ async function readLatestCodexUserMessage(filePath: string): Promise<string | nu
 }
 
 async function findCodexThreadSessionFile(sessionsRoot: string, threadId: string): Promise<string | null> {
-    const { execFile } = await import('node:child_process');
-    return await new Promise<string | null>((resolve) => {
-        execFile(
-            'bash',
-            ['-lc', `find ${JSON.stringify(sessionsRoot)} -type f -name '*${threadId}*.jsonl' | head -n 1`],
-            { encoding: 'utf8', windowsHide: true },
-            (_error, stdout) => resolve(stdout.trim() || null),
-        );
-    });
+    const { opendir } = await import('node:fs/promises');
+    try {
+        const dir = await opendir(sessionsRoot);
+        for await (const entry of dir) {
+            const path = join(sessionsRoot, entry.name);
+            if (entry.isFile() && entry.name.endsWith(threadId + '.jsonl')) return path;
+            if (entry.isDirectory()) {
+                const match = await findCodexThreadSessionFile(path, threadId);
+                if (match) return match;
+            }
+        }
+    } catch { /* Index entries can outlive their rollout folder. */ }
+    return null;
 }
 
 function isPathInsideRoot(root: string, filePath: string): boolean {
@@ -200,43 +205,25 @@ async function resolveExistingActiveCodexSessionFile(
 export async function listOfficialCodexThreadsForMachine(
     machineId: string,
     ignoredThreadIds: Set<string>,
+    options: DiscoveryOptions = {},
 ): Promise<OfficialCodexThread[]> {
     const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
     const stateDbPath = join(codexHome, 'state_5.sqlite');
     const sessionsRoot = join(codexHome, 'sessions');
 
-    const { execFile } = await import('node:child_process');
     const query = `
-SELECT id, cwd, title, archived, git_branch, preview, created_at_ms, updated_at_ms, rollout_path
+SELECT id, cwd, substr(title,1,320) AS title, archived, git_branch, substr(preview,1,512) AS preview, created_at_ms, updated_at_ms, rollout_path
 FROM threads
-WHERE archived = 0
+WHERE archived = 0 ${options.id ? 'AND id = ' + sqliteString(options.id) : ''}
 ORDER BY recency_at_ms DESC, updated_at_ms DESC
-LIMIT 200;
-`;
-
-    const rows = await new Promise<string>((resolve, reject) => {
-        execFile(
-            'sqlite3',
-            ['-json', stateDbPath, query],
-            { encoding: 'utf8', windowsHide: true },
-            (error, stdout) => {
-                if (error) {
-                    reject(error);
-                    return;
-                }
-                resolve(stdout);
-            },
-        );
-    }).catch((error) => {
-        logger.debug('[API MACHINE] Failed to query Codex thread index', { error });
-        return '[]';
-    });
-
-    let parsedRows: Array<Record<string, unknown>> = [];
+${options.paths?.length ? '' : 'LIMIT 200'};`;
+    let parsedRows: Array<Record<string, unknown>>;
     try {
-        parsedRows = JSON.parse(rows);
+        parsedRows = await queryIndex(stateDbPath, query);
     } catch (error) {
-        logger.debug('[API MACHINE] Failed to parse Codex thread index JSON', { error });
+        if (options.strict) throw error;
+        logger.debug('[API MACHINE] Codex catalog unavailable', {error});
+        return [];
     }
 
     const threads: OfficialCodexThread[] = [];
@@ -245,6 +232,7 @@ LIMIT 200;
         if (!id) continue;
         if (ignoredThreadIds.has(id) || ignoredThreadIds.has(`codex:${id}`)) continue;
 
+        if (typeof row.cwd === "string" && row.cwd && !desktopScope(options.paths,row.cwd)) continue;
         const sessionFile = await resolveExistingActiveCodexSessionFile(codexHome, sessionsRoot, id, row.rollout_path);
         if (!sessionFile) {
             continue;
@@ -259,7 +247,8 @@ LIMIT 200;
             if (!createdAt && meta?.createdAt) createdAt = meta.createdAt;
         }
 
-        if (!cwd) continue;
+        if (!cwd || !desktopScope(options.paths,cwd)) continue;
+        options.found?.(sessionFile,sessionsRoot);
 
         const officialTitle = normalizeTitle(row.title);
         let title = officialTitle && !isProjectNameTitle(officialTitle, cwd) ? officialTitle : null;
@@ -300,33 +289,7 @@ FROM threads
 WHERE id IN (${uniqueThreadIds.map(sqliteString).join(', ')});
 `;
 
-    const { execFile } = await import('node:child_process');
-    const rows = await new Promise<string>((resolve, reject) => {
-        execFile(
-            'sqlite3',
-            ['-json', stateDbPath, query],
-            { encoding: 'utf8', windowsHide: true },
-            (error, stdout) => {
-                if (error) {
-                    reject(error);
-                    return;
-                }
-                resolve(stdout);
-            },
-        );
-    }).catch((error) => {
-        logger.debug('[API MACHINE] Failed to query Codex thread states', { error });
-        throw error;
-    });
-
-    let parsedRows: Array<Record<string, unknown>>;
-    try {
-        parsedRows = JSON.parse(rows);
-    } catch (error) {
-        logger.debug('[API MACHINE] Failed to parse Codex thread states JSON', { error });
-        throw error;
-    }
-
+    const parsedRows = await queryIndex(stateDbPath,query);
     return parsedRows.flatMap((row) => {
         const id = typeof row.id === 'string' ? row.id : null;
         if (!id) {
@@ -334,4 +297,28 @@ WHERE id IN (${uniqueThreadIds.map(sqliteString).join(', ')});
         }
         return [{ id, archived: row.archived === 1 }];
     });
+}
+
+async function queryIndex(db: string, sql: string): Promise<Array<Record<string, unknown>>> {
+    const { execFile } = await import('node:child_process');
+    const { promisify } = await import('node:util');
+    try {
+        const { stdout } = await promisify(execFile)('sqlite3', ['-readonly', '-json', db, sql], {
+            encoding: 'utf8',
+            windowsHide: true,
+            maxBuffer: 16 * 1024 * 1024,
+            timeout: 12000,
+        });
+        return stdout.trim() ? JSON.parse(stdout) : [];
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        const { createRequire } = await import('node:module');
+        const { DatabaseSync } = createRequire(resolvePath(db))('node:sqlite');
+        const handle = new DatabaseSync(db, { readOnly: true });
+        try {
+            return handle.prepare(sql).all();
+        } finally {
+            handle.close();
+        }
+    }
 }

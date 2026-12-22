@@ -22,6 +22,7 @@ COPY packages/agenthub-wire/package.json packages/agenthub-wire/
 
 # Workspace postinstall requirements
 COPY packages/agenthub-server/prisma packages/agenthub-server/prisma
+COPY packages/agenthub-server/prisma.config.ts packages/agenthub-server/prisma.config.ts
 
 RUN SKIP_AGENTHUB_WIRE_BUILD=1 SKIP_AGENTHUB_APP_PATCHES=1 pnpm --filter agenthub-server... \
     --config.node-linker=isolated --config.shamefully-hoist=false \
@@ -90,6 +91,7 @@ COPY --from=production-deps --chown=agenthub:agenthub /repo/node_modules /repo/n
 COPY --from=production-deps --chown=agenthub:agenthub /repo/packages/agenthub-server/node_modules /repo/packages/agenthub-server/node_modules
 COPY --from=production-deps --chown=agenthub:agenthub /repo/packages/agenthub-server/package.json /repo/packages/agenthub-server/package.json
 COPY --from=production-deps --chown=agenthub:agenthub /repo/packages/agenthub-server/prisma /repo/packages/agenthub-server/prisma
+COPY --from=production-deps --chown=agenthub:agenthub /repo/packages/agenthub-server/prisma.config.ts /repo/packages/agenthub-server/prisma.config.ts
 
 WORKDIR /repo/packages/agenthub-server
 USER agenthub

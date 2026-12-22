@@ -5,35 +5,10 @@ import { describe, expect, it } from "vitest";
 import { checkOperationalDocumentation, checkPinnedDockerBaseImages, checkReleaseMetadata } from "./releaseMetadata";
 
 describe("release metadata contract", () => {
-  it("rejects stale development, release, and privacy authority references", () => {
-    expect(checkOperationalDocumentation({
-      devSkill: [
-        "packages/agenthub-server # deployed via TeamCity",
-        "development asia.yzsd.agenthub.dev",
-        "preview com.artsum.agenthub.preview",
-        "production asia.yzsd.agenthub",
-        "Integration tests hit real APIs and are flaky — run on demand, never in the release gate.",
-        "Use /release for GitHub releases.",
-      ].join("\n"),
-      releaseSkill: "protected GitLab/master; development asia.yzsd.agenthub.dev; preview com.artsum.agenthub.preview; production com.artsum.agenthub; self-hosted documentation",
-      privacy: "GitHub Issues: https://github.com/slopus/agenthub/issues",
-    }).map((issue) => issue.code)).toEqual([
-      "dev-skill-drift",
-      "release-skill-drift",
-      "privacy-contact-drift",
-    ]);
-
-    expect(checkOperationalDocumentation({
-      devSkill: [
-        "development com.artsum.agenthub.dev",
-        "preview com.artsum.agenthub.preview",
-        "production com.artsum.agenthub",
-        "Remote GitLab jobs are outside the current hardening completion target.",
-        "Remote CI evidence belongs to release operations, not to the local hardening goal's completion criteria.",
-      ].join("\n"),
-      releaseSkill: "protected GitLab/master; development com.artsum.agenthub.dev; preview com.artsum.agenthub.preview; production com.artsum.agenthub; self-hosted documentation",
-      privacy: "Support: https://agenthub.yzsd.asia/support",
-    })).toEqual([]);
+  it("checks the support destination without coupling release metadata to Skill wording", () => {
+    expect(checkOperationalDocumentation({ privacy: "GitHub Issues: https://github.com/slopus/agenthub/issues" }))
+      .toEqual([expect.objectContaining({ code: "privacy-contact-drift" })]);
+    expect(checkOperationalDocumentation({ privacy: "Support: https://agenthub.yzsd.asia/support" })).toEqual([]);
   });
 
   it("requires digests only for external Docker images, not internal stages", () => {
@@ -101,7 +76,7 @@ describe("release metadata contract", () => {
     fs.rmSync(temp, { recursive: true, force: true });
   });
 
-  it("rejects mutable Web deployment metadata and a stale release skill", () => {
+  it("rejects mutable Web deployment metadata even without local skills", () => {
     const sourceRoot = path.resolve(__dirname, "..");
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-release-web-k8s-"));
     const files = [
@@ -119,7 +94,6 @@ describe("release metadata contract", () => {
       "scripts/renderKubernetesRelease.cjs",
       "docs/project-status.md",
       "docs/verification-matrix.md",
-      ".agents/skills/release/SKILL.md",
     ];
     for (const file of files) {
       const destination = path.join(temp, file);
@@ -130,11 +104,10 @@ describe("release metadata contract", () => {
       path.join(temp, "packages/agenthub-app/deploy/agenthub-app.yaml"),
       "image: registry.example.invalid/agenthub-app:{version}\n",
     );
-    fs.writeFileSync(path.join(temp, ".agents/skills/release/SKILL.md"), "Web releases go through TeamCity on main\n");
 
     const issues = checkReleaseMetadata(temp);
     expect(issues.some((issue) => issue.code === "web-image-template")).toBe(true);
-    expect(issues.some((issue) => issue.code === "release-skill-drift")).toBe(true);
+    expect(issues.some((issue) => issue.code === "release-skill-drift")).toBe(false);
     fs.rmSync(temp, { recursive: true, force: true });
   });
 

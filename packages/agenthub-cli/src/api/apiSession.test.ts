@@ -1,10 +1,17 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import replay from '../../../agenthub-wire/fixtures/replay.json';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiSessionClient } from './apiSession';
+import { TerminalOutboxJournal } from './terminalOutboxJournal';
 import { decodeBase64, decrypt, encodeBase64, encrypt } from './encryption';
 import type { Update } from './types';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+
+const journalRoot = vi.hoisted(() => require('node:fs').mkdtempSync(
+    require('node:path').join(require('node:os').tmpdir(),'agenthub-api-session-')
+) as string);
+afterAll(() => rmSync(journalRoot,{recursive:true,force:true}));
 
 const {
     mockIo,
@@ -44,7 +51,7 @@ vi.mock('axios', () => ({
 vi.mock('@/configuration', () => ({
     configuration: {
         serverUrl: 'https://server.test',
-        agentHubHomeDir: '/tmp/agenthub-api-session-journal-test'
+        agentHubHomeDir: journalRoot
     }
 }));
 
@@ -57,6 +64,7 @@ vi.mock('@/ui/logger', () => ({
 
 vi.mock('@/api/rpc/RpcHandlerManager', () => ({
     RpcHandlerManager: class {
+        constructor(readonly config: { authorizeEnvelope?: (value: unknown) => boolean | Promise<boolean> }) {}
         onSocketConnect = vi.fn();
         onSocketDisconnect = vi.fn();
         handleRequest = vi.fn(async () => '');
@@ -149,11 +157,13 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        rmSync('/tmp/agenthub-api-session-journal-test', { recursive: true, force: true });
+        rmSync(journalRoot, { recursive: true, force: true });
         socketHandlers = {};
         session = makeSession();
         mockSocket = {
+            io: {on: vi.fn(), off: vi.fn()},
             connected: true,
+            timeout: vi.fn(function (this: unknown) { return this; }),
             connect: vi.fn(),
             on: vi.fn((event: string, handler: SocketHandler) => {
                 if (!socketHandlers[event]) {
@@ -178,6 +188,64 @@ describe('ApiSessionClient v3 messages API migration', () => {
         vi.restoreAllMocks();
     });
 
+    it('rotates HTTP and socket credentials together and stops checking on close',async()=>{
+        vi.useFakeTimers();
+        mockSocket.auth={token:'original',sessionId:session.id};
+        mockSocket.disconnect=vi.fn();
+        const resolve=vi.fn(async()=> 'renewed');
+        const client=new ApiSessionClient('original',session,resolve);
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(mockSocket.auth).toEqual({token:'renewed',sessionId:session.id});
+        expect((client as any).authHeaders().Authorization).toBe('Bearer renewed');
+        expect(mockSocket.disconnect).toHaveBeenCalledOnce();
+        await client.close();
+        await vi.advanceTimersByTimeAsync(120000);
+        expect(resolve).toHaveBeenCalledOnce();
+    });
+
+    it('coalesces unchanged heartbeats while delivering mode and thinking transitions immediately', () => {
+        const client = new ApiSessionClient('token', session);
+        const time = vi.spyOn(Date, 'now').mockReturnValue(1000);
+        try {
+            client.keepAlive(false, 'remote');
+            client.keepAlive(false, 'remote');
+            client.keepAlive(true, 'remote');
+            client.keepAlive(true, 'local');
+            expect(mockSocket.volatile.emit).toHaveBeenCalledTimes(3);
+            time.mockReturnValue(11000);
+            client.keepAlive(true, 'local');
+            expect(mockSocket.volatile.emit).toHaveBeenCalledTimes(4);
+        } finally {
+            time.mockRestore();
+        }
+    });
+
+    it('reads session-relative image capabilities without sending an account token', async () => {
+        const client = new ApiSessionClient('secret', session);
+        mockAxiosPost.mockResolvedValueOnce({ data: { downloadUrl: '/v1/attachment?token=cap', authorization: 'capability' } });
+        mockAxiosGet.mockResolvedValueOnce({ data: new Uint8Array([1, 2]) });
+        await (client as any).downloadIncomingAttachment('photo');
+        expect(mockAxiosGet).toHaveBeenCalledWith('https://server.test/v1/attachment?token=cap',
+            expect.objectContaining({ headers: undefined, maxRedirects: 0 }));
+    });
+
+    it('injects control authorization and invalidates it on socket disconnect', async () => {
+        mockSocket.emitWithAck.mockImplementation(async (event: string) => event === 'session-control-get'
+            ? { result: 'state', sessionId: session.id, activeDeviceId: 'device-a', activeDeviceAt: 1, controlEpoch: 1 }
+            : { result: 'error' });
+        const client = new ApiSessionClient('fake-token', session);
+        const authorize = (client.rpcHandlerManager as any).config.authorizeEnvelope;
+        expect(await authorize({ method: 'exec', control: { epoch: 1, deviceId: 'device-a' } })).toBe(false);
+        emitSocketEvent('connect');
+        expect(await authorize({ method: 'exec', control: { epoch: 1, deviceId: 'device-a' } })).toBe(true);
+        emitSocketEvent('ephemeral', { type: 'session-control', sessionId: session.id, activeDeviceId: 'device-b', activeDeviceAt: 2, controlEpoch: 2 });
+        expect(await authorize({ method: 'exec', control: { epoch: 1, deviceId: 'device-a' } })).toBe(false);
+        emitSocketEvent('disconnect', 'transport close');
+        expect(await authorize({ method: 'exec', control: { epoch: 2, deviceId: 'device-b' } })).toBe(false);
+        expect(await authorize({ method: 'readFile' })).toBe(true);
+        await client.close();
+    });
+
     it('registers core socket handlers and connects', () => {
         new ApiSessionClient('fake-token', session);
 
@@ -185,6 +253,167 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(mockSocket.on).toHaveBeenCalledWith('disconnect', expect.any(Function));
         expect(mockSocket.on).toHaveBeenCalledWith('update', expect.any(Function));
         expect(mockSocket.connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('never rebases a resume onto a concurrent archive or delivers before confirmation', async () => {
+        const client = new ApiSessionClient('token', { ...session, runnerEpoch: 4 });
+        const archived = vi.fn();
+        client.on('archived', archived);
+        client.suppressNextArchiveSignal();
+        const onUserMessage = vi.fn();
+        client.onUserMessage(onUserMessage);
+        emitSocketEvent('update', createNewMessageUpdate(1, encryptContent(session, { role:'user', content:{type:'text',text:'stale'} })));
+        mockSocket.emitWithAck.mockResolvedValue({result:'version-mismatch',version:1,
+            metadata:encryptContent(session,{...session.metadata,lifecycleState:'archived'})});
+        await client.updateMetadata(meta => ({...meta, lifecycleState:'running'}));
+        expect(mockSocket.emitWithAck).toHaveBeenCalledOnce();
+        expect(archived).toHaveBeenCalledOnce();
+        expect(onUserMessage).not.toHaveBeenCalled();
+        expect(mockAxiosGet).not.toHaveBeenCalled();
+        await client.close();
+    });
+
+    it('uses the App outbox row key for two identical prompts without an embedded key', async () => {
+        const client = new ApiSessionClient('token',{...session,runnerEpoch:4});
+        const delivered: string[] = [];
+        client.onUserMessage(m => delivered.push(m.localKey!));
+        const c = encryptContent(session, {role:'user',content:{type:'text',text:'continue'}});
+        mockAxiosGet.mockResolvedValueOnce({data:{hasMore:false,messages:['a','b','a'].map((localId,i)=>({
+            seq:i+1,localId,content:{t:'encrypted',c},
+        }))}});
+        await (client as any).fetchMessages();
+        expect(delivered).toEqual(['a','b']);
+        await client.close();
+    });
+
+    it('reconciles an accepted approval after ACK loss without executing the reducer twice', async () => {
+        const client = new ApiSessionClient('token',{...session,runnerEpoch:3});
+        const update = vi.fn(state=>({...state,controlledByUser:true}));
+        mockSocket.emitWithAck.mockRejectedValueOnce(new Error('timeout')).mockImplementationOnce(async (_event:string, data:any)=>({
+            result:'version-mismatch',version:data.expectedVersion+1,agentState:data.agentState,
+        }));
+        await client.updateAgentState(update);
+        expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(2);
+        expect(mockSocket.emitWithAck.mock.calls[0][1]).toEqual(mockSocket.emitWithAck.mock.calls[1][1]);
+        expect(update).toHaveBeenCalledOnce();
+        expect((client as any).agentState.controlledByUser).toBe(true);
+        await client.close();
+    });
+
+    it('coalesces slow native drafts and flushes the newest snapshot behind approvals', async () => {
+        const client = new ApiSessionClient('token',session);
+        let unblock!: () => void;
+        const blocked = new Promise<void>(resolve => { unblock = resolve; });
+        const writes: any[] = [];
+        mockSocket.emitWithAck.mockImplementation(async (_event: string, data: any) => {
+            writes.push(decrypt(session.encryptionKey,'legacy',decodeBase64(data.agentState)));
+            if (writes.length === 1) await blocked;
+            return {result:'success',version:data.expectedVersion+1,agentState:data.agentState};
+        });
+        const state = {generation:'run',provider:'codex',phase:'running',tasks:[],capabilities:[]} as const;
+        for (let i=0;i<100;i++) client.updateNativeState({...state,tasks:[],capabilities:[],draft:String(i)});
+        client.updateAgentState(s=>({...s,controlledByUser:true}));
+        client.updateNativeState({...state,phase:'offline',tasks:[],capabilities:[]});
+        await waitForCheck(()=>expect(writes.length).toBe(1));
+        unblock();
+        await waitForCheck(()=>expect(writes.at(-1)?.native?.phase).toBe('offline'));
+        expect(writes).toHaveLength(3);
+        expect(writes[1].controlledByUser).toBe(true);
+        await client.close();
+    });
+
+    it('marks only the explicit resume write and honors a subsequent archive', async () => {
+        mockAxiosGet.mockResolvedValueOnce({data:{messages:[],hasMore:false}});
+        const client = new ApiSessionClient('fake-token', session);
+        const archived = vi.fn();
+        client.on('archived', archived);
+        mockSocket.emitWithAck.mockImplementation(async (_event: string, data: any) => ({
+            result: 'success', version: data.expectedVersion + 1, metadata: data.metadata,
+        }));
+        client.suppressNextArchiveSignal();
+        client.updateMetadata(meta => ({ ...meta, lifecycleState: 'running' }));
+        client.updateMetadata(meta => ({ ...meta, path: '/updated' }));
+        const writes = () => mockSocket.emitWithAck.mock.calls.filter(([name]: string[]) => name === 'update-metadata');
+        await waitForCheck(() => expect(writes()).toHaveLength(2));
+        expect(writes()[0][1].resume).toBe(true);
+        expect(writes()[1][1].resume).toBeUndefined();
+        emitSocketEvent('update', { body: { t: 'update-session', sid: session.id,
+            metadata: { version: 3, value: encryptContent(session, { ...session.metadata, lifecycleState: 'archived' }) } } });
+        expect(archived).toHaveBeenCalledOnce();
+        await client.close();
+    });
+
+    it('reuses the same fenced resume after a lost ack and stops if it already committed', async () => {
+        const client = new ApiSessionClient('token', session);
+        const update = vi.fn((meta: typeof session.metadata) => ({ ...meta, lifecycleState: 'running' as const }));
+        mockSocket.emitWithAck.mockRejectedValueOnce(new Error('dropped ack'))
+            .mockImplementationOnce(async (_: string, data: any) => ({
+                result: 'version-mismatch', version: 1, metadata: data.metadata,
+            }));
+        client.suppressNextArchiveSignal();
+        client.updateMetadata(update);
+        await waitForCheck(() => expect((client as any).metadataVersion).toBe(1), 500);
+        expect(update).toHaveBeenCalledOnce();
+        expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(2);
+        expect(mockSocket.emitWithAck.mock.calls[0]).toEqual(mockSocket.emitWithAck.mock.calls[1]);
+        await client.close();
+    });
+
+    it('does not reapply a timed out resume over a later archive', async () => {
+        const client = new ApiSessionClient('token', session);
+        const archived = vi.fn();
+        client.on('archived', archived);
+        mockSocket.emitWithAck.mockRejectedValueOnce(new Error('dropped ack')).mockResolvedValueOnce({
+            result: 'version-mismatch', version: 2,
+            metadata: encryptContent(session, { ...session.metadata, lifecycleState: 'archived' }),
+        });
+        client.suppressNextArchiveSignal();
+        client.updateMetadata(meta => ({ ...meta, lifecycleState: 'running' }));
+        await waitForCheck(() => expect(archived).toHaveBeenCalledOnce(), 500);
+        expect(mockSocket.emitWithAck).toHaveBeenCalledTimes(2);
+        await client.close();
+    });
+
+    it('does not roll back metadata when a newer socket update beats its ack', async () => {
+        const client = new ApiSessionClient('fake-token', session);
+        mockSocket.emitWithAck.mockImplementation(async (_event: string, data: any) => {
+            emitSocketEvent('update', { body: { t: 'update-session', sid: session.id,
+                metadata: { version: 3, value: encryptContent(session, { ...session.metadata, path: '/newer' }) } } });
+            return { result: 'success', version: 1, metadata: data.metadata };
+        });
+        client.updateMetadata(meta => ({ ...meta, path: '/older' }));
+        await waitForCheck(() => expect(mockSocket.emitWithAck).toHaveBeenCalledOnce());
+        expect(client.getMetadata()?.path).toBe('/newer');
+        await client.close();
+    });
+
+    it('ignores the previous socket acknowledgement during session-end replay', async () => {
+        const client = new ApiSessionClient('fake-token', session);
+        const pending = client.sendSessionDeath();
+        const old = mockSocket.emit.mock.calls.find((args: any[]) => args[0] === 'session-end')[2];
+        emitSocketEvent('disconnect', 'transport close');
+        await pending;
+        emitSocketEvent('connect');
+        old({ result: 'success' });
+        const journal = new TerminalOutboxJournal(join(journalRoot,'terminal-outbox','test-session-id.json'));
+        expect(journal.pendingSessionEnd()).not.toBeNull();
+        const current = mockSocket.emit.mock.calls.filter((args: any[]) => args[0] === 'session-end').at(-1)[2];
+        current({ result: 'success' });
+        await client.close();
+    });
+
+    it('preserves newer agent permission state across an older acknowledgement', async () => {
+        const client = new ApiSessionClient('fake-token', session);
+        mockSocket.emitWithAck.mockImplementation(async (_event: string, data: any) => {
+            emitSocketEvent('update', { body: { t: 'update-session', sid: session.id,
+                agentState: { version: 3, value: encryptContent(session, { requests: { newer: {} } }) } } });
+            return { result: 'success', version: 1, agentState: data.agentState };
+        });
+        client.updateAgentState(() => ({}));
+        await waitForCheck(() => expect(mockSocket.emitWithAck).toHaveBeenCalledOnce());
+        expect((client as any).agentStateVersion).toBe(3);
+        expect((client as any).agentState.requests).toHaveProperty('newer');
+        await client.close();
     });
 
     it('releases metadata updates when the server acknowledgement times out', async () => {
@@ -245,33 +474,40 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(mockSocket.connect).toHaveBeenCalledTimes(1);
     });
 
+    const ackBatch = async (_url: string, body: { messages: { localId: string }[] }) => ({
+        data: { messages: body.messages.map(({localId}, index) => ({localId, seq: index + 1})) }
+    });
+
+    it('preserves replay order over the batch limit and keeps incomplete acknowledgements', async () => {
+        const client = new ApiSessionClient('fake-token', session) as any;
+        const entries = Array.from({length: 9}, (_, i) => replay.map(data => ({
+            localId: i + '-' + data.id, content: encryptContent(session, {role:'session',content:{type:'session',data}})
+        }))).flat();
+        client.pendingOutbox.push(...entries);
+        mockAxiosPost.mockResolvedValueOnce({data:{messages:entries.slice(0,1)}});
+        await expect(client.flushOutbox()).rejects.toThrow('Incomplete');
+        expect(client.pendingOutbox).toEqual(entries);
+        mockAxiosPost.mockImplementationOnce(ackBatch).mockImplementationOnce(ackBatch);
+        await client.flushOutbox();
+        expect(mockAxiosPost.mock.calls.slice(1).flatMap(call => call[1].messages)).toEqual(entries);
+    });
+
     it('queues codex message to v3 outbox, sends once, and drains outbox', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [
-                    {
-                        id: 'msg-1',
-                        seq: 1,
-                        localId: 'local-1',
-                        createdAt: 1,
-                        updatedAt: 1
-                    }
-                ]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendCodexMessage({ type: 'delta', text: 'hello' });
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
         expect(payload.messages).toHaveLength(1);
         expect(typeof payload.messages[0].localId).toBe('string');
         expect((client as any).pendingOutbox).toHaveLength(0);
-        expect((client as any).lastSeq).toBe(1);
+        expect((client as any).lastSeq).toBe(0);
 
         const decrypted = decrypt(
             session.encryptionKey,
@@ -291,7 +527,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
     });
 
     it('replays an unacknowledged outbox entry after a new ApiSessionClient instance starts', async () => {
-        const journalDir = '/tmp/agenthub-api-session-journal-test/terminal-outbox';
+        const journalDir = join(journalRoot,'terminal-outbox');
         rmSync(journalDir, { recursive: true, force: true });
         const first = new ApiSessionClient('fake-token', session);
         mockAxiosPost.mockImplementationOnce(() => new Promise(() => undefined));
@@ -306,10 +542,14 @@ describe('ApiSessionClient v3 messages API migration', () => {
                 messages: [{ id: 'msg-replayed', seq: 9, localId, createdAt: 1, updatedAt: 1 }],
             },
         });
+        mockAxiosGet.mockResolvedValue({data:{messages:[],hasMore:false}});
         const second = new ApiSessionClient('fake-token', session);
         emitSocketEvent('connect');
 
-        await waitForCheck(() => expect(mockAxiosPost).toHaveBeenCalledTimes(2));
+        await waitForCheck(() => {
+            expect(mockAxiosPost).toHaveBeenCalledTimes(2);
+            expect((second as any).pendingOutbox).toHaveLength(0);
+        });
         expect(mockAxiosPost.mock.calls[1][1].messages).toEqual([
             expect.objectContaining({ localId }),
         ]);
@@ -318,6 +558,20 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(JSON.parse(readFileSync(join(journalDir, 'test-session-id.json'), 'utf8')).messages).toEqual([]);
         await first.close();
         await second.close();
+    });
+
+    it('revokes a stale runner on POST 404 without deleting undelivered output', async () => {
+        const client = new ApiSessionClient('token',{...session,runnerEpoch:8});
+        const stopped = vi.fn();
+        client.on('archived', stopped);
+        (client as any).enqueueMessage({role:'agent',content:{type:'text',text:'late'}},false);
+        mockAxiosPost.mockRejectedValueOnce({response:{status:404}});
+        await (client as any).flushOutbox();
+        await (client as any).flushOutbox();
+        expect(stopped).toHaveBeenCalledOnce();
+        expect(mockAxiosPost).toHaveBeenCalledOnce();
+        expect((client as any).pendingOutbox).toHaveLength(1);
+        await client.close();
     });
 
     it('retains the in-memory outbox when server accepts but journal acknowledgement fails', async () => {
@@ -335,21 +589,25 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await expect((client as any).flushOutbox()).rejects.toThrow('journal fsync failed');
         expect((client as any).pendingOutbox).toHaveLength(1);
-        expect(JSON.parse(readFileSync('/tmp/agenthub-api-session-journal-test/terminal-outbox/test-session-id.json', 'utf8')).messages).toHaveLength(1);
+        expect(new TerminalOutboxJournal(join(journalRoot,'terminal-outbox','test-session-id.json')).load()).toHaveLength(1);
         await client.close();
     });
 
     it('replays a journaled session-end marker when the replacement socket connects', async () => {
-        const journalPath = '/tmp/agenthub-api-session-journal-test/terminal-outbox/test-session-id.json';
-        rmSync('/tmp/agenthub-api-session-journal-test/terminal-outbox', { recursive: true, force: true });
+        const journalPath = join(journalRoot,'terminal-outbox','test-session-id.json');
+        rmSync(join(journalRoot,'terminal-outbox'), { recursive: true, force: true });
         mockSocket.connected = false;
         const first = new ApiSessionClient('fake-token', session);
         first.sendSessionDeath();
-        expect(JSON.parse(readFileSync(journalPath, 'utf8')).sessionEnd).toMatchObject({ sessionId: 'test-session-id' });
+        expect(new TerminalOutboxJournal(journalPath).pendingSessionEnd()).toMatchObject({ sessionId: 'test-session-id' });
         await first.close();
 
         mockSocket.connected = true;
         mockAxiosGet.mockResolvedValue({ data: { messages: [], hasMore: false } });
+        // The first client is closed. Only the replacement socket can consume the marker.
+        mockSocket.emit.mockClear();
+        socketHandlers = {};
+        mockAxiosGet.mockResolvedValue({data:{messages:[],hasMore:false}});
         const second = new ApiSessionClient('fake-token', session);
         emitSocketEvent('connect');
 
@@ -363,7 +621,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
         const sessionEndCall = mockSocket.emit.mock.calls.find((call: unknown[]) => call[0] === 'session-end' && typeof call[2] === 'function');
         expect(sessionEndCall?.[2]).toBeTypeOf('function');
         sessionEndCall?.[2]({ result: 'success' });
-        expect(JSON.parse(readFileSync(journalPath, 'utf8')).sessionEnd).toBeUndefined();
+        expect(new TerminalOutboxJournal(journalPath).pendingSessionEnd()).toBeNull();
         await second.close();
     });
 
@@ -378,15 +636,15 @@ describe('ApiSessionClient v3 messages API migration', () => {
         const client = new ApiSessionClient('fake-token', session);
         client.sendSessionDeath();
 
-        const journalPath = '/tmp/agenthub-api-session-journal-test/terminal-outbox/test-session-id.json';
-        expect(JSON.parse(readFileSync(journalPath, 'utf8')).sessionEnd).toMatchObject({
+        const journalPath = join(journalRoot,'terminal-outbox','test-session-id.json');
+        expect(new TerminalOutboxJournal(journalPath).pendingSessionEnd()).toMatchObject({
             sessionId: 'test-session-id',
         });
         expect(acknowledgeSessionEnd).toBeTypeOf('function');
 
         acknowledgeSessionEnd?.({ result: 'success' });
         await waitForCheck(() => {
-            expect(JSON.parse(readFileSync(journalPath, 'utf8')).sessionEnd).toBeUndefined();
+            expect(new TerminalOutboxJournal(journalPath).pendingSessionEnd()).toBeNull();
         });
         await client.close();
     });
@@ -412,7 +670,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         expect(resolved).toBe(true);
         expect(JSON.parse(readFileSync(
-            '/tmp/agenthub-api-session-journal-test/terminal-outbox/test-session-id.json',
+            join(journalRoot,'terminal-outbox','test-session-id.json'),
             'utf8',
         )).sessionEnd).toBeUndefined();
         await client.close();
@@ -458,11 +716,39 @@ describe('ApiSessionClient v3 messages API migration', () => {
         await vi.advanceTimersByTimeAsync(1);
         await sessionDeath;
         expect(resolved).toBe(true);
-        expect(JSON.parse(readFileSync(
-            '/tmp/agenthub-api-session-journal-test/terminal-outbox/test-session-id.json',
-            'utf8',
-        )).sessionEnd).toMatchObject({ sessionId: 'test-session-id' });
+        expect(new TerminalOutboxJournal(
+            join(journalRoot,'terminal-outbox','test-session-id.json'),
+        ).pendingSessionEnd()).toMatchObject({ sessionId: 'test-session-id' });
         await client.close();
+    });
+
+    it('uses bounded socket acknowledgements during flush, including on ping loss', async () => {
+        const client = new ApiSessionClient('token', session);
+        mockSocket.emitWithAck.mockRejectedValueOnce(new Error('timeout'));
+        await client.flush();
+        expect(mockSocket.emitWithAck).toHaveBeenCalledWith('ping');
+        await client.close();
+    }, 1200);
+
+    it('closes an unresponsive transport and stops the monitor on shutdown', async () => {
+        vi.useFakeTimers();
+        mockAxiosGet.mockResolvedValue({data:{messages:[]}});
+        mockSocket.disconnect = vi.fn(() => {
+            mockSocket.connected = false;
+            emitSocketEvent('disconnect', 'transport close');
+        });
+        mockSocket.emitWithAck.mockImplementation(async (event:string) => {
+            if (event === 'ping') throw new Error('timeout');
+            return { result:'state', controlEpoch:0 };
+        });
+        const client = new ApiSessionClient('token', session);
+        emitSocketEvent('connect');
+        await vi.advanceTimersByTimeAsync(21000);
+        expect(mockSocket.disconnect).toHaveBeenCalledOnce();
+        expect(mockSocket.connect).toHaveBeenCalledTimes(2);
+        await client.close();
+        await vi.advanceTimersByTimeAsync(60000);
+        expect(mockSocket.connect).toHaveBeenCalledTimes(2);
     });
 
     it('uses a one-second flush budget after session death without shortening normal flushes', async () => {
@@ -504,14 +790,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
             .mockImplementationOnce(() => new Promise<PostResponse>((resolve) => {
                 resolveFirstPost = resolve;
             }))
-            .mockResolvedValueOnce({
-                data: {
-                    messages: [
-                        { id: 'msg-2', seq: 2, localId: 'local-2', createdAt: 2, updatedAt: 2 },
-                        { id: 'msg-3', seq: 3, localId: 'local-3', createdAt: 3, updatedAt: 3 }
-                    ]
-                }
-            });
+            .mockImplementationOnce(ackBatch);
 
         client.sendCodexMessage({ type: 'first' });
         await waitForCheck(() => {
@@ -524,7 +803,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
         resolveFirstPost({
             data: {
                 messages: [
-                    { id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }
+                    { id: 'msg-1', seq: 1, localId: mockAxiosPost.mock.calls[0][1].messages[0].localId, createdAt: 1, updatedAt: 1 }
                 ]
             }
         });
@@ -536,7 +815,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
         const secondPayload = mockAxiosPost.mock.calls[1][1];
         expect(secondPayload.messages).toHaveLength(2);
         expect((client as any).pendingOutbox).toHaveLength(0);
-        expect((client as any).lastSeq).toBe(3);
+        expect((client as any).lastSeq).toBe(0);
     });
 
     it('retries failed POST and succeeds without dropping queued messages', async () => {
@@ -544,13 +823,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         mockAxiosPost
             .mockRejectedValueOnce(new Error('network down'))
-            .mockResolvedValueOnce({
-                data: {
-                    messages: [
-                        { id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }
-                    ]
-                }
-            });
+            .mockImplementationOnce(ackBatch);
 
         client.sendCodexMessage({ type: 'retry-me' });
 
@@ -562,16 +835,12 @@ describe('ApiSessionClient v3 messages API migration', () => {
         const secondPayload = mockAxiosPost.mock.calls[1][1];
         expect(secondPayload).toEqual(firstPayload);
         expect((client as any).pendingOutbox).toHaveLength(0);
-        expect((client as any).lastSeq).toBe(1);
+        expect((client as any).lastSeq).toBe(0);
     });
 
     it('sends claude user text as modern session envelope', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendClaudeSessionMessage({
             type: 'user',
@@ -582,6 +851,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -610,11 +880,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('sends session protocol messages through enqueueMessage with session envelope', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         const envelope = {
             id: 'env-1',
@@ -627,6 +893,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -647,11 +914,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('sends only modern payload for user session envelopes', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendSessionProtocolMessage({
             id: 'env-user-1',
@@ -662,6 +925,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -685,11 +949,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('sends modern session envelope for user text', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendSessionProtocolMessage({
             id: 'env-user-flag-on-1',
@@ -700,6 +960,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -726,11 +987,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('sends normalized agent messages through enqueueMessage', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendAgentMessage('codex', {
             type: 'message',
@@ -739,6 +996,7 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -865,16 +1123,13 @@ describe('ApiSessionClient v3 messages API migration', () => {
 
     it('sends session events through enqueueMessage', async () => {
         const client = new ApiSessionClient('fake-token', session);
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-1', seq: 1, localId: 'local-1', createdAt: 1, updatedAt: 1 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendSessionEvent({ type: 'ready' }, 'event-1');
 
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+            expect((client as any).pendingOutbox).toHaveLength(0);
         });
 
         const payload = mockAxiosPost.mock.calls[0][1];
@@ -894,6 +1149,63 @@ describe('ApiSessionClient v3 messages API migration', () => {
                 }
             }
         });
+    });
+
+    function userRow(seq: number) {
+        const message = { role: 'user', content: { type: 'text', text: 'prompt-' + seq } };
+        const update = createNewMessageUpdate(seq, encryptContent(session, message));
+        if (update.body.t !== 'new-message') throw new Error('expected a new message');
+        return { message, update, row: update.body.message };
+    }
+
+    it('does not deliver a prompt twice when the live event beats a delayed catch-up response', async () => {
+        const client = new ApiSessionClient('token', session);
+        const receive = vi.fn();
+        client.onUserMessage(receive);
+        (client as any).lastSeq = 5;
+        const next = userRow(6);
+        mockAxiosGet.mockResolvedValueOnce({ data: { messages: [next.row], hasMore: false } });
+        const fetching = (client as any).fetchMessages();
+        emitSocketEvent('update', next.update);
+        await fetching;
+        expect(receive).toHaveBeenCalledOnce();
+        await client.close();
+    });
+
+    it('skips only the resume snapshot even if the first fetch fails and prompts arrive during startup', async () => {
+        session.seq = 8;
+        const client = new ApiSessionClient('token', session);
+        const receive = vi.fn();
+        client.onUserMessage(receive);
+        client.skipExistingMessages();
+        mockAxiosGet.mockRejectedValueOnce(new Error('offline'));
+        await expect((client as any).fetchMessages()).rejects.toThrow('offline');
+        mockAxiosGet.mockResolvedValueOnce({ data: { messages: [userRow(8).row, userRow(9).row], hasMore: false } });
+        await (client as any).fetchMessages();
+        expect(mockAxiosGet.mock.calls.map(call => call[1].params.after_seq)).toEqual([8, 8]);
+        expect(receive).toHaveBeenCalledOnce();
+        expect(receive).toHaveBeenCalledWith(userRow(9).message);
+        await client.close();
+    });
+
+    it('does not route a late HTTP response after closing the runner', async () => {
+        const client = new ApiSessionClient('token', session);
+        const receive = vi.fn();
+        client.onUserMessage(receive);
+        mockAxiosGet.mockResolvedValueOnce({ data: { messages: [userRow(1).row], hasMore: false } });
+        const fetching = (client as any).fetchMessages();
+        await client.close();
+        await fetching;
+        expect(receive).not.toHaveBeenCalled();
+    });
+
+    it('never emits a heartbeat after sending a terminal end', async () => {
+        const client = new ApiSessionClient('token', session);
+        const end = client.sendSessionDeath();
+        client.keepAlive(true, 'remote');
+        await client.close();
+        await end;
+        expect(mockSocket.volatile.emit).not.toHaveBeenCalled();
     });
 
     it('fetchMessages uses after_seq=0 initially and routes user messages to callback', async () => {
@@ -1157,15 +1469,11 @@ describe('ApiSessionClient v3 messages API migration', () => {
         expect(mockAxiosGet.mock.calls[1][1].params.after_seq).toBe(5);
     });
 
-    it('updates lastSeq after successful outbox flush and never moves it backward', async () => {
+    it('keeps the receive cursor independent of older and newer send acknowledgements', async () => {
         const client = new ApiSessionClient('fake-token', session);
         (client as any).lastSeq = 10;
 
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-9', seq: 9, localId: 'l9', createdAt: 9, updatedAt: 9 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendCodexMessage({ type: 'older' });
         await waitForCheck(() => {
@@ -1173,34 +1481,23 @@ describe('ApiSessionClient v3 messages API migration', () => {
         });
         expect((client as any).lastSeq).toBe(10);
 
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {
-                messages: [{ id: 'msg-11', seq: 11, localId: 'l11', createdAt: 11, updatedAt: 11 }]
-            }
-        });
+        mockAxiosPost.mockImplementationOnce(ackBatch);
 
         client.sendCodexMessage({ type: 'newer' });
         await waitForCheck(() => {
             expect(mockAxiosPost).toHaveBeenCalledTimes(2);
         });
-        expect((client as any).lastSeq).toBe(11);
+        expect((client as any).lastSeq).toBe(10);
     });
 
-    it('flushOutbox tolerates missing response.data.messages and keeps lastSeq unchanged', async () => {
-        const client = new ApiSessionClient('fake-token', session);
-        (client as any).lastSeq = 7;
-
-        mockAxiosPost.mockResolvedValueOnce({
-            data: {}
-        });
-
-        client.sendCodexMessage({ type: 'no-messages-field' });
-        await waitForCheck(() => {
-            expect(mockAxiosPost).toHaveBeenCalledTimes(1);
-        });
-
-        expect((client as any).lastSeq).toBe(7);
-        expect((client as any).pendingOutbox).toHaveLength(0);
+    it('retains a batch with no acknowledgement without advancing the cursor', async () => {
+        const client = new ApiSessionClient('fake-token', session) as any;
+        client.lastSeq = 7;
+        client.enqueueMessage({ type: 'no-messages-field' }, false);
+        mockAxiosPost.mockResolvedValueOnce({ data: {} });
+        await expect(client.flushOutbox()).rejects.toThrow('Incomplete');
+        expect(client.lastSeq).toBe(7);
+        expect(client.pendingOutbox).toHaveLength(1);
     });
 
     it('triggers receive catch-up fetch on socket reconnect', async () => {

@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     machineFindMany: vi.fn(),
     machineUpdateManyAndReturn: vi.fn(),
     externalShareUpdateMany: vi.fn(),
-    activityCache: { clearSessionUpdates: vi.fn() },
+    activityCache: { invalidateSession: vi.fn(), clearSessionUpdates: vi.fn(), hasRecentSessionHeartbeat: vi.fn(), hasRecentMachineHeartbeat: vi.fn() },
 }));
 
 vi.mock('@/utils/forever', () => ({ forever: mocks.forever }));
@@ -65,7 +65,7 @@ describe('presence timeout lifecycle', () => {
         expect(mocks.delay).toHaveBeenCalledOnce();
     });
 
-    it('suppresses cached session heartbeats before timeout deactivation', async () => {
+    it('suppresses cached session heartbeats after confirmed timeout deactivation', async () => {
         let sweep: (() => Promise<void>) | undefined;
         mocks.forever.mockImplementation((_name: string, callback: () => Promise<void>) => {
             sweep = callback;
@@ -85,9 +85,27 @@ describe('presence timeout lifecycle', () => {
         startTimeout();
         await sweep!();
 
-        expect(mocks.activityCache.clearSessionUpdates).toHaveBeenCalledWith('s1');
+        expect(mocks.activityCache.invalidateSession).toHaveBeenCalledWith('s1', 'u1');
+        expect(mocks.activityCache.clearSessionUpdates).not.toHaveBeenCalled();
         expect(mocks.sessionUpdateManyAndReturn).toHaveBeenCalledWith(expect.objectContaining({
-            where: { id: 's1', active: true },
+            where: { id: 's1', active: true, lastActiveAt: new Date(1) },
         }));
     });
+});
+
+it('guards timeout writes against heartbeat races and keeps a recovered session usable', async () => {
+    vi.clearAllMocks();
+    let tick!: () => Promise<void>;
+    mocks.forever.mockImplementation((_name: string, callback: () => Promise<void>) => { tick = callback; });
+    const expired = { id:'row', accountId:'u', active:true, lastActiveAt:new Date(1) };
+    mocks.sessionFindMany.mockReset().mockResolvedValue([expired]);
+    mocks.machineFindMany.mockReset().mockResolvedValue([expired]);
+    mocks.sessionUpdateManyAndReturn.mockResolvedValue([]);
+    mocks.machineUpdateManyAndReturn.mockResolvedValue([]);
+    startTimeout();
+    await tick();
+    for (const update of [mocks.sessionUpdateManyAndReturn, mocks.machineUpdateManyAndReturn]) {
+        expect(update.mock.calls[0][0].where.lastActiveAt).toEqual(expired.lastActiveAt);
+    }
+    expect(mocks.activityCache.clearSessionUpdates).not.toHaveBeenCalled();
 });

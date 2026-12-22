@@ -27,7 +27,7 @@ const NORMAL_BRANCH_REGEX = /^([*+]\s)?(\S+)(?:\s+([a-f0-9]+)\s+(.*))?$/;  // No
  * Parse git branch output
  */
 export function parseBranchSummary(branchOutput: string): BranchSummary {
-    const lines = branchOutput.trim().split('\n').filter(line => line.length > 0);
+    const lines = branchOutput.split('\n').map(line => line.trim()).filter(Boolean);
     
     const result: BranchSummary = {
         detached: false,
@@ -39,7 +39,7 @@ export function parseBranchSummary(branchOutput: string): BranchSummary {
     const parser = new LineParser(
         [BRANCH_REGEX, NORMAL_BRANCH_REGEX],
         (target: BranchSummary, matches: (string | undefined)[]) => {
-            const isCurrent = !!(matches[1] && matches[1].trim());
+            const isCurrent = matches[1]?.trim() === '*';
             const branchName = matches[2];
             
             if (!branchName) return;
@@ -85,12 +85,12 @@ export function parseCurrentBranch(branchOutput: string): string | null {
 /**
  * Get branch status from status character
  */
-export function getBranchStatus(statusChar: string): 'current' | 'remote' | 'normal' {
+export function getBranchStatus(statusChar: string): 'current' | 'worktree' | 'normal' {
     switch (statusChar?.trim()) {
         case '*':
             return 'current';
         case '+':
-            return 'remote';
+            return 'worktree';
         default:
             return 'normal';
     }

@@ -1,25 +1,26 @@
 export type PendingApprovalResponder = (result: unknown) => void;
 
-type ApprovalResponseWriter = (id: number, result: unknown) => void;
+type ApprovalResponseWriter = (id: number | string, result: unknown) => void;
 
 export function createPendingApprovalResponder(params: {
-    id: number;
+    id: number | string;
     cancelResult: unknown;
-    pending: Map<number, () => void>;
+    pending: Map<number | string, () => void>;
     respond: ApprovalResponseWriter;
 }): PendingApprovalResponder {
     let responded = false;
     const respondOnce = (result: unknown): void => {
-        if (responded) return;
+        if (responded || params.pending.get(params.id) !== cancel) return;
         responded = true;
         params.pending.delete(params.id);
         params.respond(params.id, result);
     };
-    params.pending.set(params.id, () => respondOnce(params.cancelResult));
+    const cancel = () => respondOnce(params.cancelResult);
+    params.pending.set(params.id, cancel);
     return respondOnce;
 }
 
-export function cancelPendingApprovalResponses(pending: Map<number, () => void>): number {
+export function cancelPendingApprovalResponses(pending: Map<number | string, () => void>): number {
     const pendingResponses = Array.from(pending.values());
     for (const cancel of pendingResponses) {
         cancel();

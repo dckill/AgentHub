@@ -24,8 +24,12 @@ export type V4SyncEvent = z.infer<typeof v4SyncEventSchema>;
 
 export const v4SyncResponseSchema = z.object({
   cursor: z.number().int().min(0),
+  /** Smallest after_seq that can be incrementally replayed without a snapshot. */
+  retentionFloor: z.number().int().min(0),
   events: z.array(v4SyncEventSchema),
-  requiresSnapshot: z.boolean(),
+    requiresSnapshot: z.boolean(),
+    hasMore: z.boolean(),
+    nextCursor: z.number().int().min(0).nullable(),
 });
 
 export type V4SyncResponse = z.infer<typeof v4SyncResponseSchema>;

@@ -49,6 +49,9 @@ export async function readSessionFileBase64ContentInChunks(
     const runner = runSessionReadFile ?? (await import('@/sync/ops')).sessionReadFile;
     const readLimit = Math.max(0, Math.floor(maxBytes));
     const chunks: string[] = [];
+    const assemble = () => chunks.slice(0, -1).some(chunk => chunk.endsWith('='))
+        ? btoa(chunks.map(chunk => atob(chunk)).join(''))
+        : chunks.join('');
     let offset = 0;
     let totalSize: number | undefined;
 
@@ -63,6 +66,11 @@ export async function readSessionFileBase64ContentInChunks(
         const length = Math.min(FILE_PREVIEW_RPC_CHUNK_BYTES, readLimit - offset);
         const response = await runner(sessionId, filePath, { offset, length, ...(signal ? { signal } : {}) });
 
+        if (signal?.aborted) throw new DOMException('File preview read aborted', 'AbortError');
+        if (response.offset !== undefined && response.offset !== offset) throw new Error('Unexpected file offset');
+        if (totalSize !== undefined && response.totalSize !== undefined && totalSize !== response.totalSize) {
+            throw new Error('File changed during preview');
+        }
         if (!response.success || typeof response.content !== 'string') {
             return {
                 success: false,
@@ -73,15 +81,21 @@ export async function readSessionFileBase64ContentInChunks(
         }
 
         totalSize = typeof response.totalSize === 'number' ? response.totalSize : totalSize;
-        chunks.push(response.content);
+        const content = response.content.replace(/\s/g, '');
+        const decodedSize = getBase64DecodedByteLength(content);
+        if (decodedSize > length || (response.bytesRead !== undefined && response.bytesRead !== decodedSize)
+            || (totalSize !== undefined && offset + decodedSize > totalSize)) {
+            throw new Error('Invalid file chunk size');
+        }
+        chunks.push(content);
 
         const bytesRead = typeof response.bytesRead === 'number'
             ? response.bytesRead
-            : getBase64DecodedByteLength(response.content);
+            : decodedSize;
         if (bytesRead <= 0) {
             return {
                 success: true,
-                content: chunks.join(''),
+                content: assemble(),
                 totalSize,
                 truncated: typeof totalSize === 'number' ? offset < totalSize : response.truncated === true,
             };
@@ -89,16 +103,16 @@ export async function readSessionFileBase64ContentInChunks(
 
         offset += bytesRead;
         if (typeof totalSize === 'number' && offset >= totalSize) {
-            return { success: true, content: chunks.join(''), totalSize, truncated: false };
+            return { success: true, content: assemble(), totalSize, truncated: false };
         }
-        if (response.truncated === false) {
-            return { success: true, content: chunks.join(''), totalSize, truncated: false };
+        if (response.truncated === false && totalSize === undefined) {
+            return { success: true, content: assemble(), totalSize, truncated: false };
         }
     }
 
     return {
         success: true,
-        content: chunks.join(''),
+        content: assemble(),
         totalSize,
         truncated: typeof totalSize === 'number' ? offset < totalSize : true,
     };

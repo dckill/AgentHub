@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { inTx, type Tx } from '@/storage/inTx';
 
 export type AccountQuotaResource = 'sessions' | 'messages' | 'machines' | 'artifacts' | 'credentials' | 'kv' | 'externalShares';
@@ -52,4 +53,26 @@ export async function createWithinAccountQuota<T>(options: {
         }
         return options.create(tx);
     });
+}
+
+// The lookup must be scoped to the authenticated account. Never resolve a
+// conflict using a global primary key alone, even for globally unique IDs.
+export async function findOrCreateWithinAccountQuota<T>(
+    lookup: () => Promise<T | null>,
+    options: Parameters<typeof createWithinAccountQuota<T>>[0],
+): Promise<{ row: T; created: boolean }> {
+    const existing = await lookup();
+    if (existing) return { row: existing, created: false };
+    try {
+        return { row: await createWithinAccountQuota(options), created: true };
+    } catch (error) {
+        // Another request may have committed the same identity after our
+        // initial read, including the last available quota slot.
+        const conflict = error instanceof Prisma.PrismaClientKnownRequestError
+            && (error.code === 'P2002' || error.code === 'P2034');
+        if (!conflict && !(error instanceof AccountQuotaError)) throw error;
+        const winner = await lookup();
+        if (!winner) throw error;
+        return { row: winner, created: false };
+    }
 }

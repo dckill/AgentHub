@@ -21,7 +21,13 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export function AuthProvider({ children, initialCredentials }: { children: ReactNode; initialCredentials: AuthCredentials | null }) {
+export function AuthProvider({
+    children,
+    initialCredentials,
+}: {
+    children: ReactNode;
+    initialCredentials: AuthCredentials | null;
+}) {
     const [isAuthenticated, setIsAuthenticated] = useState(!!initialCredentials);
     const [credentials, setCredentials] = useState<AuthCredentials | null>(initialCredentials);
     const accountOperations = useRef(createAccountOperationQueue()).current;
@@ -31,70 +37,75 @@ export function AuthProvider({ children, initialCredentials }: { children: React
         setCurrentAuth(credentials ? { isAuthenticated, credentials, login, logout, switchServer } : null);
     }, [isAuthenticated, credentials]);
 
-    const login = async (token: string, secret: string, options?: AuthLoginOptions) => accountOperations.run(async () => {
-        const newCredentials: AuthCredentials = { token, secret };
-        await initializeAccountRuntime({
-            credentials: newCredentials,
-            shutdown: syncShutdown,
-            saveCredentials: TokenStorage.setCredentials,
-            removeCredentials: TokenStorage.removeCredentials,
-            initialize: getSyncModeForLogin(options) === 'restore' ? syncRestore : syncCreate,
+    const login = async (token: string, secret: string, options?: AuthLoginOptions) =>
+        accountOperations.run(async () => {
+            const newCredentials: AuthCredentials = { token, secret };
+            await initializeAccountRuntime({
+                credentials: newCredentials,
+                shutdown: syncShutdown,
+                saveCredentials: (value) => TokenStorage.setCredentials(value, options?.rememberBrowser ?? false),
+                removeCredentials: TokenStorage.removeCredentials,
+                initialize: getSyncModeForLogin(options) === 'restore' ? syncRestore : syncCreate,
+            });
+            setCredentials(newCredentials);
+            setIsAuthenticated(true);
         });
-        setCredentials(newCredentials);
-        setIsAuthenticated(true);
-    });
 
-    const logout = async () => accountOperations.run(async () => {
-        trackLogout();
-        const registeredPushToken = credentials ? loadRegisteredPushToken() : null;
-        try {
-            await shutdownAccountRuntime({
-                revokePushToken: credentials && registeredPushToken
-                    ? () => unregisterPushToken(credentials, registeredPushToken)
-                    : undefined,
-                shutdown: syncShutdown,
-                clearPersistence,
-                removeCredentials: TokenStorage.removeCredentials,
-                warn: (message, error) => console.warn(message, error),
-            });
-        } finally {
-            // Authentication state must never remain true after credentials were removed.
-            setCredentials(null);
-            setIsAuthenticated(false);
+    const logout = async () =>
+        accountOperations.run(async () => {
+            trackLogout();
+            const registeredPushToken = credentials ? loadRegisteredPushToken() : null;
+            try {
+                await shutdownAccountRuntime({
+                    revokePushToken:
+                        credentials && registeredPushToken
+                            ? () => unregisterPushToken(credentials, registeredPushToken)
+                            : undefined,
+                    shutdown: syncShutdown,
+                    clearPersistence,
+                    removeCredentials: TokenStorage.removeCredentials,
+                    warn: (message, error) => console.warn(message, error),
+                });
+            } finally {
+                // Authentication state must never remain true after credentials were removed.
+                setCredentials(null);
+                setIsAuthenticated(false);
 
-            if (Platform.OS === 'web') {
-                window.location.reload();
+                if (Platform.OS === 'web') {
+                    window.location.reload();
+                }
             }
-        }
-        // On native, state is already cleared above; no reload needed
-    });
+            // On native, state is already cleared above; no reload needed
+        });
 
-    const switchServer = async (url: string | null) => accountOperations.run(async () => {
-        trackLogout();
-        const registeredPushToken = credentials ? loadRegisteredPushToken() : null;
-        let committed = false;
-        try {
-            await switchAccountServer({
-                revokePushToken: credentials && registeredPushToken
-                    ? () => unregisterPushToken(credentials, registeredPushToken)
-                    : undefined,
-                shutdown: syncShutdown,
-                clearPersistence,
-                removeCredentials: TokenStorage.removeCredentials,
-                commitServer: () => {
-                    setServerUrl(url);
-                    committed = true;
-                },
-                warn: (message, error) => console.warn(message, error),
-            });
-        } finally {
-            setCredentials(null);
-            setIsAuthenticated(false);
-            if (committed && Platform.OS === 'web') {
-                window.location.reload();
+    const switchServer = async (url: string | null) =>
+        accountOperations.run(async () => {
+            trackLogout();
+            const registeredPushToken = credentials ? loadRegisteredPushToken() : null;
+            let committed = false;
+            try {
+                await switchAccountServer({
+                    revokePushToken:
+                        credentials && registeredPushToken
+                            ? () => unregisterPushToken(credentials, registeredPushToken)
+                            : undefined,
+                    shutdown: syncShutdown,
+                    clearPersistence,
+                    removeCredentials: TokenStorage.removeCredentials,
+                    commitServer: () => {
+                        setServerUrl(url);
+                        committed = true;
+                    },
+                    warn: (message, error) => console.warn(message, error),
+                });
+            } finally {
+                setCredentials(null);
+                setIsAuthenticated(false);
+                if (committed && Platform.OS === 'web') {
+                    window.location.reload();
+                }
             }
-        }
-    });
+        });
 
     return (
         <AuthContext.Provider

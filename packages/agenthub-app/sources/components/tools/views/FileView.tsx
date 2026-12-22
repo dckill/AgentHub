@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
-import { Image } from 'expo-image';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ChatImage } from '@/components/ChatImage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { z } from 'zod';
@@ -18,18 +18,19 @@ const fileInputSchema = z.object({
 export const FileView = React.memo<ToolViewProps>(({ tool, sessionId }) => {
     const { theme } = useUnistyles();
     const parsed = fileInputSchema.safeParse(tool.input);
+    const { uri, loading, error, retry } = useAttachmentImage(sessionId ?? '', sessionId && parsed.success ? parsed.data.ref : undefined);
     if (!parsed.success) return null;
-    const { ref, name, image } = parsed.data;
-    const { uri, loading, error } = useAttachmentImage(sessionId ?? '', sessionId ? ref : undefined);
+    const { name, image } = parsed.data;
     const aspectRatio = image && image.width > 0 && image.height > 0 ? image.width / image.height : 4 / 3;
 
     return (
         <View style={styles.container} accessibilityLabel={t('common.attachmentAccessibilityLabel', { name })}>
-            <View style={[styles.preview, { borderColor: theme.colors.divider, aspectRatio }]}>
-                {uri ? <Image source={{ uri }} style={styles.image} contentFit="cover" transition={150} /> : null}
-                {loading ? <ActivityIndicator color={theme.colors.textSecondary} /> : null}
-                {error ? <Ionicons name="alert-circle-outline" size={24} color={theme.colors.textSecondary} /> : null}
-            </View>
+            {uri && <ChatImage key={uri} uri={uri} name={name} ratio={aspectRatio} retry={retry} />}
+            {loading && <ActivityIndicator color={theme.colors.textSecondary} />}
+            {error && <Pressable accessibilityRole="button" onPress={retry} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name="refresh" size={20} color={theme.colors.textLink} />
+                <Text style={{ color: theme.colors.textLink }}>{t('common.retry')}</Text>
+            </Pressable>}
             <Text style={[styles.name, { color: theme.colors.textSecondary }]} numberOfLines={1}>{name}</Text>
         </View>
     );
@@ -37,17 +38,5 @@ export const FileView = React.memo<ToolViewProps>(({ tool, sessionId }) => {
 
 const styles = StyleSheet.create(() => ({
     container: { gap: 6, paddingBottom: 8 },
-    preview: {
-        width: '100%',
-        maxWidth: 280,
-        maxHeight: 360,
-        minHeight: 120,
-        borderWidth: 1,
-        borderRadius: 10,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    image: { width: '100%', height: '100%' },
     name: { maxWidth: 280, fontSize: 13, fontWeight: '500' },
 }));

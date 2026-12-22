@@ -5,11 +5,48 @@ import tweetnacl from 'tweetnacl';
 import axios from 'axios';
 import { displayQRCode } from "./qrcode";
 import { delay } from "@/utils/time";
-import { writeCredentialsLegacy, readCredentials, updateSettings, Credentials, writeCredentialsDataKey } from "@/persistence";
+import { readCredentials, updateSettings, Credentials, writeCredentials } from "@/persistence";
+import { inspectTokenLifetime } from '@/auth/tokenLifecycle';
+import { renewCredentialsIfNeeded } from '@/auth/credentialRenewal';
 import { randomUUID } from "node:crypto";
 import { logger } from "./logger";
 
-export async function doAuth(): Promise<Credentials | null> {
+export function createDataKeyCredentials(
+    publicKey: Uint8Array,
+    machineKey: Uint8Array,
+    token: string,
+    refreshToken?: string,
+): Credentials {
+    return {
+        encryption: { type: 'dataKey', publicKey, machineKey },
+        token,
+        refreshToken,
+    };
+}
+
+export function resolveDataKeyMachineKey(
+    existingCredentials: Credentials | null,
+    publicKey: Uint8Array,
+    createMachineKey: () => Uint8Array = () => new Uint8Array(randomBytes(32)),
+): Uint8Array {
+    if (
+        existingCredentials?.encryption.type === 'dataKey'
+        && existingCredentials.encryption.publicKey.length === publicKey.length
+        && existingCredentials.encryption.publicKey.every((value, index) => value === publicKey[index])
+    ) {
+        return existingCredentials.encryption.machineKey;
+    }
+    return createMachineKey();
+}
+
+export function resolveMachineId(
+    existingMachineId: string | undefined,
+    createMachineId: () => string = randomUUID,
+): string {
+    return existingMachineId ?? createMachineId();
+}
+
+export async function doAuth(existingCredentials: Credentials | null = null): Promise<Credentials | null> {
     console.clear();
 
     // Generating ephemeral key
@@ -44,13 +81,17 @@ export async function doAuth(): Promise<Credentials | null> {
     }
 
     // Mobile authentication flow
-    return await doMobileAuth(keypair, pollingSecret);
+    return await doMobileAuth(keypair, pollingSecret, existingCredentials);
 }
 
 /**
  * Handle mobile authentication flow
  */
-async function doMobileAuth(keypair: tweetnacl.BoxKeyPair, pollingSecret: string): Promise<Credentials | null> {
+async function doMobileAuth(
+    keypair: tweetnacl.BoxKeyPair,
+    pollingSecret: string,
+    existingCredentials: Credentials | null,
+): Promise<Credentials | null> {
     console.clear();
     console.log('\nMobile Authentication\n');
     console.log('Scan this QR code with your AgentHub mobile app:\n');
@@ -62,13 +103,17 @@ async function doMobileAuth(keypair: tweetnacl.BoxKeyPair, pollingSecret: string
     console.log(authUrl);
     console.log('');
 
-    return await waitForAuthentication(keypair, pollingSecret);
+    return await waitForAuthentication(keypair, pollingSecret, existingCredentials);
 }
 
 /**
  * Wait for authentication to complete and return credentials
  */
-async function waitForAuthentication(keypair: tweetnacl.BoxKeyPair, pollingSecret: string): Promise<Credentials | null> {
+async function waitForAuthentication(
+    keypair: tweetnacl.BoxKeyPair,
+    pollingSecret: string,
+    existingCredentials: Credentials | null,
+): Promise<Credentials | null> {
     process.stdout.write('Waiting for authentication');
     let dots = 0;
     let cancelled = false;
@@ -96,40 +141,30 @@ async function waitForAuthentication(keypair: tweetnacl.BoxKeyPair, pollingSecre
                 });
                 if (response.data.state === 'authorized') {
                     let token = response.data.token as string;
+                    const refreshToken = response.data.refreshToken as string | undefined;
                     let r = decodeBase64(response.data.response);
                     let decrypted = decryptWithEphemeralKey(r, keypair.secretKey);
                     if (decrypted) {
                         if (decrypted.length === 32) {
-                            const credentials = {
-                                secret: decrypted,
-                                token: token
-                            }
-                            await writeCredentialsLegacy(credentials);
-                            console.log('\n\n✓ Authentication successful\n');
-                            return {
-                                encryption: {
-                                    type: 'legacy',
-                                    secret: decrypted
-                                },
-                                token: token
+                            const credentials: Credentials = {
+                                encryption: { type: 'legacy', secret: decrypted },
+                                token,
+                                refreshToken,
                             };
+                            await writeCredentials(credentials);
+                            console.log('\n\n✓ Authentication successful\n');
+                            return credentials;
                         } else {
                             if (decrypted[0] === 0) {
-                                const credentials = {
-                                    publicKey: decrypted.slice(1, 33),
-                                    machineKey: randomBytes(32),
-                                    token: token
-                                }
-                                await writeCredentialsDataKey(credentials);
+                                const credentials = createDataKeyCredentials(
+                                    decrypted.slice(1, 33),
+                                    resolveDataKeyMachineKey(existingCredentials, decrypted.slice(1, 33)),
+                                    token,
+                                    refreshToken,
+                                );
+                                await writeCredentials(credentials);
                                 console.log('\n\n✓ Authentication successful\n');
-                                return {
-                                    encryption: {
-                                        type: 'dataKey',
-                                        publicKey: credentials.publicKey,
-                                        machineKey: credentials.machineKey
-                                    },
-                                    token: token
-                                };
+                                return credentials;
                             } else {
                                 console.log('\n\nFailed to decrypt response. Please try again.');
                                 return null;
@@ -173,11 +208,17 @@ export function decryptWithEphemeralKey(encryptedBundle: Uint8Array, recipientSe
 }
 
 
+export class TerminalLoginRequiredError extends Error {
+    constructor() {
+        super('AgentHub credentials missing or expired. Run `agenthub auth login` to renew them.');
+    }
+}
+
 /**
  * Ensure authentication and machine setup
  * This replaces the onboarding flow and ensures everything is ready
  */
-export async function authAndSetupMachineIfNeeded(): Promise<{
+export async function authAndSetupMachineIfNeeded(options: { allowInteractiveReauthentication?: boolean } = {}): Promise<{
     credentials: Credentials;
     machineId: string;
 }> {
@@ -185,16 +226,29 @@ export async function authAndSetupMachineIfNeeded(): Promise<{
 
     // Step 1: Handle authentication
     let credentials = await readCredentials();
-    let newAuth = false;
-
-    if (!credentials) {
+    if (credentials) {
+        try {
+            credentials = await renewCredentialsIfNeeded(credentials);
+        } catch (error) {
+            // A rejected refresh must not block the expired-token branch below.
+            // Retain the original encryption context until the user approves pairing.
+            if (!axios.isAxiosError(error) || error.response?.status !== 401 ||
+                inspectTokenLifetime(credentials.token).status !== 'expired') {
+                throw error;
+            }
+        }
+    }
+    const tokenLifetime = credentials ? inspectTokenLifetime(credentials.token) : null;
+    if (!credentials || tokenLifetime?.status === 'expired') {
+        if (options.allowInteractiveReauthentication === false || (credentials && !options.allowInteractiveReauthentication)) {
+            throw new TerminalLoginRequiredError();
+        }
         logger.debug('[AUTH] No credentials found, starting authentication flow...');
-        const authResult = await doAuth();
+        const authResult = await doAuth(credentials);
         if (!authResult) {
             throw new Error('Authentication failed or was cancelled');
         }
         credentials = authResult;
-        newAuth = true;
     } else {
         logger.debug('[AUTH] Using existing credentials');
     }
@@ -202,13 +256,10 @@ export async function authAndSetupMachineIfNeeded(): Promise<{
     // Make sure we have a machine ID
     // Server machine entity will be created either by the daemon or by the CLI
     const settings = await updateSettings(async s => {
-        if (newAuth || !s.machineId) {
-            return {
-                ...s,
-                machineId: randomUUID()
-            };
-        }
-        return s;
+        return {
+            ...s,
+            machineId: resolveMachineId(s.machineId),
+        };
     });
 
     logger.debug(`[AUTH] Machine ID: ${settings.machineId}`);

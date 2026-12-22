@@ -25,6 +25,7 @@ type SessionLogEntry =
     | { kind: 'transcript-event'; key: string; event: ScannerTranscriptEvent };
 
 export async function createSessionScanner(opts: {
+    env?: NodeJS.ProcessEnv;
     sessionId: string | null,
     workingDirectory: string
     onMessage: (message: RawJSONLines) => void
@@ -32,7 +33,7 @@ export async function createSessionScanner(opts: {
 }) {
 
     // Resolve project directory
-    const projectDir = getProjectPath(opts.workingDirectory);
+    const projectDir = getProjectPath(opts.workingDirectory, opts.env);
 
     // Finished, pending finishing and current session
     let finishedSessions = new Set<string>();
@@ -125,12 +126,14 @@ export async function createSessionScanner(opts: {
     return {
         cleanup: async () => {
             clearInterval(intervalId);
-            for (let w of watchers.values()) {
-                w();
+            // The last pass may discover another transcript and install its watcher.
+            try {
+                await sync.invalidateAndAwait();
+            } finally {
+                sync.stop();
+                for (const stop of watchers.values()) stop();
+                watchers.clear();
             }
-            watchers.clear();
-            await sync.invalidateAndAwait();
-            sync.stop();
         },
         onNewSession: (sessionId: string) => {
             if (currentSessionId === sessionId) {

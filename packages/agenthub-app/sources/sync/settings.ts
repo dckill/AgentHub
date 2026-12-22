@@ -8,11 +8,14 @@ import * as z from 'zod';
 export const SUPPORTED_SCHEMA_VERSION = 2;
 
 export const SESSION_STATUS_BAR_DISPLAY_MODES = ['hidden', 'above', 'below'] as const;
-export type SessionStatusBarDisplay = typeof SESSION_STATUS_BAR_DISPLAY_MODES[number];
+export type SessionStatusBarDisplay = (typeof SESSION_STATUS_BAR_DISPLAY_MODES)[number];
 
 export const SettingsSchema = z.object({
     // Schema version for compatibility detection
-    schemaVersion: z.number().default(SUPPORTED_SCHEMA_VERSION).describe('Settings schema version for compatibility checks'),
+    schemaVersion: z
+        .number()
+        .default(SUPPORTED_SCHEMA_VERSION)
+        .describe('Settings schema version for compatibility checks'),
 
     viewInline: z.boolean().describe('Whether to view inline tool calls'),
     inferenceOpenAIKey: z.string().nullish().describe('OpenAI API key for inference'),
@@ -25,9 +28,12 @@ export const SettingsSchema = z.object({
     experiments: z.boolean().describe('Whether to enable experimental features'),
     alwaysShowContextSize: z.boolean().describe('Always show context size in agent input'),
     agentInputEnterToSend: z.boolean().describe('Whether pressing Enter submits/sends in the agent input (web)'),
-    sessionStatusBarDisplay: z.enum(SESSION_STATUS_BAR_DISPLAY_MODES).describe('Whether and where to show session status'),
+    sessionStatusBarDisplay: z
+        .enum(SESSION_STATUS_BAR_DISPLAY_MODES)
+        .describe('Whether and where to show session status'),
     usageLimitShowRemaining: z.boolean().describe('Show plan quota remaining instead of used'),
 
+    pinnedSessionIds: z.array(z.string()).default([]),
     hideInactiveSessions: z.boolean().describe('Hide inactive sessions in the main list'),
     expResumeSession: z.boolean().describe('Enable experimental session resume feature'),
     fileDiffsSidebar: z.boolean().describe('Show the file diffs sidebar next to the chat on desktop'),
@@ -35,34 +41,56 @@ export const SettingsSchema = z.object({
     collapseAgentWork: z.boolean().describe('Automatically collapse completed agent work in chat'),
     reviewPromptAnswered: z.boolean().describe('Whether the review prompt has been answered'),
     reviewPromptLikedApp: z.boolean().nullish().describe('Whether user liked the app when asked'),
-    preferredLanguage: z.string().nullable().describe('Preferred UI language (null for auto-detect from device locale)'),
-    recentMachinePaths: z.array(z.object({
-        machineId: z.string(),
-        path: z.string()
-    })).describe('Last 10 machine-path combinations, ordered by most recent first'),
+    preferredLanguage: z
+        .string()
+        .nullable()
+        .describe('Preferred UI language (null for auto-detect from device locale)'),
+    recentMachinePaths: z
+        .array(
+            z.object({
+                machineId: z.string(),
+                path: z.string(),
+            }),
+        )
+        .describe('Last 10 machine-path combinations, ordered by most recent first'),
     lastUsedAgent: z.string().nullable().describe('Last selected agent type for new sessions'),
     lastUsedPermissionMode: z.string().nullable().describe('Last selected permission mode for new sessions'),
     lastUsedModelMode: z.string().nullable().describe('Last selected model mode for new sessions'),
     // Dismissed CLI warning banners (supports both per-machine and global dismissal)
-    dismissedCLIWarnings: z.object({
-        perMachine: z.record(z.string(), z.object({
-            claude: z.boolean().optional(),
-            codex: z.boolean().optional(),
-        })).default({}),
-        global: z.object({
-            claude: z.boolean().optional(),
-            codex: z.boolean().optional(),
-        }).default({}),
-    }).default({ perMachine: {}, global: {} }).describe('Tracks which CLI installation warnings user has dismissed (per-machine or globally)'),
+    dismissedCLIWarnings: z
+        .object({
+            perMachine: z
+                .record(
+                    z.string(),
+                    z.object({
+                        claude: z.boolean().optional(),
+                        codex: z.boolean().optional(),
+                    }),
+                )
+                .default({}),
+            global: z
+                .object({
+                    claude: z.boolean().optional(),
+                    codex: z.boolean().optional(),
+                })
+                .default({}),
+        })
+        .default({ perMachine: {}, global: {} })
+        .describe('Tracks which CLI installation warnings user has dismissed (per-machine or globally)'),
     // Machine groups - synced so device organization is shared across all signed-in clients
     machineGroups: z.record(z.string(), z.string()).describe('Machine ID to group name mapping'),
     machineGroupOrder: z.array(z.string()).describe('Ordered group names, including empty groups'),
     // Project customizations - per-project name, icon, and archive overrides
-    projectCustomizations: z.record(z.string(), z.object({
-        name: z.string().optional(),
-        icon: z.string().optional(),
-        archived: z.boolean().optional(),
-    })).describe('Per-project customizations keyed by machineId:path'),
+    projectCustomizations: z
+        .record(
+            z.string(),
+            z.object({
+                name: z.string().optional(),
+                icon: z.string().optional(),
+                archived: z.boolean().optional(),
+            }),
+        )
+        .describe('Per-project customizations keyed by machineId:path'),
 });
 
 //
@@ -100,6 +128,7 @@ export const settingsDefaults: Settings = {
     sessionStatusBarDisplay: 'hidden',
     usageLimitShowRemaining: false,
 
+    pinnedSessionIds: [],
     hideInactiveSessions: false,
     expResumeSession: false,
     fileDiffsSidebar: false,
@@ -129,27 +158,21 @@ export function settingsParse(settings: unknown): Settings {
         return { ...settingsDefaults };
     }
 
-    const parsed = SettingsSchemaPartial.safeParse(settings);
-    if (!parsed.success) {
-        // For invalid settings, preserve unknown fields but use defaults for known fields
-        const unknownFields = { ...(settings as any) };
-        // Remove all known schema fields from unknownFields
-        const knownFields = Object.keys(SettingsSchema.shape);
-        knownFields.forEach(key => delete unknownFields[key]);
-        return { ...settingsDefaults, ...unknownFields };
+    const values = { ...(settings as Record<string, unknown>) };
+    const parsed = SettingsSchemaPartial.safeParse(values);
+    const known: Partial<Settings> = parsed.success ? parsed.data : {};
+
+    // An incompatible preference must not discard valid device groups and other settings.
+    for (const [key, schema] of Object.entries(SettingsSchema.shape)) {
+        if (!parsed.success && Object.hasOwn(values, key)) {
+            const field = schema.safeParse(values[key]);
+            if (field.success && field.data !== undefined) Object.assign(known, { [key]: field.data });
+        }
+        delete values[key];
     }
 
-    // Migration: Convert old 'zh' language code to 'zh-Hans'
-    if (parsed.data.preferredLanguage === 'zh') {
-        parsed.data.preferredLanguage = 'zh-Hans';
-    }
-
-    // Merge defaults, parsed settings, and preserve unknown fields
-    const unknownFields = { ...(settings as any) };
-    // Remove known fields from unknownFields to preserve only the unknown ones
-    Object.keys(parsed.data).forEach(key => delete unknownFields[key]);
-
-    return { ...settingsDefaults, ...parsed.data, ...unknownFields };
+    if (known.preferredLanguage === 'zh') known.preferredLanguage = 'zh-Hans';
+    return { ...settingsDefaults, ...known, ...values };
 }
 
 //
@@ -162,7 +185,7 @@ export function applySettings(settings: Settings, delta: Partial<Settings>): Set
     const result = { ...settings, ...delta };
 
     // Fill in any missing fields with defaults
-    Object.keys(settingsDefaults).forEach(key => {
+    Object.keys(settingsDefaults).forEach((key) => {
         if (!(key in result)) {
             (result as any)[key] = (settingsDefaults as any)[key];
         }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { Redis } from 'ioredis';
 import { createAdapter } from '@socket.io/redis-streams-adapter';
@@ -10,6 +11,8 @@ const { redisUrl } = resolveRedisIntegrationPolicy();
 const describeWithRedis = redisUrl ? describe : describe.skip;
 const room = 'redis-streams-cross-replica-room';
 
+const streamName = `adapter-test:${randomUUID()}`;
+
 type Replica = {
     http: HttpServer;
     io: SocketServer;
@@ -21,7 +24,7 @@ async function listenReplica(label: string): Promise<Replica> {
     const redis = new Redis(redisUrl!);
     const http = createServer();
     const io = new SocketServer(http, { transports: ['websocket'] });
-    io.adapter(createAdapter(redis, { maxLen: 10_000, readCount: 100 }));
+    io.adapter(createAdapter(redis, { streamName, maxLen: 10_000, readCount: 100 }));
     io.on('connection', (socket) => {
         socket.join(room);
         socket.emit('replica-ready', label);
@@ -51,8 +54,9 @@ describeWithRedis('Redis Streams adapter cross-replica routing', () => {
 
     it('routes room broadcasts and fetchSockets across two independently listening replicas', async () => {
         const control = new Redis(redisUrl!);
-        cleanups.push(async () => { control.disconnect(); });
-        await control.flushdb();
+        cleanups.push(async () => {
+            try { await control.del(streamName); } finally { control.disconnect(); }
+        });
 
         const replicaA = await listenReplica('A');
         const replicaB = await listenReplica('B');
@@ -63,6 +67,13 @@ describeWithRedis('Redis Streams adapter cross-replica routing', () => {
             replicaA.redis.disconnect();
             replicaB.redis.disconnect();
         });
+
+        // TCP readiness precedes Redis Streams peer discovery. Check membership
+        // separately so the first routing assertion still exercises one request.
+        await expect.poll(
+            () => Promise.all([replicaA.io.of('/').adapter.serverCount(), replicaB.io.of('/').adapter.serverCount()]),
+            { timeout: 8_000, interval: 50 },
+        ).toEqual([2, 2]);
 
         const clientA = await connect(replicaA.url);
         const clientB = await connect(replicaB.url);
@@ -78,5 +89,5 @@ describeWithRedis('Redis Streams adapter cross-replica routing', () => {
         const received = new Promise<string>((resolve) => clientB.once('cross-replica-event', resolve));
         replicaA.io.to(room).emit('cross-replica-event', 'from-A');
         await expect(received).resolves.toBe('from-A');
-    });
+    }, 15_000);
 });

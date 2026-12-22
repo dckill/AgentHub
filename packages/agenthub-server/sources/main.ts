@@ -1,13 +1,15 @@
 import { startApi } from "@/app/api/api";
 import { log } from "@/utils/log";
 import { awaitShutdown, onShutdown } from "@/utils/shutdown";
-import { db } from './storage/db';
+import { db, disconnectDatabase } from './storage/db';
 import { startTimeout } from "./app/presence/timeout";
 import { startMetricsServer } from "@/app/monitoring/metrics";
 import { activityCache } from "@/app/presence/sessionCache";
 import { auth } from "./app/auth/auth";
 import { startDatabaseMetricsUpdater } from "@/app/monitoring/metrics2";
 import { initEncrypt } from "./modules/encrypt";
+import { startOutbox } from "./app/events/outbox";
+import { startSyncEventRetention } from "./app/events/syncEventRetention";
 import { loadFiles } from "./storage/files";
 import { validateServerEnv } from "./config/env";
 import { handleMainError } from "./mainErrorHandling";
@@ -22,7 +24,7 @@ async function main() {
         await activityCache.shutdown();
     });
     onShutdown('db', async () => {
-        await db.$disconnect();
+        await disconnectDatabase();
     });
     if (process.env.REDIS_URL) {
         const { Redis } = await import('ioredis');
@@ -37,6 +39,10 @@ async function main() {
     await initEncrypt();
     await loadFiles();
     await auth.init();
+    const stopOutbox = startOutbox();
+    onShutdown('outbox', async () => { stopOutbox(); });
+    const stopSyncEventRetention = startSyncEventRetention();
+    onShutdown('sync-event-retention', async () => { stopSyncEventRetention(); });
 
     //
     // Start
@@ -54,6 +60,10 @@ async function main() {
     log('Ready');
     await awaitShutdown();
     log('Shutting down...');
+    // Every registered ingress, background loop, database, and auxiliary
+    // listener has completed at this point. Do not let an unregistered library
+    // handle keep the process alive until systemd escalates to SIGKILL.
+    process.exit(0);
 }
 
 // Process-level error handling

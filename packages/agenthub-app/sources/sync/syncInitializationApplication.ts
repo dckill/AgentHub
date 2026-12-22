@@ -16,12 +16,19 @@ export type SyncInitializationApplicationParams<
     endpoint: string;
     deviceId: string;
     appState?: AppStateStatus;
+    resolveToken?: () => Promise<string>;
     decodeSecret: (secret: string) => Uint8Array;
     createEncryption: (secretKey: Uint8Array) => Promise<EncryptionInstance>;
     assertCurrent: () => void;
     initializeTracking: (anonID: string) => void;
     initializeSocket: (
-        options: { endpoint: string; token: string; deviceId: string; appState?: AppStateStatus },
+        options: {
+            endpoint: string;
+            token: string;
+            deviceId: string;
+            appState?: AppStateStatus;
+            resolveToken?: () => Promise<string>;
+        },
         encryption: EncryptionInstance,
     ) => void;
     onSocketStatusChange: (listener: (status: SyncSocketStatus) => void) => void;
@@ -49,6 +56,7 @@ export async function runSyncInitializationApplication<
         token: params.credentials.token,
         deviceId: params.deviceId,
         appState: params.appState,
+        resolveToken: params.resolveToken,
     }, encryption);
     params.assertCurrent();
     params.onSocketStatusChange((status) => params.setSocketStatus(status));

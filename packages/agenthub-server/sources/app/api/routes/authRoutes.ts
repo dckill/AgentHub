@@ -69,6 +69,7 @@ export function authRoutes(app: Fastify) {
                 }), z.object({
                     state: z.literal('authorized'),
                     token: z.string(),
+                    refreshToken: z.string(),
                     response: z.string()
                 })]),
                 401: z.object({
@@ -104,15 +105,32 @@ export function authRoutes(app: Fastify) {
         const answer = result.record;
 
         if (result.state === 'authorized') {
-            const token = await auth.createToken(answer.responseAccountId!, { session: answer.id });
+            const tokens = await auth.claimPairingToken('terminal', publicKeyHex, pollingSecretHash);
+            const refreshToken = tokens?.refreshToken;
+            if (!tokens || !refreshToken) return reply.code(410).send({ error: 'Pairing request expired or already consumed' });
             return reply.send({
                 state: 'authorized',
-                token: token,
-                response: answer.response!
+                token: tokens.token,
+                refreshToken,
+                response: tokens.response,
             });
         }
 
         return reply.send({ state: 'requested' });
+    });
+
+    app.post('/v1/auth/refresh', {
+        schema: {
+            body: z.object({ refreshToken: z.string().min(32).max(512) }),
+            response: {
+                200: z.object({ token: z.string(), refreshToken: z.string() }),
+                401: z.object({ error: z.literal('Invalid refresh token') }),
+            },
+        },
+    }, async (request, reply) => {
+        const renewed = await auth.refreshTerminalToken(request.body.refreshToken);
+        if (!renewed) return reply.code(401).send({ error: 'Invalid refresh token' });
+        return reply.send(renewed);
     });
 
     // Get auth request status
@@ -237,11 +255,12 @@ export function authRoutes(app: Fastify) {
         const answer = result.record;
 
         if (result.state === 'authorized') {
-            const token = await auth.createToken(answer.responseAccountId!);
+            const issued = await auth.claimPairingToken('account', privacyKit.encodeHex(publicKey), pollingSecretHash);
+            if (!issued) return reply.code(410).send({ error: 'Pairing request expired or already consumed' });
             return reply.send({
                 state: 'authorized',
-                token: token,
-                response: answer.response!
+                token: issued.token,
+                response: issued.response,
             });
         }
 

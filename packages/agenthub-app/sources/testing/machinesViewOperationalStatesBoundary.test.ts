@@ -31,17 +31,22 @@ describe('MachinesView operational and action boundaries', () => {
         expect(transfer).toContain('height: 44');
     });
 
-    it('renders the dashboard new-session action as a text-only button', () => {
+    it('shares the active navigation finish with the actual phone and tablet dashboard actions', () => {
         const view = readFileSync(join(sources, 'components/MachinesView.tsx'), 'utf8');
-
-        expect(view).toMatch(/dashboardAction:\s*\{[\s\S]{0,160}minHeight: 44,[\s\S]{0,120}borderWidth: 1,/);
-        expect(view).toMatch(/dashboardActionText:\s*\{[\s\S]{0,120}fontSize: 13,/);
-        expect(view).toContain("<Text style={styles.dashboardActionText}>{t('newSession.title')}</Text>");
-        expect(view).not.toContain('dashboardActionIconFrame');
-        expect(view).not.toContain('dashboardActionIconHighlight');
-        expect(view).not.toContain('dashboardActionIconSecondaryHighlight');
-        expect(view).not.toContain('<Ionicons name="chatbubbles-outline"');
-        expect(view).not.toContain('dashboardActionVisuals');
+        const tablet = readFileSync(join(sources, 'components/HomeOverview.tsx'), 'utf8');
+        const tabs = readFileSync(join(sources, 'components/TabBar.tsx'), 'utf8');
+        expect(view).toMatch(/dashboardAction:\s*\{[\s\S]{0,160}minHeight: 44,/);
+        for (const page of [view, tablet]) {
+            const start = page.indexOf("router.navigate('/new')");
+            expect(start).toBeGreaterThan(0);
+            const button = page.slice(start, page.indexOf('</Pressable>', start));
+            expect(button).toContain('<AmberRaisedFill');
+            expect(button).toContain('name="chatbubble-ellipses-outline"');
+            expect(button).toContain('amber.textColor');
+            expect(button).toContain('amberFrameStyle');
+            expect(button).toContain('canStartSession');
+        }
+        expect(tabs).toContain('props.active ? <AmberRaisedFill');
     });
 
     it('guards asynchronous group prompts before projecting account settings', () => {

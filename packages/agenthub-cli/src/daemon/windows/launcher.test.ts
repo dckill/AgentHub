@@ -18,6 +18,8 @@ describe('Windows daemon hidden launcher', () => {
     expect(script).toContain("& 'C:\\Program Files\\nodejs\\node.exe'");
     expect(script).toContain("'C:\\Users\\O''Shadow\\agenthub\\dist\\index.mjs' daemon start-sync");
     expect(script).toContain('exit $LASTEXITCODE');
+    expect(script).toContain('while ($LASTEXITCODE -eq 75)');
+    expect(script.charCodeAt(0)).toBe(0xfeff);
     expect(action).toContain('-WindowStyle Hidden');
     expect(action).toContain('-NonInteractive');
     expect(action).toContain(`-File \"${launcherPath}\"`);

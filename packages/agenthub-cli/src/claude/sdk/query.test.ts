@@ -107,3 +107,81 @@ process.stdin.once('data', () => process.kill(process.pid, 'SIGKILL'));`);
         })()).rejects.toThrow(/signal SIGKILL/);
     });
 });
+
+it('passes local plugin directories as separate argv values', () => {
+    expect(buildClaudeCliArgs({ pluginDirs: ['/one two', '/three'] }).slice(-4))
+        .toEqual(['--plugin-dir', '/one two', '--plugin-dir', '/three']);
+});
+
+it('consumes cancellation, parallel requests and interrupt receipts while a tool awaits input', async () => {
+    process.env.AGENTHUB_CLAUDE_EXECUTABLE = fakeClaude(`
+const send = v => console.log(JSON.stringify(v))
+require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+ const m=JSON.parse(line)
+ if(m.type==='user'){
+   for (const id of ['a','a','b']) send({type:'control_request',request_id:id,request:{subtype:'can_use_tool',tool_name:'Read',input:{},tool_use_id:id}})
+   send({type:'control_cancel_request',request_id:'a'})
+ }
+ if(m.type==='control_request') send({type:'control_response',response:{subtype:'success',request_id:m.request_id,response:{still_queued:['q']}}})
+ if(m.type==='control_response') send({type:'response_seen',id:m.response.request_id})
+})
+setTimeout(()=>process.exit(0),300)
+`);
+    const seen: string[] = [];
+    let cancelled = false;
+    const q = query({prompt: 'go', options: {canCallTool: async (_, __, {signal,toolUseID}) => {
+        seen.push(toolUseID);
+        if (toolUseID === 'a') await new Promise<void>(resolve => {
+            signal.addEventListener('abort', () => {cancelled=true;resolve()}, {once:true});
+            setTimeout(resolve, 400).unref();
+        });
+        return {behavior:'deny',message:'test'};
+    }}});
+    const receipt = q.interrupt();
+    const ids = [];
+    for await (const m of q) ids.push(m.id);
+    expect(seen).toEqual(['a','b']);
+    expect(cancelled).toBe(true);
+    expect(ids).toEqual(['b']);
+    await expect(receipt).resolves.toEqual({ still_queued:['q'] });
+});
+
+it('rejects controls on clean exit', async () => {
+    process.env.AGENTHUB_CLAUDE_EXECUTABLE = fakeClaude("process.stdin.once('data',()=>process.exit(0))");
+    const q=query({prompt:'test', options:{canCallTool:vi.fn()}});
+    await expect(Promise.race([q.interrupt(),new Promise(resolve=>setTimeout(resolve,700))])).rejects.toThrow(/closed|exit/i);
+});
+
+it('restores only initialization prompts once, ignoring cancelled and unsolicited replay', async () => {
+    process.env.AGENTHUB_CLAUDE_EXECUTABLE = fakeClaude(`
+const send = v => console.log(JSON.stringify(v))
+const frame = (id, subtype) => ({type:'control_request', request_id:id, request:{subtype,tool_name:'Read',input:{},tool_use_id:id}})
+require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+    const m=JSON.parse(line)
+    if(m.type!=='control_request')return
+    const init=m.request.subtype==='initialize'
+    send({type:'control_cancel_request',request_id:'gone'})
+    send({type:'control_response',response:{
+        subtype:'success',request_id:m.request_id,
+        pending_permission_requests:[frame(init?'perm':'ignore','can_use_tool'),frame('gone','can_use_tool')],
+        pending_elicitation_requests:[frame('form','elicitation')],
+        response:{models:[],pending_user_dialog_requests:[frame('dialog','request_user_dialog')]}
+    }})
+    send(frame('form','elicitation'))
+    if(!init)process.exit(0)
+})
+`);
+    const seen: string[] = [];
+    const q = query({ prompt: 'test', options: {
+        canCallTool: async (_, __, {toolUseID}) => {
+            seen.push(toolUseID);
+            return {behavior:'deny',message:'denied'};
+        },
+        onInteraction: async (_, id) => { seen.push(id); return {action:'cancel'}; },
+    }});
+    await q.initialize();
+    await q.initialize();
+    await q.interrupt();
+    for await (const _message of q) { /* drain */ }
+    expect(seen.sort()).toEqual(['dialog','form','perm']);
+});

@@ -31,7 +31,7 @@ export async function processMessagePage(params: {
     const decryptedMessages = await params.encryption.decryptMessages(params.messages);
     params.assertCurrent();
     const hasDecryptionMiss = params.messages.some((message, index) => (
-        message.content.t === 'encrypted' && decryptedMessages[index]?.content === null
+        message.content.t === 'encrypted' && decryptedMessages[index]?.content == null
     ));
     if (hasDecryptionMiss) {
         throw new Error(`Failed to decrypt one or more messages for ${params.sessionId}`);

@@ -1,17 +1,8 @@
 import type { ApiUpdate, ApiUpdateContainer } from './apiTypes';
 import type { Machine } from './storageTypes';
-import {
-    handleNewMachineRealtime,
-    type NewMachineRealtimeHandlerParams,
-} from './newMachineRealtimeHandler';
-import {
-    handleUpdateMachineRealtime,
-    type UpdateMachineRealtimeHandlerParams,
-} from './updateMachineRealtimeHandler';
-import {
-    handleDeleteMachineRealtime,
-    type DeleteMachineRealtimeHandlerParams,
-} from './deleteMachineRealtimeHandler';
+import { handleNewMachineRealtime, type NewMachineRealtimeHandlerParams } from './newMachineRealtimeHandler';
+import { handleUpdateMachineRealtime, type UpdateMachineRealtimeHandlerParams } from './updateMachineRealtimeHandler';
+import { handleDeleteMachineRealtime, type DeleteMachineRealtimeHandlerParams } from './deleteMachineRealtimeHandler';
 
 type NewMachineUpdate = Extract<ApiUpdate, { t: 'new-machine' }>;
 type UpdateMachineUpdate = Extract<ApiUpdate, { t: 'update-machine' }>;
@@ -21,9 +12,7 @@ export type MachineRealtimeDispatchContext = {
     decryptDataEncryptionKey: NewMachineRealtimeHandlerParams['decryptDataEncryptionKey'];
     storeDataKey: NewMachineRealtimeHandlerParams['storeDataKey'];
     initializeMachines: NewMachineRealtimeHandlerParams['initializeMachines'];
-    getMachineEncryption: (
-        machineId: string,
-    ) => UpdateMachineRealtimeHandlerParams['encryption'];
+    getMachineEncryption: (machineId: string) => UpdateMachineRealtimeHandlerParams['encryption'];
     assertCurrent: NewMachineRealtimeHandlerParams['assertCurrent'];
     invalidateMachines: NewMachineRealtimeHandlerParams['invalidateMachines'];
     applyMachine: NewMachineRealtimeHandlerParams['applyMachine'];
@@ -45,6 +34,40 @@ export async function dispatchMachineRealtimeUpdate(
 ): Promise<boolean> {
     const body = envelope.body;
 
+    const commit = (machine: Machine) => {
+        params.assertCurrent();
+        const current = params.getMachine(machine.id);
+        if (!current) {
+            if (body.t === 'new-machine') params.applyMachine(machine);
+            return;
+        }
+        // Activity and encrypted fields advance independently while decryption is running.
+        const next = {
+            ...machine,
+            seq: Math.max(current.seq, machine.seq),
+            updatedAt: Math.max(current.updatedAt, machine.updatedAt),
+        };
+        if (current.activeAt > machine.activeAt || (body.t === 'update-machine' && body.active === undefined)) {
+            next.activeAt = current.activeAt;
+            next.active = current.active;
+        }
+        if (
+            current.metadataVersion > machine.metadataVersion ||
+            (current.metadataVersion === machine.metadataVersion && current.metadata)
+        ) {
+            next.metadataVersion = current.metadataVersion;
+            next.metadata = current.metadata;
+        }
+        if (
+            current.daemonStateVersion > machine.daemonStateVersion ||
+            (current.daemonStateVersion === machine.daemonStateVersion && current.daemonState)
+        ) {
+            next.daemonStateVersion = current.daemonStateVersion;
+            next.daemonState = current.daemonState;
+        }
+        params.applyMachine(next);
+    };
+
     if (body.t === 'new-machine') {
         const handler = params.handleNewMachine ?? handleNewMachineRealtime;
         await handler({
@@ -56,7 +79,7 @@ export async function dispatchMachineRealtimeUpdate(
             getMachineEncryption: () => params.getMachineEncryption(body.machineId),
             assertCurrent: params.assertCurrent,
             invalidateMachines: params.invalidateMachines,
-            applyMachine: params.applyMachine,
+            applyMachine: commit,
             logError: params.logError,
         });
         return true;
@@ -74,7 +97,7 @@ export async function dispatchMachineRealtimeUpdate(
             encryption: params.getMachineEncryption(machineId),
             assertCurrent: params.assertCurrent,
             invalidateMachines: params.invalidateMachines,
-            applyMachine: params.applyMachine,
+            applyMachine: commit,
             logError: params.logError,
         });
         return true;

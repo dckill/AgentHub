@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { Redis } from 'ioredis';
 import { createAdapter } from '@socket.io/redis-streams-adapter';
@@ -10,6 +11,8 @@ import { resolveRedisIntegrationPolicy } from './redisIntegrationPolicy';
 const { redisUrl } = resolveRedisIntegrationPolicy();
 const describeWithRedis = redisUrl ? describe : describe.skip;
 
+const streamName = `adapter-test:${randomUUID()}`;
+
 type Replica = {
     http: HttpServer;
     io: SocketServer;
@@ -21,7 +24,7 @@ async function listenTransferReplica(): Promise<Replica> {
     const redis = new Redis(redisUrl!);
     const http = createServer();
     const io = new SocketServer(http, { transports: ['websocket'] });
-    io.adapter(createAdapter(redis, { maxLen: 10_000, readCount: 100 }));
+    io.adapter(createAdapter(redis, { streamName, maxLen: 10_000, readCount: 100 }));
     io.on('connection', (socket) => {
         const clientType = socket.handshake.auth.clientType as string | undefined;
         socket.data.clientType = clientType;
@@ -61,8 +64,9 @@ describeWithRedis('file transfer across Redis Streams replicas', () => {
 
     it('routes transfer start and chunks between user and machine sockets on different replicas', async () => {
         const control = new Redis(redisUrl!);
-        cleanups.push(async () => { control.disconnect(); });
-        await control.flushdb();
+        cleanups.push(async () => {
+            try { await control.del(streamName); } finally { control.disconnect(); }
+        });
 
         const replicaA = await listenTransferReplica();
         const replicaB = await listenTransferReplica();
@@ -73,6 +77,13 @@ describeWithRedis('file transfer across Redis Streams replicas', () => {
             replicaA.redis.disconnect();
             replicaB.redis.disconnect();
         });
+
+        // TCP readiness precedes Redis Streams peer discovery. Check membership
+        // separately so the first routing assertion still exercises one request.
+        await expect.poll(
+            () => Promise.all([replicaA.io.of('/').adapter.serverCount(), replicaB.io.of('/').adapter.serverCount()]),
+            { timeout: 8_000, interval: 50 },
+        ).toEqual([2, 2]);
 
         const user = await connect(replicaA.url, 'user-scoped');
         const machine = await connect(replicaB.url, 'machine-scoped', 'machine-1');
@@ -116,5 +127,5 @@ describeWithRedis('file transfer across Redis Streams replicas', () => {
         expect(receivedChunks).toEqual([
             expect.objectContaining({ transferId: 'transfer-1', bytes: expect.anything() }),
         ]);
-    });
+    }, 15_000);
 });

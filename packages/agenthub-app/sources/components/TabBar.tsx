@@ -3,8 +3,9 @@ import { View, Pressable, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { AmberRaisedFill, amberFrameStyle } from './AmberRaisedFill';
 import { t } from '@/text';
+import { SessionChrome } from './SessionChrome';
 import { Typography } from '@/constants/Typography';
 import { layout } from '@/components/layout';
 import { getAmberRaisedButtonVisuals } from './amberVisuals';
@@ -68,55 +69,13 @@ function TabIcon(props: { type: TabType; active: boolean }) {
     const { theme } = useUnistyles();
     const amberVisuals = getAmberRaisedButtonVisuals(theme);
     const color = props.active ? theme.colors.button.primary.tint : theme.colors.textSecondary;
-    const frameBackground = props.active ? theme.colors.accent : 'transparent';
-    const frameBorder = props.active ? amberVisuals.borderColor : 'transparent';
     const frameStyle = [
         styles.iconFrame,
-        {
-            backgroundColor: frameBackground,
-            borderColor: frameBorder,
-            shadowColor: props.active ? amberVisuals.shadowColor : 'transparent',
-            shadowOpacity: props.active ? (theme.dark ? 0.38 : 0.22) : 0,
-            shadowRadius: props.active ? 9 : 0,
-            shadowOffset: { width: 0, height: 4 },
-            elevation: props.active ? 2 : 0,
-        },
+        props.active
+            ? amberFrameStyle(theme, amberVisuals)
+            : { backgroundColor: 'transparent', borderColor: 'transparent' },
     ];
-    const activeFill = props.active ? (
-        <>
-            <LinearGradient
-                pointerEvents="none"
-                colors={amberVisuals.colors}
-                start={{ x: 0.14, y: 0 }}
-                end={{ x: 0.9, y: 1 }}
-                style={StyleSheet.absoluteFill}
-            />
-            <View
-                pointerEvents="none"
-                style={{
-                    position: 'absolute',
-                    top: 2,
-                    left: 8,
-                    right: 8,
-                    height: 6,
-                    borderRadius: 6,
-                    backgroundColor: amberVisuals.highlightColor,
-                }}
-            />
-            <View
-                pointerEvents="none"
-                style={{
-                    position: 'absolute',
-                    top: 9,
-                    left: 11,
-                    right: 11,
-                    height: 10,
-                    borderRadius: 10,
-                    backgroundColor: amberVisuals.secondaryHighlightColor,
-                }}
-            />
-        </>
-    ) : null;
+    const activeFill = props.active ? <AmberRaisedFill visuals={amberVisuals} /> : null;
 
     if (props.type === 'machines') {
         return (
@@ -157,6 +116,7 @@ export const TabBar = React.memo(({ activeTab, onTabPress }: TabBarProps) => {
 
     return (
         <View style={[styles.outerContainer, { paddingBottom: insets.bottom }]}>
+            <SessionChrome edge="bottom" />
             <View accessibilityRole="tablist" style={styles.innerContainer}>
                 {tabs.map((tab) => {
                     const isActive = activeTab === tab.key;
@@ -172,10 +132,7 @@ export const TabBar = React.memo(({ activeTab, onTabPress }: TabBarProps) => {
                             <View style={styles.tabContent}>
                                 <TabIcon type={tab.key} active={isActive} />
                             </View>
-                            <Text style={[
-                                styles.label,
-                                isActive ? styles.labelActive : styles.labelInactive
-                            ]}>
+                            <Text style={[styles.label, isActive ? styles.labelActive : styles.labelInactive]}>
                                 {tab.label}
                             </Text>
                         </Pressable>

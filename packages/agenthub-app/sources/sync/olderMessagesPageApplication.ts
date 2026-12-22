@@ -14,12 +14,14 @@ export interface OlderMessagesPageResult {
 }
 
 export function applyOlderMessagesPage(input: OlderMessagesPageInput): OlderMessagesPageResult {
+    const advanced = input.processedMinSeq !== null
+        && (input.currentFirstSeq === undefined || input.processedMinSeq < input.currentFirstSeq);
     return {
-        firstSeq: input.processedMinSeq ?? input.currentFirstSeq,
+        firstSeq: advanced ? input.processedMinSeq! : input.currentFirstSeq,
         lastSeq: input.processedMaxSeq === null
             ? input.currentLastSeq
             : Math.max(input.currentLastSeq ?? 0, input.processedMaxSeq),
-        hasMoreBefore: input.hasMore,
+        hasMoreBefore: input.hasMore && advanced,
         isLoadingBefore: false,
     };
 }

@@ -62,9 +62,11 @@ export const it: TranslationStructure = {
         backAgainToExit: 'Premi di nuovo Indietro per uscire da AgentHub',
         unknownError: 'Errore sconosciuto',
         attachmentUploadFailedTitle: 'Caricamento allegato non riuscito',
-        attachmentUploadFailedMessage: 'Non è stato possibile caricare l’immagine in modo sicuro. Il contenuto è stato conservato; controlla la connessione e riprova.',
+        attachmentUploadFailedMessage:
+            'Non è stato possibile caricare l’immagine in modo sicuro. Il contenuto è stato conservato; controlla la connessione e riprova.',
         attachmentUploadPartialTitle: 'Alcuni allegati non sono stati caricati',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `Impossibile caricare ${count} immagini. Gli altri allegati e il messaggio sono stati inviati.`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `Impossibile caricare ${count} immagini. Gli altri allegati e il messaggio sono stati inviati.`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `Allegato: ${name}`,
         sessionControlObserver: 'Sola lettura: un altro dispositivo controlla questa sessione',
         sessionControlController: 'Questo dispositivo controlla la sessione',
@@ -92,6 +94,27 @@ export const it: TranslationStructure = {
         offline: 'offline',
         lastSeen: ({ time }: { time: string }) => `visto l'ultima volta ${time}`,
         permissionRequired: 'permesso richiesto',
+        promptRetained: 'Session created. Your message is saved here. Retry to send it.',
+        searchSessions: 'Search sessions or projects',
+        noMatches: 'No matching sessions',
+        pin: 'Pin in project',
+        unpin: 'Unpin',
+        family: 'Related sessions',
+        parent: 'Parent',
+        sibling: 'Sibling',
+        child: 'Child',
+        sharedWorkspace: 'Shared working directory',
+        workspaceWarning:
+            'Another agent is working here. Continue in the same directory or cancel to choose a worktree.',
+        blockedSend: 'Delivery paused',
+        retrySend: 'Waiting to retry',
+        queuedSend: 'Pending messages',
+        discardSend: 'Remove this message and its attachments from the send queue?',
+        actionSaved: 'Action saved',
+        confirmOnline: 'Confirm in session details when connected.',
+        sessionChanged: 'Session changed. Review the latest messages first.',
+        needsAnswer: 'In attesa di risposta',
+        loadEarlier: 'Carica messaggi precedenti',
         activeNow: 'Attivo ora',
         unknown: 'sconosciuto',
     },
@@ -133,19 +156,21 @@ export const it: TranslationStructure = {
         credentials: 'Credenziali',
         github: 'GitHub',
         machines: 'Macchine',
-        showOfflineMachines: ({ count }: { count: number }) => count === 1 ? 'Mostra 1 macchina offline' : `Mostra ${count} macchine offline`,
+        showOfflineMachines: ({ count }: { count: number }) =>
+            count === 1 ? 'Mostra 1 macchina offline' : `Mostra ${count} macchine offline`,
         hideOfflineMachines: 'Nascondi macchine offline',
         features: 'Funzionalità',
         account: 'Account',
         accountSubtitle: 'Gestisci i dettagli del tuo account',
         appearance: 'Aspetto',
-        appearanceSubtitle: 'Personalizza l\'aspetto dell\'app',
+        appearanceSubtitle: "Personalizza l'aspetto dell'app",
         featuresTitle: 'Funzionalità',
-        featuresSubtitle: 'Abilita o disabilita le funzionalità dell\'app',
+        featuresSubtitle: "Abilita o disabilita le funzionalità dell'app",
         developer: 'Sviluppatore',
         developerTools: 'Strumenti sviluppatore',
         about: 'Informazioni',
-        aboutFooter: 'AgentHub è un client mobile per Codex e Claude Code. È completamente cifrato end-to-end e il tuo account è memorizzato solo sul tuo dispositivo. Non affiliato con Anthropic.',
+        aboutFooter:
+            'AgentHub è un client mobile per Codex e Claude Code. È completamente cifrato end-to-end e il tuo account è memorizzato solo sul tuo dispositivo. Non affiliato con Anthropic.',
         whatsNew: 'Novità',
         whatsNewSubtitle: 'Scopri gli ultimi aggiornamenti e miglioramenti',
         reportIssue: 'Segnala un problema',
@@ -163,7 +188,7 @@ export const it: TranslationStructure = {
         usage: 'Utilizzo',
         usageSubtitle: 'Vedi token, agenti, modelli e cache',
         checkForUpdates: 'Controlla aggiornamenti',
-        checkForUpdatesSubtitle: 'Cerca un aggiornamento disponibile dell\'app',
+        checkForUpdatesSubtitle: "Cerca un aggiornamento disponibile dell'app",
         noUpdatesAvailable: 'Hai già la versione più recente.',
         updateCheckUnavailable: 'Il controllo aggiornamenti non è disponibile in questa build.',
         updateCheckFailed: 'Impossibile controllare gli aggiornamenti. Riprova più tardi.',
@@ -192,7 +217,7 @@ export const it: TranslationStructure = {
         display: 'Schermo',
         displayDescription: 'Controlla layout e spaziatura',
         collapseAgentWork: 'Comprimi automaticamente il lavoro dell’agente',
-        collapseAgentWorkDescription: 'Dopo la risposta finale, raccoglie strumenti, file e avanzamento in un riepilogo compatto',
+        collapseAgentWorkDescription: 'Raggruppa gli strumenti per turno e mostra sempre i messaggi e le attività.',
         inlineToolCalls: 'Chiamate strumenti inline',
         inlineToolCallsDescription: 'Mostra le chiamate agli strumenti direttamente nei messaggi di chat',
         expandTodoLists: 'Espandi liste di attività',
@@ -204,13 +229,14 @@ export const it: TranslationStructure = {
         wrapLinesInDiffs: 'A capo nelle differenze',
         wrapLinesInDiffsDescription: 'A capo delle righe lunghe invece dello scorrimento orizzontale nelle viste diff',
         diffStyle: 'Vista diff',
-        diffStyleDescription: 'Mostra le differenze in una sola colonna (unified) o affiancate (split). La vista split è disponibile solo sul web.',
+        diffStyleDescription:
+            'Mostra le differenze in una sola colonna (unified) o affiancate (split). La vista split è disponibile solo sul web.',
         diffStyleOptions: {
             unified: 'Unified',
             split: 'Split',
         },
         alwaysShowContextSize: 'Mostra sempre dimensione contesto',
-        alwaysShowContextSizeDescription: 'Mostra l\'uso del contesto anche quando non è vicino al limite',
+        alwaysShowContextSizeDescription: "Mostra l'uso del contesto anche quando non è vicino al limite",
         sessionStatusBar: 'Session status bar',
         sessionStatusBarDescription: 'Show branch, model, effort, context, and plan limits around the composer',
         sessionStatusBarHidden: 'Off',
@@ -220,7 +246,7 @@ export const it: TranslationStructure = {
         usageLimitShowRemainingDescription: 'Display plan-limit percentages as remaining instead of used',
         // Scaling
         scaling: 'Scala',
-        scalingDescription: 'Regola le dimensioni degli elementi dell\'interfaccia',
+        scalingDescription: "Regola le dimensioni degli elementi dell'interfaccia",
         sessionScale: 'Lista sessioni',
         chatScale: 'Chat',
         fileScale: 'Anteprima file',
@@ -240,12 +266,15 @@ export const it: TranslationStructure = {
         chatWorkspaceTitle: 'Area di lavoro AgentHub',
         chatWorkspaceSubtitle: 'Anteprima chat Amber Crystal',
         chatUserPrompt: 'Controlla l’autenticazione nel flusso di accesso',
-        chatAgentReview: 'Controllerò l’implementazione attuale, concentrandomi su session.verify() e sul rinnovo delle credenziali nel middleware.',
+        chatAgentReview:
+            'Controllerò l’implementazione attuale, concentrandomi su session.verify() e sul rinnovo delle credenziali nel middleware.',
         chatEdit: 'Modifica',
         chatPlanMode: 'Passaggio alla modalità piano',
         chatAnalysisComplete: 'Analisi completata',
-        chatRecommendation: 'Il rinnovo del token richiede un nuovo tentativo controllato e la registrazione del motivo dell’errore.',
-        favoriteDevices: ({ count }: { count: number }) => count === 1 ? '1 dispositivo preferito' : `${count} dispositivi preferiti`,
+        chatRecommendation:
+            'Il rinnovo del token richiede un nuovo tentativo controllato e la registrazione del motivo dell’errore.',
+        favoriteDevices: ({ count }: { count: number }) =>
+            count === 1 ? '1 dispositivo preferito' : `${count} dispositivi preferiti`,
         developmentWorkstation: 'Workstation di sviluppo',
         buildServer: 'Server di build',
         fileDirectory: 'Cartella',
@@ -259,18 +288,19 @@ export const it: TranslationStructure = {
         sessionApiDocs: 'Aggiorna la documentazione API',
         sessionCors: 'Correggi la configurazione CORS di produzione',
         settingsSection: 'Aspetto e account',
-        credentialsSaved: ({ count }: { count: number }) => count === 1 ? '1 salvata' : `${count} salvate`,
+        credentialsSaved: ({ count }: { count: number }) => (count === 1 ? '1 salvata' : `${count} salvate`),
     },
 
     settingsFeatures: {
         // Features settings screen
         experiments: 'Esperimenti',
-        experimentsDescription: 'Abilita funzionalità sperimentali ancora in sviluppo. Queste funzionalità possono essere instabili o cambiare senza preavviso.',
+        experimentsDescription:
+            'Abilita funzionalità sperimentali ancora in sviluppo. Queste funzionalità possono essere instabili o cambiare senza preavviso.',
         experimentalFeatures: 'Funzionalità sperimentali',
         experimentalFeaturesEnabled: 'Funzionalità sperimentali abilitate',
         experimentalFeaturesDisabled: 'Usando solo funzionalità stabili',
         webFeatures: 'Funzionalità web',
-        webFeaturesDescription: 'Funzionalità disponibili solo nella versione web dell\'app.',
+        webFeaturesDescription: "Funzionalità disponibili solo nella versione web dell'app.",
         enterToSend: 'Invio con Enter',
         enterToSendEnabled: 'Premi Invio per inviare (Maiusc+Invio per una nuova riga)',
         enterToSendDisabled: 'Invio inserisce una nuova riga',
@@ -282,7 +312,8 @@ export const it: TranslationStructure = {
         hideInactiveSessions: 'Nascondi sessioni inattive',
         hideInactiveSessionsSubtitle: 'Mostra solo le chat attive nella tua lista',
         privacy: 'Privacy',
-        privacyDescription: 'Disabilita completamente tutte le analisi e la telemetria. Nessun dato verrà inviato a servizi di tracciamento.',
+        privacyDescription:
+            'Disabilita completamente tutte le analisi e la telemetria. Nessun dato verrà inviato a servizi di tracciamento.',
         disableAnalytics: 'Disabilita analisi',
         analyticsDisabled: 'Tutto il tracciamento e la telemetria disabilitati',
         analyticsEnabled: 'Analisi anonime di utilizzo attive',
@@ -291,7 +322,8 @@ export const it: TranslationStructure = {
         fileDiffsSidebar: 'Barra laterale differenze file',
         fileDiffsSidebarSubtitle: 'Mostra le modifiche git accanto alla chat su desktop',
         resumeSessionFeature: 'Riprendi sessione',
-        resumeSessionFeatureSubtitle: 'Riprendi sessioni Claude Code e Codex disconnesse tramite il daemon della macchina',
+        resumeSessionFeatureSubtitle:
+            'Riprendi sessioni Claude Code e Codex disconnesse tramite il daemon della macchina',
     },
 
     errors: {
@@ -305,7 +337,7 @@ export const it: TranslationStructure = {
         invalidFormat: 'Formato non valido',
         operationFailed: 'Operazione non riuscita',
         tryAgain: 'Per favore riprova',
-        contactSupport: 'Contatta l\'assistenza se il problema persiste',
+        contactSupport: "Contatta l'assistenza se il problema persiste",
         sessionNotFound: 'Sessione non trovata',
         oauthInitializationFailed: 'Impossibile inizializzare il flusso OAuth',
         tokenStorageFailed: 'Impossibile salvare i token di autenticazione',
@@ -319,18 +351,14 @@ export const it: TranslationStructure = {
         sessionDeletedDescription: 'Questa sessione è stata rimossa definitivamente',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field} deve essere tra ${min} e ${max}`,
         retryIn: ({ seconds }: { seconds: number }) =>
             `Riprova tra ${seconds} ${seconds === 1 ? 'secondo' : 'secondi'}`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (Errore ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) => 
-            `Impossibile disconnettere ${service}`,
-        connectServiceFailed: ({ service }: { service: string }) =>
-            `Impossibile connettere ${service}. Riprova.`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (Errore ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `Impossibile disconnettere ${service}`,
+        connectServiceFailed: ({ service }: { service: string }) => `Impossibile connettere ${service}. Riprova.`,
         searchFailed: 'Ricerca non riuscita. Riprova.',
     },
 
@@ -367,7 +395,7 @@ export const it: TranslationStructure = {
         createFolderError: 'Impossibile creare la cartella',
         selectCredential: 'Credenziale',
         searchCredentials: 'cerca credenziali...',
-        useHostCredentials: 'Usa credenziali dell\'host',
+        useHostCredentials: "Usa credenziali dell'host",
         hostHasLocalCredentials: 'Questo dispositivo ha credenziali locali',
         setupTitle: 'Configura il contesto di avvio',
         setupSubtitle: 'Scegli dispositivo, cartella e agente prima dell’avvio.',
@@ -433,7 +461,7 @@ export const it: TranslationStructure = {
         lastUsed: ({ time }: { time: string }) => `Ultimo utilizzo: ${time}`,
         saveSuccess: 'Credenziale salvata',
         deleteSuccess: 'Credenziale eliminata',
-        validationLabelRequired: 'L\'etichetta è obbligatoria',
+        validationLabelRequired: "L'etichetta è obbligatoria",
         validationApiKeyRequired: 'La chiave API è obbligatoria',
         anthropicModel: 'Modello predefinito',
         anthropicHaikuModel: 'Modello Haiku',
@@ -472,7 +500,6 @@ export const it: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: 'Cronologia sessioni',
@@ -487,12 +514,19 @@ export const it: TranslationStructure = {
         inputPlaceholder: 'Scrivi un messaggio ...',
         inactiveArchived: 'Questa sessione è inattiva.',
         resumeFromTerminal: 'Per riprenderla dal terminale:',
-        permissionHint: 'Permessi mostrati solo nel terminale. Reimposta o invia un messaggio per controllare dall\'app.',
+        permissionHint:
+            "Permessi mostrati solo nel terminale. Reimposta o invia un messaggio per controllare dall'app.",
         noCommandOutput: '[Comando completato senza output]',
         sandboxed: '(sandbox)',
         newSessionPlaceholder: 'Su cosa vorresti lavorare?',
+        existingDraftTitle: 'Bozza esistente',
+        existingDraftHint: 'Completa prima la bozza attuale.',
+        historyDraftIntro: 'Conversazione precedente solo per riferimento. Attendi nuove istruzioni.',
+        historyDraftHint: 'Controlla i messaggi recenti in una nuova bozza prima di inviarli.',
+        startFromHistory: 'Inizia dalla cronologia',
         importOfficialTitle: 'Acquisizione della sessione del computer',
-        importOfficialDescription: 'Importazione della conversazione, ripristino del contesto e sincronizzazione dello stato corrente. La sessione non è disponibile fino al termine.',
+        importOfficialDescription:
+            'Importazione della conversazione, ripristino del contesto e sincronizzazione dello stato corrente. La sessione non è disponibile fino al termine.',
         forkSession: 'Fork complete session',
         duplicateSession: 'Fork from a message',
         duplicateMessageHint: 'Long press to create a branch from this message',
@@ -524,7 +558,8 @@ export const it: TranslationStructure = {
         failedToConnectToServer: 'Impossibile connettersi al server',
         currentlyUsingCustomServer: 'Attualmente si usa un server personalizzato',
         customServerUrlLabel: 'URL server personalizzato',
-        advancedFeatureFooter: 'Questa è una funzionalità avanzata. Cambia il server solo se sai cosa stai facendo. Dovrai disconnetterti e accedere di nuovo dopo aver cambiato server.'
+        advancedFeatureFooter:
+            'Questa è una funzionalità avanzata. Cambia il server solo se sai cosa stai facendo. Dovrai disconnetterti e accedere di nuovo dopo aver cambiato server.',
     },
 
     sessionInfo: {
@@ -534,15 +569,15 @@ export const it: TranslationStructure = {
         archiveSession: 'Rimuovi dallo spazio di lavoro',
         archiveSessionConfirm: 'Rimuovere questa sessione dallo spazio di lavoro?',
         agentHubSessionIdCopied: 'ID sessione AgentHub copiato negli appunti',
-        failedToCopySessionId: 'Impossibile copiare l\'ID sessione AgentHub',
+        failedToCopySessionId: "Impossibile copiare l'ID sessione AgentHub",
         agentHubSessionId: 'ID sessione AgentHub',
         claudeCodeSessionId: 'ID sessione Claude Code',
         claudeCodeSessionIdCopied: 'ID sessione Claude Code copiato negli appunti',
         codexThreadId: 'ID thread Codex',
         codexThreadIdCopied: 'ID thread Codex copiato negli appunti',
         aiProvider: 'Provider IA',
-        failedToCopyClaudeCodeSessionId: 'Impossibile copiare l\'ID sessione Claude Code',
-        failedToCopyCodexThreadId: 'Impossibile copiare l\'ID thread Codex',
+        failedToCopyClaudeCodeSessionId: "Impossibile copiare l'ID sessione Claude Code",
+        failedToCopyCodexThreadId: "Impossibile copiare l'ID thread Codex",
         metadataCopied: 'Metadati copiati negli appunti',
         failedToCopyMetadata: 'Impossibile copiare i metadati',
         failedToKillSession: 'Impossibile terminare la sessione',
@@ -557,13 +592,19 @@ export const it: TranslationStructure = {
         resumeSession: 'Riprendi sessione',
         resumeSessionSubtitle: 'Riprendi questa sessione sullo stesso dispositivo',
         resumeSessionSameMachineOnly: 'Questa sessione può essere ripresa solo sul dispositivo in cui è stata avviata.',
-        resumeSessionMachineOffline: 'Questo dispositivo è offline. La sessione può essere ripresa solo quando è online.',
-        resumeSessionNeedsAgentHubAgent: 'La ripresa non è disponibile su questo dispositivo. Esegui `agenthub-agent auth login` per abilitarla.',
-        resumeSessionMissingMachine: 'A questa sessione mancano i metadati del dispositivo, quindi non può essere ripresa.',
-        resumeSessionMissingBackendId: 'Questa sessione non dispone di un identificatore Claude o Codex ripristinabile.',
-        resumeSessionUnexpectedDirectoryPrompt: 'La ripresa non può creare directory. Avvia manualmente la sessione dal percorso originale.',
+        resumeSessionMachineOffline:
+            'Questo dispositivo è offline. La sessione può essere ripresa solo quando è online.',
+        resumeSessionNeedsAgentHubAgent:
+            'La ripresa non è disponibile su questo dispositivo. Esegui `agenthub-agent auth login` per abilitarla.',
+        resumeSessionMissingMachine:
+            'A questa sessione mancano i metadati del dispositivo, quindi non può essere ripresa.',
+        resumeSessionMissingBackendId:
+            'Questa sessione non dispone di un identificatore Claude o Codex ripristinabile.',
+        resumeSessionUnexpectedDirectoryPrompt:
+            'La ripresa non può creare directory. Avvia manualmente la sessione dal percorso originale.',
         killSessionSubtitle: 'Termina immediatamente la sessione',
-        archiveSessionSubtitle: 'Fermala e rimuovila dallo spazio di lavoro corrente. Resterà nelle sessioni archiviate.',
+        archiveSessionSubtitle:
+            'Fermala e rimuovila dallo spazio di lavoro corrente. Resterà nelle sessioni archiviate.',
         lifecycleStopping: 'Arresto del runner locale…',
         lifecycleRunnerStopped: 'Runner locale arrestato',
         lifecycleStopTimedOut: 'Tempo scaduto durante l’arresto del runner locale',
@@ -577,20 +618,26 @@ export const it: TranslationStructure = {
         agenthubHome: 'AgentHub Home',
         copyMetadata: 'Copia metadati',
         agentState: 'Stato agente',
-        controlledByUser: 'Controllato dall\'utente',
+        controlledByUser: "Controllato dall'utente",
         pendingRequests: 'Richieste in sospeso',
         activity: 'Attività',
         thinking: 'Pensando',
         thinkingSince: 'Pensando da',
         cliVersion: 'Versione CLI',
         cliVersionOutdated: 'Aggiornamento CLI richiesto',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `Versione ${currentVersion} installata. Aggiorna a ${requiredVersion} o successiva`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `Versione ${currentVersion} installata. Aggiorna a ${requiredVersion} o successiva`,
         updateCliInstructions: 'Esegui npm install -g @artsum/agenthub@latest',
         deleteSession: 'Elimina definitivamente la sessione',
         deleteSessionSubtitle: 'Elimina questa sessione e tutti i messaggi. Non può essere annullato.',
         deleteSessionConfirm: 'Eliminare definitivamente la sessione?',
-        deleteSessionWarning: 'Questa azione non può essere annullata. Tutti i messaggi e i dati associati a questa sessione verranno eliminati definitivamente.',
+        deleteSessionWarning:
+            'Questa azione non può essere annullata. Tutti i messaggi e i dati associati a questa sessione verranno eliminati definitivamente.',
         failedToDeleteSession: 'Impossibile eliminare definitivamente la sessione',
         sessionDeleted: 'Sessione eliminata con successo',
         worktreeCleanupTitle: 'Eliminare Worktree?',
@@ -604,18 +651,19 @@ export const it: TranslationStructure = {
             `Avviare una nuova sessione per unire il ramo "${branch}" nel ramo corrente? Claude gestirà i conflitti di unione.`,
         mergeWorktreeFailed: 'Impossibile avviare la sessione di unione',
         mergeWorktreeArchiveTitle: 'Rimuovere e pulire?',
-        mergeWorktreeArchiveMessage: 'La sessione di unione è stata avviata. Rimuovere questa sessione dallo spazio di lavoro ed eliminare i file del Worktree?',
+        mergeWorktreeArchiveMessage:
+            'La sessione di unione è stata avviata. Rimuovere questa sessione dallo spazio di lavoro ed eliminare i file del Worktree?',
         mergeWorktreeArchiveConfirm: 'Rimuovi ed elimina file',
         mergeWorktreeArchiveCancel: 'Conserva sessione',
         removeWorktree: 'Elimina Worktree',
         removeWorktreeSubtitle: 'Rimuovi questo Worktree dal repository',
         removeWorktreeFailed: 'Impossibile eliminare il Worktree',
-
     },
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `Context: ${used} of ${total} tokens (${percent}%)`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `Context: ${used} of ${total} tokens (${percent}%)`,
             limitFiveHour: '5-hour limit',
             limitSevenDay: '7-day limit',
             limitRemaining: ({ percent }: { percent: number }) => `${percent}% left`,
@@ -714,7 +762,8 @@ export const it: TranslationStructure = {
         context: {
             remaining: ({ percent }: { percent: number }) => `${percent}% restante`,
             compactConfirmTitle: 'Compattare il contesto?',
-            compactConfirmMessage: 'La cronologia corrente della conversazione verrà riassunta per liberare contesto. La sessione continuerà dopo la compattazione.',
+            compactConfirmMessage:
+                'La cronologia corrente della conversazione verrà riassunta per liberare contesto. La sessione continuerà dopo la compattazione.',
             compactConfirmAction: 'Compatta',
         },
         suggestion: {
@@ -735,7 +784,8 @@ export const it: TranslationStructure = {
     homeOverview: {
         eyebrow: 'Stato dello spazio',
         title: 'Il tuo spazio di lavoro remoto',
-        subtitle: 'Continua il lavoro recente, controlla i dispositivi o avvia una sessione mirata senza trasformare il telefono in un IDE desktop.',
+        subtitle:
+            'Continua il lavoro recente, controlla i dispositivi o avvia una sessione mirata senza trasformare il telefono in un IDE desktop.',
         loading: 'Caricamento dello spazio di lavoro…',
         deviceHealth: 'Stato dei dispositivi',
         deviceHealthDescription: 'Disponibilità dei dispositivi collegati a questo account.',
@@ -799,7 +849,8 @@ export const it: TranslationStructure = {
         enabled: 'Attivo',
         newSession: 'Nuova sessione in questo progetto',
         endActiveSessions: 'Termina sessioni attive',
-        endActiveSessionsConfirm: ({ count }: { count: number }) => `Terminare ${count} ${plural({ count, singular: 'sessione attiva', plural: 'sessioni attive' })} in questo progetto?`,
+        endActiveSessionsConfirm: ({ count }: { count: number }) =>
+            `Terminare ${count} ${plural({ count, singular: 'sessione attiva', plural: 'sessioni attive' })} in questo progetto?`,
         noActiveSessions: 'Questo progetto non ha sessioni attive',
         hideProject: 'Nascondi progetto',
         hideProjectConfirm: ({ activeCount, officialCount }: { activeCount: number; officialCount: number }) =>
@@ -807,7 +858,8 @@ export const it: TranslationStructure = {
         hideProjectAlsoIgnoreOfficialThreads: 'Nascondi anche sessioni del computer',
         hideProjectAlsoIgnoreOfficialThreadsConfirm: ({ count }: { count: number }) =>
             `Questo progetto ha ancora ${count} ${plural({ count, singular: 'sessione del computer', plural: 'sessioni del computer' })}. Nasconderle tutte ora così il progetto può essere nascosto subito?`,
-        hideProjectApplied: 'Il progetto è stato contrassegnato come nascosto e sparirà quando le sessioni attive e del computer saranno state rimosse',
+        hideProjectApplied:
+            'Il progetto è stato contrassegnato come nascosto e sparirà quando le sessioni attive e del computer saranno state rimosse',
         hideProjectBlockedByOfficialThreads: ({ count }: { count: number }) =>
             `Il progetto è stato contrassegnato come nascosto, ma ${count} ${plural({ count, singular: 'sessione del computer lo mantiene visibile', plural: 'sessioni del computer lo mantengono visibile' })}. Nascondile per nasconderlo subito.`,
         resetCustomization: 'Reimposta personalizzazione progetto',
@@ -832,15 +884,18 @@ export const it: TranslationStructure = {
 
     toolGroup: {
         editedFile: 'File modificato',
-        editedFiles: ({ count }: { count: number }) => count === 1 ? '1 file modificato' : `${count} file modificati`,
-        readFiles: ({ count }: { count: number }) => count === 1 ? '1 file letto' : `${count} file letti`,
-        ranCommands: ({ count }: { count: number }) => count === 1 ? '1 comando eseguito' : `${count} comandi eseguiti`,
-        searched: ({ count }: { count: number }) => count === 1 ? '1 ricerca' : `${count} ricerche`,
-        fetchedUrls: ({ count }: { count: number }) => count === 1 ? '1 URL consultato' : `${count} URL consultati`,
-        ranTasks: ({ count }: { count: number }) => count === 1 ? '1 attività eseguita' : `${count} attività eseguite`,
-        usedTools: ({ count }: { count: number }) => count === 1 ? '1 strumento utilizzato' : `${count} strumenti utilizzati`,
+        editedFiles: ({ count }: { count: number }) => (count === 1 ? '1 file modificato' : `${count} file modificati`),
+        readFiles: ({ count }: { count: number }) => (count === 1 ? '1 file letto' : `${count} file letti`),
+        ranCommands: ({ count }: { count: number }) =>
+            count === 1 ? '1 comando eseguito' : `${count} comandi eseguiti`,
+        searched: ({ count }: { count: number }) => (count === 1 ? '1 ricerca' : `${count} ricerche`),
+        fetchedUrls: ({ count }: { count: number }) => (count === 1 ? '1 URL consultato' : `${count} URL consultati`),
+        ranTasks: ({ count }: { count: number }) =>
+            count === 1 ? '1 attività eseguita' : `${count} attività eseguite`,
+        usedTools: ({ count }: { count: number }) =>
+            count === 1 ? '1 strumento utilizzato' : `${count} strumenti utilizzati`,
         workedFor: ({ duration }: { duration: string }) => `Tempo di lavoro: ${duration}`,
-        errors: ({ count }: { count: number }) => count === 1 ? '1 errore' : `${count} errori`,
+        errors: ({ count }: { count: number }) => (count === 1 ? '1 errore' : `${count} errori`),
     },
 
     tools: {
@@ -860,10 +915,12 @@ export const it: TranslationStructure = {
         },
         taskView: {
             initializing: 'Inizializzazione agente...',
-            moreTools: ({ count }: { count: number }) => `+${count} altri ${plural({ count, singular: 'strumento', plural: 'strumenti' })}`,
+            moreTools: ({ count }: { count: number }) =>
+                `+${count} altri ${plural({ count, singular: 'strumento', plural: 'strumenti' })}`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `${completed}/${total} completate · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `${completed}/${total} completate · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `Attività ${completed}/${total}`,
             statusCompleted: 'Completata',
             statusInProgress: 'In corso',
@@ -874,7 +931,8 @@ export const it: TranslationStructure = {
         },
         askUserQuestion: {
             submit: 'Invia risposta',
-            multipleQuestions: ({ count }: { count: number }) => `${count} ${plural({ count, singular: 'domanda', plural: 'domande' })}`,
+            multipleQuestions: ({ count }: { count: number }) =>
+                `${count} ${plural({ count, singular: 'domanda', plural: 'domande' })}`,
             other: 'Altro',
             otherDescription: 'Scrivi la tua risposta',
             otherPlaceholder: 'Scrivi la tua risposta...',
@@ -909,7 +967,8 @@ export const it: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `Cerca(modello: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `Cerca(percorso: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `Recupera URL(url: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `Modifica notebook(file: ${path}, mode: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `Modifica notebook(file: ${path}, mode: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `Elenco attività(numero: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Ricerca web(richiesta: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(modello: ${pattern})`,
@@ -920,10 +979,24 @@ export const it: TranslationStructure = {
             modifyingFiles: ({ count }: { count: number }) => `Modificando ${count} file`,
             modifyingMultipleFiles: ({ file, count }: { file: string; count: number }) => `${file} e altri ${count}`,
             showingDiff: 'Mostrando modifiche',
-        }
+        },
     },
 
-    sideChat: { panelTitle: 'Chat laterali', allFiles: 'Tutti i file', newChat: 'Nuova chat laterale', startButton: 'Avvia chat laterale', creating: 'Creazione…', unavailable: 'Questa sessione non può essere biforcata mentre la macchina è offline o i metadati del provider non sono disponibili.', emptyTitle: 'Nessuna chat laterale', emptySubtitle: 'Avvia una conversazione isolata che conserva il contesto principale senza scrivere nella relativa trascrizione.', close: 'Chiudi chat laterale', expand: 'Apri chat laterale a schermo intero', defaultTitle: ({ index }: { index: number }) => `Chat laterale ${index}` },
+    sideChat: {
+        panelTitle: 'Chat laterali',
+        allFiles: 'Tutti i file',
+        newChat: 'Nuova chat laterale',
+        startButton: 'Avvia chat laterale',
+        creating: 'Creazione…',
+        unavailable:
+            'Questa sessione non può essere biforcata mentre la macchina è offline o i metadati del provider non sono disponibili.',
+        emptyTitle: 'Nessuna chat laterale',
+        emptySubtitle:
+            'Avvia una conversazione isolata che conserva il contesto principale senza scrivere nella relativa trascrizione.',
+        close: 'Chiudi chat laterale',
+        expand: 'Apri chat laterale a schermo intero',
+        defaultTitle: ({ index }: { index: number }) => `Chat laterale ${index}`,
+    },
     files: {
         addPanel: 'Add workbench panel',
         loadFailed: 'Impossibile caricare le modifiche. Controlla la connessione e riprova.',
@@ -933,7 +1006,8 @@ export const it: TranslationStructure = {
         searchPlaceholder: 'Cerca file...',
         searchPlaceholderCompact: 'Cerca',
         detachedHead: 'HEAD scollegato',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `${staged} in stage • ${unstaged} non in stage`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `${staged} in stage • ${unstaged} non in stage`,
         notRepo: 'Non è un repository git',
         notUnderGit: 'Questa directory non è sotto controllo versione git',
         searching: 'Ricerca file...',
@@ -949,6 +1023,8 @@ export const it: TranslationStructure = {
         binaryFile: 'File binario',
         cannotDisplayBinary: 'Impossibile mostrare il contenuto del file binario',
         diff: 'Differenze',
+        expandContext: 'Più contesto',
+        ignoreWhitespace: 'Ignora spazi',
         file: 'File',
         source: 'Codice sorgente',
         preview: 'Anteprima',
@@ -956,13 +1032,14 @@ export const it: TranslationStructure = {
         noChanges: 'Nessuna modifica da mostrare',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `Visualizzati ${loaded} di ${total}`,
         largeFileTitle: 'File grande',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} è di circa ${size}. Il caricamento del file completo potrebbe richiedere tempo.`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} è di circa ${size}. Il caricamento del file completo potrebbe richiedere tempo.`,
         largeFileConfirm: 'Carica file completo',
         largeFileCancel: 'Non ora',
         largeFileSkipped: 'File non caricato',
         largeFileSkippedHint: 'Questo file supera i 2 MB. Conferma il caricamento per visualizzare tutto il contenuto.',
         noChangesTitle: 'Nessuna modifica',
-        noChangesSubtitle: 'L\'albero di lavoro è pulito',
+        noChangesSubtitle: "L'albero di lavoro è pulito",
         deleted: 'Eliminato',
         modified: 'Modificato',
         added: 'Aggiunto',
@@ -984,7 +1061,8 @@ export const it: TranslationStructure = {
             `Scartare le modifiche a ${fileName}? Questa azione non può essere annullata.`,
         discardFileConfirm: 'Scarta',
         discardAll: 'Scarta tutto',
-        discardAllMessage: 'Questo ripristinerà tutte le modifiche e rimuoverà i file non tracciati. Questa azione non può essere annullata.',
+        discardAllMessage:
+            'Questo ripristinerà tutte le modifiche e rimuoverà i file non tracciati. Questa azione non può essere annullata.',
         // Stage / Unstage
         stage: 'Aggiungi',
         unstage: 'Rimuovi',
@@ -1008,7 +1086,7 @@ export const it: TranslationStructure = {
         stashPlaceholder: 'Messaggio Stash...',
         stashPop: 'Applica Stash',
         stashPopTitle: 'Applicare lo Stash?',
-        stashPopMessage: 'Applicare l\'ultima voce dello Stash e rimuoverla dalla lista?',
+        stashPopMessage: "Applicare l'ultima voce dello Stash e rimuoverla dalla lista?",
         stashDrop: 'Elimina Stash',
         // Git Log
         gitLog: 'Git Log',
@@ -1016,7 +1094,8 @@ export const it: TranslationStructure = {
         hash: 'Hash',
         parents: 'Commit principali',
         refs: 'Riferimenti',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `Apri i dettagli del commit ${subject}, ${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `Apri i dettagli del commit ${subject}, ${hash}`,
         gitLogEmpty: 'Nessun commit ancora',
         gitGraphEmpty: 'Nessun dato del grafico dei branch',
         // Messaggi di successo
@@ -1050,20 +1129,24 @@ export const it: TranslationStructure = {
         tapToDisconnect: 'Tocca per disconnettere',
         server: 'Server',
         backup: 'Backup',
-        backupDescription: 'La tua chiave segreta è l\'unico modo per recuperare l\'account. Salvala in un posto sicuro come un gestore di password.',
+        backupDescription:
+            "La tua chiave segreta è l'unico modo per recuperare l'account. Salvala in un posto sicuro come un gestore di password.",
         secretKey: 'Chiave segreta',
         tapToReveal: 'Tocca per mostrare',
         tapToHide: 'Tocca per nascondere',
         secretKeyLabel: 'CHIAVE SEGRETA (TOCCA PER COPIARE)',
         secretKeyCopied: 'Chiave segreta copiata negli appunti. Conservala in un luogo sicuro!',
         secretKeyCopiedTemporarily: 'Chiave di recupero copiata. Verrà rimossa dagli appunti dopo 30 secondi.',
-        secretKeyMobileOnly: 'Per sicurezza, la chiave di recupero può essere mostrata o copiata solo nell’app iOS o Android.',
-        secretKeyDeviceAuthRequired: 'Configura Face ID, impronta o autenticazione del dispositivo prima di accedere alla chiave.',
+        secretKeyMobileOnly:
+            'Per sicurezza, la chiave di recupero può essere mostrata o copiata solo nell’app iOS o Android.',
+        secretKeyDeviceAuthRequired:
+            'Configura Face ID, impronta o autenticazione del dispositivo prima di accedere alla chiave.',
         secretKeyAuthenticate: 'Autenticati per accedere alla chiave di recupero',
         secretKeyAuthFailed: 'Autenticazione del dispositivo non riuscita. La chiave resta nascosta.',
         secretKeyCopyFailed: 'Impossibile copiare la chiave segreta',
         privacy: 'Privacy',
-        privacyDescription: 'Aiuta a migliorare l\'app condividendo dati di utilizzo anonimi. Nessuna informazione personale viene raccolta.',
+        privacyDescription:
+            "Aiuta a migliorare l'app condividendo dati di utilizzo anonimi. Nessuna informazione personale viene raccolta.",
         analytics: 'Analytics',
         analyticsDisabled: 'Nessun dato condiviso',
         analyticsEnabled: 'I dati di utilizzo anonimi sono condivisi',
@@ -1074,7 +1157,8 @@ export const it: TranslationStructure = {
 
         // Push Notifications
         pushNotifications: 'Notifiche push',
-        pushNotificationsFooter: 'Mostra tutti i token push registrati sul tuo account. Tocca un vecchio token per eliminarlo.',
+        pushNotificationsFooter:
+            'Mostra tutti i token push registrati sul tuo account. Tocca un vecchio token per eliminarlo.',
         pushPermission: 'Autorizzazione',
         pushPermLoading: 'Caricamento',
         pushPermUnavailable: 'Non disponibile',
@@ -1084,17 +1168,21 @@ export const it: TranslationStructure = {
         pushPermSubChecking: 'Verifica delle autorizzazioni per le notifiche push su questo dispositivo.',
         pushPermSubUnsupported: 'Le autorizzazioni per le notifiche push sono gestite solo sui dispositivi mobili.',
         pushPermSubGranted: 'Questo dispositivo può ricevere notifiche push.',
-        pushPermSubCanAskAgain: 'Il prompt di sistema può essere mostrato di nuovo dall\'app.',
-        pushPermSubIOSDenied: 'Il sistema non mostrerà più la richiesta di autorizzazione. Apri le impostazioni di sistema per attivare le notifiche.',
+        pushPermSubCanAskAgain: "Il prompt di sistema può essere mostrato di nuovo dall'app.",
+        pushPermSubIOSDenied:
+            'Il sistema non mostrerà più la richiesta di autorizzazione. Apri le impostazioni di sistema per attivare le notifiche.',
         pushRequestPermission: 'Richiedi autorizzazione di nuovo',
-        pushRequestPermSubtitleUnsupported: 'Le autorizzazioni per le notifiche push sono disponibili solo su iPhone e Android.',
+        pushRequestPermSubtitleUnsupported:
+            'Le autorizzazioni per le notifiche push sono disponibili solo su iPhone e Android.',
         pushRequestPermSubtitleCanAsk: 'Mostra di nuovo la richiesta di autorizzazione del sistema.',
-        pushRequestPermSubtitleCannotAsk: 'Apre le impostazioni di sistema quando la richiesta di autorizzazione non è più disponibile.',
+        pushRequestPermSubtitleCannotAsk:
+            'Apre le impostazioni di sistema quando la richiesta di autorizzazione non è più disponibile.',
         pushReregisterDevice: 'Registra di nuovo questo dispositivo',
         pushReregisterSubtitle: 'Ottiene il token Expo corrente e lo registra di nuovo.',
         pushCurrentToken: ({ token }: { token: string }) => `Token corrente ${token}`,
         pushTokensTitle: ({ count }: { count: number }) => `Token registrati (${count})`,
-        pushTokensFooter: 'I metadati del dispositivo corrente provengono da questo telefono. I token più vecchi usano la loro impronta digitale del token e i timestamp del server.',
+        pushTokensFooter:
+            'I metadati del dispositivo corrente provengono da questo telefono. I token più vecchi usano la loro impronta digitale del token e i timestamp del server.',
         pushNoTokens: 'Nessun token push registrato',
         pushNoTokensSubtitle: 'Una volta registrato, questo dispositivo apparirà qui.',
         pushThisDevice: 'Questo dispositivo',
@@ -1105,14 +1193,15 @@ export const it: TranslationStructure = {
         pushTokenLabel: ({ token }: { token: string }) => `Token: ${token}`,
         pushSuccessEnabled: 'Le notifiche push sono abilitate per questo dispositivo.',
         pushOpenSettings: 'Apri impostazioni',
-        pushOpenedSettingsMsg: 'Il sistema non mostrerà più il prompt di autorizzazione, quindi AgentHub ha aperto le Impostazioni.',
-        pushPermNotGranted: 'L\'autorizzazione per le notifiche push non è stata concessa.',
+        pushOpenedSettingsMsg:
+            'Il sistema non mostrerà più il prompt di autorizzazione, quindi AgentHub ha aperto le Impostazioni.',
+        pushPermNotGranted: "L'autorizzazione per le notifiche push non è stata concessa.",
         pushNotEnabledYet: 'Le notifiche push non sono ancora abilitate per questo dispositivo.',
         pushTokenRefreshed: 'Il token push di questo dispositivo è stato aggiornato.',
         pushDeleteToken: 'Elimina token push',
         pushDeleteTokenConfirm: ({ token }: { token: string }) => `Rimuovere ${token} dal tuo account?`,
         pushErrorLoadSettings: 'Impossibile caricare le impostazioni delle notifiche push.',
-        pushErrorRequestPerm: 'Impossibile richiedere l\'autorizzazione per le notifiche push.',
+        pushErrorRequestPerm: "Impossibile richiedere l'autorizzazione per le notifiche push.",
         pushErrorRefresh: 'Impossibile aggiornare il token push di questo dispositivo.',
         pushErrorDelete: 'Impossibile eliminare il token push.',
     },
@@ -1120,34 +1209,35 @@ export const it: TranslationStructure = {
     settingsLanguage: {
         // Language settings screen
         title: 'Lingua',
-        description: 'Scegli la tua lingua preferita per l\'interfaccia dell\'app. Questo si sincronizza su tutti i tuoi dispositivi.',
+        description:
+            "Scegli la tua lingua preferita per l'interfaccia dell'app. Questo si sincronizza su tutti i tuoi dispositivi.",
         currentLanguage: 'Lingua attuale',
         automatic: 'Automatico',
         automaticSubtitle: 'Rileva dalle impostazioni del dispositivo',
         needsRestart: 'Lingua cambiata',
-        needsRestartMessage: 'L\'app deve riavviarsi per applicare la nuova impostazione della lingua.',
+        needsRestartMessage: "L'app deve riavviarsi per applicare la nuova impostazione della lingua.",
         restartNow: 'Riavvia ora',
     },
 
     connectButton: {
         authenticate: 'Autentica terminale',
         authenticateWithUrlPaste: 'Autentica terminale incollando URL',
-        pasteAuthUrl: 'Incolla l\'URL di autenticazione dal terminale',
+        pasteAuthUrl: "Incolla l'URL di autenticazione dal terminale",
     },
 
     updateBanner: {
         updateAvailable: 'Aggiornamento disponibile',
-        pressToApply: 'Premi per applicare l\'aggiornamento',
+        pressToApply: "Premi per applicare l'aggiornamento",
         checkingForUpdate: 'Controllo aggiornamenti...',
         checkingForUpdateSubtitle: 'Ci vorrà solo un momento',
         downloadingUpdate: 'Download aggiornamento...',
         downloadingUpdateSubtitle: 'La nuova versione è in preparazione',
         updateReady: 'La nuova versione è pronta',
-        restartToApply: 'Tocca per riavviare l\'app',
+        restartToApply: "Tocca per riavviare l'app",
         whatsNew: 'Novità',
         seeLatest: 'Vedi gli ultimi aggiornamenti e miglioramenti',
         nativeUpdateAvailable: 'Aggiornamento app disponibile',
-        tapToUpdateAppStore: 'Tocca per aggiornare nell\'App Store',
+        tapToUpdateAppStore: "Tocca per aggiornare nell'App Store",
         tapToUpdatePlayStore: 'Tocca per aggiornare nel Play Store',
     },
 
@@ -1156,20 +1246,22 @@ export const it: TranslationStructure = {
         version: ({ version }: { version: number }) => `Versione ${version}`,
         noEntriesAvailable: 'Nessuna voce di changelog disponibile.',
         loadError: 'Impossibile caricare il changelog.',
-        versionCount: ({ count }: { count: number }) => count === 1 ? '1 versione' : `${count} versioni`,
-        changeCount: ({ count }: { count: number }) => count === 1 ? '1 aggiornamento' : `${count} aggiornamenti`,
+        versionCount: ({ count }: { count: number }) => (count === 1 ? '1 versione' : `${count} versioni`),
+        changeCount: ({ count }: { count: number }) => (count === 1 ? '1 aggiornamento' : `${count} aggiornamenti`),
         latestVersion: ({ version }: { version: number }) => `Ultima ${version}`,
     },
 
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: 'Browser web richiesto',
-        webBrowserRequiredDescription: 'I link di connessione del terminale possono essere aperti solo in un browser web per motivi di sicurezza. Usa lo scanner QR o apri questo link su un computer.',
+        webBrowserRequiredDescription:
+            'I link di connessione del terminale possono essere aperti solo in un browser web per motivi di sicurezza. Usa lo scanner QR o apri questo link su un computer.',
         processingConnection: 'Elaborazione connessione...',
         invalidConnectionLink: 'Link di connessione non valido',
-        invalidConnectionLinkDescription: 'Il link di connessione è mancante o non valido. Controlla l\'URL e riprova.',
+        invalidConnectionLinkDescription: "Il link di connessione è mancante o non valido. Controlla l'URL e riprova.",
         connectTerminal: 'Connetti terminale',
-        terminalRequestDescription: 'Un terminale richiede di connettersi al tuo account AgentHub. Questo consentirà al terminale di inviare e ricevere messaggi in modo sicuro.',
+        terminalRequestDescription:
+            'Un terminale richiede di connettersi al tuo account AgentHub. Questo consentirà al terminale di inviare e ricevere messaggi in modo sicuro.',
         connectionDetails: 'Dettagli connessione',
         publicKey: 'Chiave pubblica',
         encryption: 'Cifratura',
@@ -1178,8 +1270,10 @@ export const it: TranslationStructure = {
         connecting: 'Connessione...',
         reject: 'Rifiuta',
         security: 'Sicurezza',
-        securityFooter: 'Questo link di connessione è stato elaborato in modo sicuro nel tuo browser e non è mai stato inviato a nessun server. I tuoi dati privati rimarranno sicuri e solo tu potrai decifrare i messaggi.',
-        securityFooterDevice: 'Questa connessione è stata elaborata in modo sicuro sul tuo dispositivo e non è mai stata inviata a nessun server. I tuoi dati privati rimarranno sicuri e solo tu potrai decifrare i messaggi.',
+        securityFooter:
+            'Questo link di connessione è stato elaborato in modo sicuro nel tuo browser e non è mai stato inviato a nessun server. I tuoi dati privati rimarranno sicuri e solo tu potrai decifrare i messaggi.',
+        securityFooterDevice:
+            'Questa connessione è stata elaborata in modo sicuro sul tuo dispositivo e non è mai stata inviata a nessun server. I tuoi dati privati rimarranno sicuri e solo tu potrai decifrare i messaggi.',
         clientSideProcessing: 'Elaborazione lato client',
         linkProcessedLocally: 'Link elaborato localmente nel browser',
         linkProcessedOnDevice: 'Link elaborato localmente sul dispositivo',
@@ -1188,7 +1282,7 @@ export const it: TranslationStructure = {
     modals: {
         // Used across connect flows and settings
         authenticateTerminal: 'Autentica terminale',
-        pasteUrlFromTerminal: 'Incolla l\'URL di autenticazione dal terminale',
+        pasteUrlFromTerminal: "Incolla l'URL di autenticazione dal terminale",
         deviceLinkedSuccessfully: 'Dispositivo collegato con successo',
         terminalConnectedSuccessfully: 'Terminale collegato con successo',
         invalidAuthUrl: 'URL di autenticazione non valido',
@@ -1197,21 +1291,22 @@ export const it: TranslationStructure = {
         developerModeDisabled: 'Modalità sviluppatore disattivata',
         disconnectGithub: 'Disconnetti GitHub',
         disconnectGithubConfirm: 'Sei sicuro di voler disconnettere il tuo account GitHub?',
-        disconnectService: ({ service }: { service: string }) => 
-            `Disconnetti ${service}`,
-        disconnectServiceConfirm: ({ service }: { service: string }) => 
+        disconnectService: ({ service }: { service: string }) => `Disconnetti ${service}`,
+        disconnectServiceConfirm: ({ service }: { service: string }) =>
             `Sei sicuro di voler disconnettere ${service} dal tuo account?`,
         disconnect: 'Disconnetti',
         failedToConnectTerminal: 'Impossibile connettere il terminale',
-        cameraPermissionsRequiredToConnectTerminal: 'Sono necessarie le autorizzazioni della fotocamera per connettere il terminale',
+        cameraPermissionsRequiredToConnectTerminal:
+            'Sono necessarie le autorizzazioni della fotocamera per connettere il terminale',
         failedToLinkDevice: 'Impossibile collegare il dispositivo',
-        cameraPermissionsRequiredToScanQr: 'Sono necessarie le autorizzazioni della fotocamera per scansionare i codici QR'
+        cameraPermissionsRequiredToScanQr:
+            'Sono necessarie le autorizzazioni della fotocamera per scansionare i codici QR',
     },
 
     navigation: {
         // Navigation titles and screen headers
         connectTerminal: 'Connetti terminale',
-        linkNewDevice: 'Collega nuovo dispositivo', 
+        linkNewDevice: 'Collega nuovo dispositivo',
         restoreWithSecretKey: 'Ripristina con chiave segreta',
         whatsNew: 'Novità',
     },
@@ -1222,20 +1317,20 @@ export const it: TranslationStructure = {
         subtitle: 'Crittografia end-to-end e account memorizzato solo sul tuo dispositivo.',
         createAccount: 'Crea account',
         linkOrRestoreAccount: 'Collega o ripristina account',
-        loginWithMobileApp: 'Accedi con l\'app mobile',
+        loginWithMobileApp: "Accedi con l'app mobile",
     },
 
     review: {
         // Used by utils/requestReview.ts
-        enjoyingApp: 'Ti piace l\'app?',
+        enjoyingApp: "Ti piace l'app?",
         feedbackPrompt: 'Ci piacerebbe ricevere il tuo feedback!',
         yesILoveIt: 'Sì, mi piace!',
-        notReally: 'Non proprio'
+        notReally: 'Non proprio',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label} copiato negli appunti`
+        copiedToClipboard: ({ label }: { label: string }) => `${label} copiato negli appunti`,
     },
 
     machine: {
@@ -1257,7 +1352,8 @@ export const it: TranslationStructure = {
         startSessionOnThisMachineSubtitle: 'Apre la schermata nuova sessione con questo dispositivo selezionato.',
         startSessionOfflineSubtitle: 'Porta online questo dispositivo prima di avviare una sessione.',
         offlineUnableToSpawn: 'Avvio disabilitato quando la macchina è offline',
-        offlineHelp: '• Assicurati che il tuo computer sia online\n• Esegui `agenthub daemon status` per diagnosticare\n• Stai usando l\'ultima versione della CLI? Aggiorna con `npm install -g @artsum/agenthub@latest`',
+        offlineHelp:
+            "• Assicurati che il tuo computer sia online\n• Esegui `agenthub daemon status` per diagnosticare\n• Stai usando l'ultima versione della CLI? Aggiorna con `npm install -g @artsum/agenthub@latest`",
         daemon: 'Daemon',
         status: 'Stato',
         stopDaemon: 'Arresta daemon',
@@ -1285,16 +1381,20 @@ export const it: TranslationStructure = {
         back: 'Indietro',
         dangerZone: 'Zona di pericolo',
         delete: 'Elimina macchina',
-        deleteFooter: 'Rimuove questa macchina dal tuo account. La cronologia delle sessioni viene mantenuta, ma non potrai più avviare nuove sessioni su di essa.',
+        deleteFooter:
+            'Rimuove questa macchina dal tuo account. La cronologia delle sessioni viene mantenuta, ma non potrai più avviare nuove sessioni su di essa.',
         deleteConfirmTitle: 'Eliminare questa macchina?',
-        deleteConfirmMessage: 'La macchina verrà rimossa dal tuo account. La cronologia delle sessioni viene mantenuta, ma non potrai avviare nuove sessioni finché non riconnetti il daemon.',
+        deleteConfirmMessage:
+            'La macchina verrà rimossa dal tuo account. La cronologia delle sessioni viene mantenuta, ma non potrai avviare nuove sessioni finché non riconnetti il daemon.',
         deleteFailed: 'Impossibile eliminare la macchina.',
         stopDaemonTitle: 'Arrestare il daemon?',
-        stopDaemonMessage: 'Non potrai avviare nuove sessioni su questo dispositivo finché non riavvierai il daemon sul computer. Le sessioni attuali rimarranno attive.',
+        stopDaemonMessage:
+            'Non potrai avviare nuove sessioni su questo dispositivo finché non riavvierai il daemon sul computer. Le sessioni attuali rimarranno attive.',
         daemonStopped: 'Daemon arrestato',
         stopDaemonFailed: 'Impossibile arrestare il daemon. Potrebbe non essere in esecuzione.',
         renameTitle: 'Rinomina dispositivo',
-        renameMessage: 'Assegna un nome personalizzato a questo dispositivo. Lascia vuoto per usare il nome host predefinito.',
+        renameMessage:
+            'Assegna un nome personalizzato a questo dispositivo. Lascia vuoto per usare il nome host predefinito.',
         renamePlaceholder: 'Inserisci il nome del dispositivo',
         renameSuccess: 'Dispositivo rinominato',
         renameFailed: 'Impossibile rinominare il dispositivo',
@@ -1307,11 +1407,13 @@ export const it: TranslationStructure = {
         ungrouped: 'Non raggruppati',
         newGroup: 'Nuovo gruppo',
         enterGroupName: 'Inserisci il nome del gruppo',
-        noUngroupedDevices: 'Non sono disponibili dispositivi non raggruppati. Tieni premuto un dispositivo per spostarlo tra i gruppi.',
+        noUngroupedDevices:
+            'Non sono disponibili dispositivi non raggruppati. Tieni premuto un dispositivo per spostarlo tra i gruppi.',
         groupName: 'Nome del gruppo',
         renameGroup: 'Rinomina gruppo',
         deleteGroup: 'Elimina gruppo',
-        deleteGroupConfirm: ({ name }: { name: string }) => `Eliminare il gruppo "${name}"? I dispositivi verranno spostati in Non raggruppati.`,
+        deleteGroupConfirm: ({ name }: { name: string }) =>
+            `Eliminare il gruppo "${name}"? I dispositivi verranno spostati in Non raggruppati.`,
         moveToGroup: 'Sposta nel gruppo',
         groupAlreadyExists: 'Esiste già un gruppo con questo nome.',
         emptyGroup: 'Gruppo vuoto',
@@ -1339,7 +1441,7 @@ export const it: TranslationStructure = {
         permissions: {
             yesForSession: 'Sì, e non chiedere per una sessione',
             stopAndExplain: 'Fermati e spiega cosa devo fare',
-        }
+        },
     },
 
     claude: {
@@ -1349,7 +1451,7 @@ export const it: TranslationStructure = {
             yesAllowEverything: 'Sì, consenti tutto durante questa sessione',
             yesForTool: 'Sì, non chiedere più per questo strumento',
             noTellClaude: 'No, fornisci feedback',
-        }
+        },
     },
 
     textSelection: {
@@ -1380,7 +1482,8 @@ export const it: TranslationStructure = {
         unavailableDescription: 'Devi prima configurare un’origine HTTPS attendibile per la condivisione.',
         createFailed: 'Impossibile creare il link sicuro. Riprova.',
         linkCopied: 'Il link sicuro è stato copiato negli appunti.',
-        linkReadyCopyFailed: 'Il link è stato creato, ma il dispositivo non è riuscito a condividerlo o copiarlo. Revocalo da Link condivisi e riprova.',
+        linkReadyCopyFailed:
+            'Il link è stato creato, ma il dispositivo non è riuscito a condividerlo o copiarlo. Revocalo da Link condivisi e riprova.',
         empty: 'Nessun link condiviso',
         active: 'Attivo',
         expired: 'Scaduto',
@@ -1396,7 +1499,6 @@ export const it: TranslationStructure = {
         missingKey: 'Manca la chiave di decrittazione. Apri di nuovo il link condiviso originale.',
         invalidKey: 'Impossibile decrittare il link. Verifica che sia stato copiato per intero.',
     },
-
 
     markdown: {
         // Markdown copy functionality
@@ -1417,8 +1519,8 @@ export const it: TranslationStructure = {
         delete: 'Elimina',
         untitled: 'Artefatto senza titolo',
         noContent: 'Nessun contenuto',
-        deleteError: 'Impossibile eliminare l\'artefatto. Riprova.',
-        updateError: 'Impossibile aggiornare l\'artefatto. Riprova.',
+        deleteError: "Impossibile eliminare l'artefatto. Riprova.",
+        updateError: "Impossibile aggiornare l'artefatto. Riprova.",
         notFound: 'Artefatto non trovato',
         discardChanges: 'Scartare le modifiche?',
         discardChangesDescription: 'Hai modifiche non salvate. Sei sicuro di volerle scartare?',
@@ -1429,11 +1531,11 @@ export const it: TranslationStructure = {
         bodyLabel: 'CONTENUTO',
         bodyPlaceholder: 'Scrivi il tuo contenuto qui...',
         emptyFieldsError: 'Inserisci un titolo o un contenuto',
-        createError: 'Impossibile creare l\'artefatto. Riprova.',
+        createError: "Impossibile creare l'artefatto. Riprova.",
         save: 'Salva',
         saving: 'Salvataggio...',
         loading: 'Caricamento artefatti...',
-        error: 'Impossibile caricare l\'artefatto',
+        error: "Impossibile caricare l'artefatto",
     },
 
     usage: {
@@ -1459,13 +1561,16 @@ export const it: TranslationStructure = {
         cacheReuse: 'Riutilizzo cache',
         tokenMix: 'Distribuzione token',
         tokenMixSubtitle: ({ total }: { total: string }) => `${total} token per tipo`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `${active} intervalli attivi su ${buckets}`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `${active} intervalli attivi su ${buckets}`,
         axisTokens: 'Asse Y: token',
         axisTime: 'Asse X: tempo',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `${reports} registrazioni · input ${input} · output ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `${reports} registrazioni · input ${input} · output ${output}`,
         modelGuideButton: 'Mostra la guida all’utilizzo dei modelli',
         modelSubtitle: ({ count }: { count: number }) => `${count} modelli classificati`,
-        modelGuide: 'Ogni riga rappresenta un modello registrato per un agente. La percentuale indica la sua quota nell’intervallo selezionato; la barra colorata mostra la distribuzione dei token di input, cache, output e ragionamento.',
+        modelGuide:
+            'Ogni riga rappresenta un modello registrato per un agente. La percentuale indica la sua quota nell’intervallo selezionato; la barra colorata mostra la distribuzione dei token di input, cache, output e ragionamento.',
         noModelData: 'Nessuna dimensione del modello ancora registrata',
         unrecordedModel: 'Modello non registrato',
         modelShare: ({ share }: { share: string }) => `${share} del periodo`,
@@ -1518,7 +1623,7 @@ export const it: TranslationStructure = {
         modalSystem: 'Sistema modale',
         modalSystemSubtitle: 'Avvisi, conferme e modali personalizzati',
         unitTests: 'Test unitari',
-        unitTestsSubtitle: 'Esegui test nell\'ambiente dell\'app',
+        unitTestsSubtitle: "Esegui test nell'ambiente dell'app",
         unistylesDemo: 'Demo Unistyles',
         unistylesDemoSubtitle: 'Funzionalità e capacità di React Native Unistyles',
         qrCodeTest: 'Test codici QR',
@@ -1526,19 +1631,19 @@ export const it: TranslationStructure = {
         sessionComposer: 'Compositore sessioni',
         sessionComposerSubtitle: 'Layout schermata creazione nuova sessione',
         testFeatures: 'Funzionalità di test',
-        testFeaturesFooter: 'Queste azioni possono influire sulla stabilità dell\'app',
+        testFeaturesFooter: "Queste azioni possono influire sulla stabilità dell'app",
         claudeOAuthTest: 'Test Claude OAuth',
         claudeOAuthSubtitle: 'Testa flusso di autenticazione Claude',
         testCrash: 'Test crash',
         testCrashSubtitle: 'Genera un crash di test',
-        testCrashConfirm: 'Questo causerà il crash dell\'app. Continuare?',
+        testCrashConfirm: "Questo causerà il crash dell'app. Continuare?",
         clearCacheTitle: 'Cancella cache',
         clearCacheSubtitle: 'Rimuovi tutti i dati in cache',
         clearCacheConfirm: 'Sei sicuro di voler cancellare tutti i dati in cache?',
         clearCacheDone: 'Cache cancellata',
         resetChangelogTitle: 'Resetta changelog',
         resetChangelogSubtitle: 'Mostra nuovamente il banner "Novità"',
-        resetChangelogDone: 'Changelog resettato. Riavvia l\'app.',
+        resetChangelogDone: "Changelog resettato. Riavvia l'app.",
         resetAppTitle: 'Resetta stato app',
         resetAppSubtitle: 'Cancella tutti i dati utente e le preferenze',
         resetAppConfirm: 'Questo eliminerà tutti i dati. Sei sicuro?',
@@ -1557,50 +1662,115 @@ export const it: TranslationStructure = {
         connected: ({ time }: { time: string }) => `Connesso ${time}`,
         lastConnected: ({ time }: { time: string }) => `Ultima connessione ${time}`,
         editApiEndpoint: 'Modifica endpoint API',
-        enterServerUrl: 'Inserisci l\'URL del server:',
-        serverUrlUpdated: 'URL server aggiornato. Riavvia l\'app.',
+        enterServerUrl: "Inserisci l'URL del server:",
+        serverUrlUpdated: "URL server aggiornato. Riavvia l'app.",
         invalidUrl: 'URL non valido',
         enterValidUrl: 'Inserisci un URL valido',
         remoteLogServer: 'Server log remoto',
-        remoteLogDescription: 'Invia TUTTO l\'output della console come testo non cifrato via HTTP a questo URL. Usa l\'IP locale del Mac (es. http://192.168.1.5:8787). Esegui "yarn app-logs" sul Mac. Cancella per disabilitare.',
-        remoteLoggingDisabled: 'Log remoto disabilitato. Riavvia l\'app.',
-        logServerUpdated: 'URL server log aggiornato. Riavvia l\'app.',
+        remoteLogDescription:
+            'Invia TUTTO l\'output della console come testo non cifrato via HTTP a questo URL. Usa l\'IP locale del Mac (es. http://192.168.1.5:8787). Esegui "yarn app-logs" sul Mac. Cancella per disabilitare.',
+        remoteLoggingDisabled: "Log remoto disabilitato. Riavvia l'app.",
+        logServerUpdated: "URL server log aggiornato. Riavvia l'app.",
         off: 'Spento',
         justNow: 'Adesso',
         timeAgo: ({ value, unit }: { value: number; unit: string }) => `${value}${unit} fa`,
     },
 
     transferManager: {
-        title: 'Trasferimenti di file', machineTitle: ({ machine }) => `${machine} · Trasferimenti`, management: 'Gestione trasferimenti',
-        devices: 'Dispositivi', currentDevice: 'Dispositivo corrente', allDevices: 'Tutti i dispositivi',
-        filterAll: 'Tutti', filterActive: 'In corso', filterFailed: 'Non riusciti', filterPaused: 'In pausa', filterCompleted: 'Completati',
-        statusQueued: 'In coda', statusDownloading: 'Download in corso', statusPaused: 'In pausa', statusCompleted: 'Completato', statusFailed: 'Non riuscito', statusCancelled: 'Annullato',
+        title: 'Trasferimenti di file',
+        machineTitle: ({ machine }) => `${machine} · Trasferimenti`,
+        management: 'Gestione trasferimenti',
+        devices: 'Dispositivi',
+        currentDevice: 'Dispositivo corrente',
+        allDevices: 'Tutti i dispositivi',
+        filterAll: 'Tutti',
+        filterActive: 'In corso',
+        filterFailed: 'Non riusciti',
+        filterPaused: 'In pausa',
+        filterCompleted: 'Completati',
+        statusQueued: 'In coda',
+        statusDownloading: 'Download in corso',
+        statusPaused: 'In pausa',
+        statusCompleted: 'Completato',
+        statusFailed: 'Non riuscito',
+        statusCancelled: 'Annullato',
         streamRetry: ({ attempt, total }) => `Connessione interrotta. Nuovo tentativo ${attempt}/${total}`,
-        systemAuthorizedDirectory: 'Cartella autorizzata dal sistema', appPrivateDirectory: 'Cartella download privata dell’app',
-        setupDirectoryTitle: 'Imposta la cartella di download', setupDirectoryMessage: 'Non è configurata una cartella di download autorizzata dal sistema. Scaricando ora, il file verrà salvato nella cartella privata dell’app, che i file manager Android in genere non possono aprire. Scegli prima una cartella predefinita.',
-        setupDirectoryCancel: 'Non ora', setupDirectoryConfirm: 'Scegli cartella',
-        notCompleted: 'Non completato', authorizedDirectory: 'Cartella autorizzata dal sistema',
-        noFileHandler: 'Nessuna app sul dispositivo può aprire questo file.', fileNotDownloaded: 'Il download del file non è ancora terminato.', cannotOpenFile: 'Impossibile aprire il file', unknownError: 'Errore sconosciuto',
-        directoryUnavailable: 'La cartella non è ancora disponibile.', cannotOpenDirectory: 'Impossibile aprire la cartella',
-        privateDirectoryUnsupported: 'I gestori file Android normalmente non possono esplorare la cartella privata dei download dell’app. Apri direttamente il file scaricato oppure scegli una cartella autorizzata dal sistema dal menu in alto a destra prima del download.',
+        systemAuthorizedDirectory: 'Cartella autorizzata dal sistema',
+        appPrivateDirectory: 'Cartella download privata dell’app',
+        setupDirectoryTitle: 'Imposta la cartella di download',
+        setupDirectoryMessage:
+            'Non è configurata una cartella di download autorizzata dal sistema. Scaricando ora, il file verrà salvato nella cartella privata dell’app, che i file manager Android in genere non possono aprire. Scegli prima una cartella predefinita.',
+        setupDirectoryCancel: 'Non ora',
+        setupDirectoryConfirm: 'Scegli cartella',
+        notCompleted: 'Non completato',
+        authorizedDirectory: 'Cartella autorizzata dal sistema',
+        noFileHandler: 'Nessuna app sul dispositivo può aprire questo file.',
+        fileNotDownloaded: 'Il download del file non è ancora terminato.',
+        cannotOpenFile: 'Impossibile aprire il file',
+        unknownError: 'Errore sconosciuto',
+        directoryUnavailable: 'La cartella non è ancora disponibile.',
+        cannotOpenDirectory: 'Impossibile aprire la cartella',
+        privateDirectoryUnsupported:
+            'I gestori file Android normalmente non possono esplorare la cartella privata dei download dell’app. Apri direttamente il file scaricato oppure scegli una cartella autorizzata dal sistema dal menu in alto a destra prima del download.',
         noDirectoryHandler: 'Nessun gestore file può aprire questa cartella.',
-        pauseDownload: 'Sospendi download', resumeDownload: 'Riprendi download', openFile: 'Apri file', cancelDownload: 'Annulla download', removeTransfer: 'Elimina trasferimento',
-        deleteRecordAndFile: 'Elimina record e file', deleteRecord: 'Elimina record', removeTitle: 'Eliminare il record del trasferimento?', removeDescription: 'Il record verrà rimosso dall’elenco.',
-        deleteLocalFile: 'Elimina anche il file locale', deleteLocalFileHint: 'Questa scelta verrà ricordata per la prossima volta. Il file eliminato non può essere recuperato.', noLocalFile: 'Questa attività non dispone di un file locale completato da eliminare.',
-        detailTitle: 'Dettagli trasferimento', file: 'File', status: 'Stato', device: 'Dispositivo', remotePath: 'Percorso remoto', localPath: 'Percorso locale', progress: 'Avanzamento', error: 'Errore', createdAt: 'Creato', updatedAt: 'Aggiornato',
-        openDirectory: 'Apri cartella', close: 'Chiudi',
-        authorizedDirectoryDescription: 'Questa cartella è autorizzata dal sistema Android. I download completati verranno salvati qui.',
-        privateDirectoryDescription: 'Per impostazione predefinita viene usata la cartella privata dei download, che non richiede permessi aggiuntivi. Puoi scegliere qui una cartella autorizzata dal sistema.',
-        defaultLocation: 'Posizione di download predefinita', unavailableLocalDirectory: 'Questa piattaforma non fornisce una cartella locale per i file.',
-        unsupportedDirectoryTitle: 'La scelta della cartella di download non è supportata su questa piattaforma', unsupportedDirectoryMessage: 'Verrà usata la cartella privata dei download dell’app.',
-        locationUpdated: 'Posizione di download aggiornata', locationUpdatedMessage: ({ label }) => `${label}\nI download completati verranno salvati in questa cartella autorizzata.`, cannotSetDirectory: 'Impossibile impostare la cartella di download',
-        restorePrivateTitle: 'Ripristinare la cartella privata dei download?', restorePrivateMessage: 'I download futuri verranno salvati nella cartella privata. I file esistenti non verranno spostati.', restore: 'Ripristina',
-        nothingToClear: 'Non ci sono attività completate da cancellare.', clearCompletedTitle: 'Cancellare le attività completate?',
-        clearCompletedMessage: ({ count }) => `Verranno rimossi dall’elenco ${count} record completati. I file scaricati non verranno eliminati.`, clear: 'Cancella',
-        deleteLocalFailed: 'Impossibile eliminare il file locale', showDefaultLocation: 'Posizione', openDefaultLocation: 'Apri cartella',
-        chooseDefaultLocation: 'Scegli cartella', chooseDefaultLocationAndroid: 'Scegli (Android)', restorePrivateDirectory: 'Cartella privata',
-        clearCompleted: 'Cancella completati', clearCompletedCount: ({ count }) => `Cancella completati (${count})`,
-        noTasks: 'Nessun trasferimento', noTasksSubtitle: 'I download remoti dal browser dei file appariranno qui.', cancelDownloadTitle: 'Annullare il download?', keepDownload: 'Mantieni download',
+        pauseDownload: 'Sospendi download',
+        resumeDownload: 'Riprendi download',
+        openFile: 'Apri file',
+        cancelDownload: 'Annulla download',
+        removeTransfer: 'Elimina trasferimento',
+        deleteRecordAndFile: 'Elimina record e file',
+        deleteRecord: 'Elimina record',
+        removeTitle: 'Eliminare il record del trasferimento?',
+        removeDescription: 'Il record verrà rimosso dall’elenco.',
+        deleteLocalFile: 'Elimina anche il file locale',
+        deleteLocalFileHint:
+            'Questa scelta verrà ricordata per la prossima volta. Il file eliminato non può essere recuperato.',
+        noLocalFile: 'Questa attività non dispone di un file locale completato da eliminare.',
+        detailTitle: 'Dettagli trasferimento',
+        file: 'File',
+        status: 'Stato',
+        device: 'Dispositivo',
+        remotePath: 'Percorso remoto',
+        localPath: 'Percorso locale',
+        progress: 'Avanzamento',
+        error: 'Errore',
+        createdAt: 'Creato',
+        updatedAt: 'Aggiornato',
+        openDirectory: 'Apri cartella',
+        close: 'Chiudi',
+        authorizedDirectoryDescription:
+            'Questa cartella è autorizzata dal sistema Android. I download completati verranno salvati qui.',
+        privateDirectoryDescription:
+            'Per impostazione predefinita viene usata la cartella privata dei download, che non richiede permessi aggiuntivi. Puoi scegliere qui una cartella autorizzata dal sistema.',
+        defaultLocation: 'Posizione di download predefinita',
+        unavailableLocalDirectory: 'Questa piattaforma non fornisce una cartella locale per i file.',
+        unsupportedDirectoryTitle: 'La scelta della cartella di download non è supportata su questa piattaforma',
+        unsupportedDirectoryMessage: 'Verrà usata la cartella privata dei download dell’app.',
+        locationUpdated: 'Posizione di download aggiornata',
+        locationUpdatedMessage: ({ label }) =>
+            `${label}\nI download completati verranno salvati in questa cartella autorizzata.`,
+        cannotSetDirectory: 'Impossibile impostare la cartella di download',
+        restorePrivateTitle: 'Ripristinare la cartella privata dei download?',
+        restorePrivateMessage:
+            'I download futuri verranno salvati nella cartella privata. I file esistenti non verranno spostati.',
+        restore: 'Ripristina',
+        nothingToClear: 'Non ci sono attività completate da cancellare.',
+        clearCompletedTitle: 'Cancellare le attività completate?',
+        clearCompletedMessage: ({ count }) =>
+            `Verranno rimossi dall’elenco ${count} record completati. I file scaricati non verranno eliminati.`,
+        clear: 'Cancella',
+        deleteLocalFailed: 'Impossibile eliminare il file locale',
+        showDefaultLocation: 'Posizione',
+        openDefaultLocation: 'Apri cartella',
+        chooseDefaultLocation: 'Scegli cartella',
+        chooseDefaultLocationAndroid: 'Scegli (Android)',
+        restorePrivateDirectory: 'Cartella privata',
+        clearCompleted: 'Cancella completati',
+        clearCompletedCount: ({ count }) => `Cancella completati (${count})`,
+        noTasks: 'Nessun trasferimento',
+        noTasksSubtitle: 'I download remoti dal browser dei file appariranno qui.',
+        cancelDownloadTitle: 'Annullare il download?',
+        keepDownload: 'Mantieni download',
     },
 
     fileBrowser: {
@@ -1610,7 +1780,8 @@ export const it: TranslationStructure = {
         noTransfers: 'Nessun trasferimento',
         noTransfersSubtitle: 'I download remoti dal browser dei file appariranno qui.',
         viewAllTransfers: 'Visualizza tutti i trasferimenti',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `${active} attivi · ${failed} non riusciti · ${paused} in pausa`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `${active} attivi · ${failed} non riusciti · ${paused} in pausa`,
         failedTasks: 'Attività non riuscite',
         downloadingTasks: 'Download in corso',
         pausedTasks: 'Attività in pausa',
@@ -1623,18 +1794,30 @@ export const it: TranslationStructure = {
         view: 'Visualizza',
         fileInfoTitle: 'Informazioni sul file',
         unknown: 'Sconosciuto',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `Nome: ${name}\nPercorso: ${path}\nDimensione: ${size}\nModificato: ${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `Nome: ${name}\nPercorso: ${path}\nDimensione: ${size}\nModificato: ${modified}`,
         copyPath: 'Copia percorso',
         deleteRemoteFile: 'Elimina file remoto',
         deleteTitle: 'Eliminare il file remoto?',
-        deleteMessage: ({ path }: { path: string }) => `Questo file verrà eliminato dal dispositivo:\n${path}\n\nL’azione non può essere annullata.`,
+        deleteMessage: ({ path }: { path: string }) =>
+            `Questo file verrà eliminato dal dispositivo:\n${path}\n\nL’azione non può essere annullata.`,
         deleteFailed: 'Impossibile eliminare il file remoto.',
         deviceOffline: 'Dispositivo offline',
         deviceOfflineMessage: 'Il daemon AgentHub remoto deve essere online per sfogliare i file.',
         loadingDevice: 'Caricamento delle informazioni del dispositivo',
         selectFile: 'Seleziona un file per visualizzarne il contenuto',
         missingReadSource: 'Non è disponibile una sorgente per leggere il file.',
-        missingMachineForDownload: 'La sessione non contiene informazioni sul dispositivo, quindi il download non può iniziare.',
+        missingMachineForDownload:
+            'La sessione non contiene informazioni sul dispositivo, quindi il download non può iniziare.',
         unknownError: 'Errore sconosciuto',
     },
 
@@ -1645,20 +1828,20 @@ export const it: TranslationStructure = {
         loading: 'Caricamento...',
         emptyDirectory: 'Directory vuota',
         binaryFile: 'File binario',
-        binaryFileHint: 'Impossibile visualizzare l\'anteprima dei file binari',
+        binaryFileHint: "Impossibile visualizzare l'anteprima dei file binari",
         loadingFile: 'Caricamento file...',
         noFilesFound: 'Nessun file trovato',
         backToTree: 'Indietro',
         rootLabel: 'Radice del progetto',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `Il file è troppo grande, vengono visualizzati ${loaded} di ${total}`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `Il file è troppo grande, vengono visualizzati ${loaded} di ${total}`,
     },
 
     fileReferencePicker: {
         title: 'Seleziona file e cartelle',
         searchPlaceholder: 'Cerca file...',
         done: 'Fatto',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? 'Fatto' : `Fatto (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? 'Fatto' : `Fatto (${count})`),
         emptyState: 'Nessun file trovato',
         loading: 'Caricamento file...',
     },
@@ -1667,7 +1850,6 @@ export const it: TranslationStructure = {
         projectFiles: 'Referenza file di progetto',
         localFiles: 'Referenza file locali',
     },
-
 } as const;
 
 export type TranslationsIt = typeof it;

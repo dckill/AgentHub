@@ -26,6 +26,7 @@ describe('machine snapshot sync lifecycle', () => {
             generation: 4,
             assertCurrent: vi.fn(),
             existingMachines: {},
+            getCurrentMachines: () => ({ added: { id: 'added' } as never }),
             existingMachineIdsAtStart: [],
             runRequest: async (_generation, operation) => operation({
                 signal: new AbortController().signal,
@@ -47,9 +48,10 @@ describe('machine snapshot sync lifecycle', () => {
             log: vi.fn(),
         });
 
+        expect(applyMachines.mock.calls[0][0].some((row: { id: string }) => row.id === 'added')).toBe(true);
         expect(setDataKey).toHaveBeenCalledWith('m1', Uint8Array.from([1, 2, 3]));
         expect(applyMachines).toHaveBeenCalledWith(
-            [expect.objectContaining({ id: 'm1' })],
+            [expect.objectContaining({ id: 'm1' }), expect.objectContaining({ id: 'added' })],
             true,
         );
     });

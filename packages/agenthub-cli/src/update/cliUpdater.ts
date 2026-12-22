@@ -1,4 +1,8 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, sep, win32 } from 'node:path';
 import process from 'node:process';
 import crossSpawn from 'cross-spawn';
@@ -12,6 +16,8 @@ import { atomicWritePrivateJson } from '@/utils/atomicPrivateJson';
 const PACKAGE_NAME = '@artsum/agenthub';
 const DEFAULT_REGISTRY_URL = 'https://registry.npmjs.org';
 const INSTALL_TIMEOUT_MS = 5 * 60_000;
+const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+const RELEASE_RETRY_DELAYS_MS = [5_000, 15_000, 40_000, 60_000];
 const MAX_INSTALL_OUTPUT_BYTES = 256 * 1024;
 const EXACT_SEMVER = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
@@ -25,6 +31,8 @@ type ParsedSemver = {
 export type CliRelease = {
   version: string;
   integrity: string;
+  tarball: string;
+  registryUrl: string;
 };
 
 type UpdateRecord = {
@@ -36,7 +44,8 @@ type UpdateRecord = {
 export type CliUpdateDependencies = {
   now: () => number;
   fetchRelease: (version?: string) => Promise<CliRelease>;
-  installVersion: (version: string) => Promise<void>;
+  installRelease: (release: CliRelease) => Promise<void>;
+  verifyInstalled?: (version: string) => Promise<void>;
   canInstall: () => { ok: true } | { ok: false; reason: string };
 };
 
@@ -50,7 +59,7 @@ export type CliUpdateManagerOptions = {
 const registryReleaseSchema = z.object({
   name: z.literal(PACKAGE_NAME),
   version: z.string(),
-  dist: z.object({ integrity: z.string().min(1) }),
+  dist: z.object({ integrity: z.string().min(1), tarball: z.string().url() }),
 });
 
 function parseSemver(version: string): ParsedSemver {
@@ -110,7 +119,7 @@ export async function fetchCliRelease(options: {
   const selector = requestedVersion ?? 'latest';
   const url = `${registryUrl}/${encodeURIComponent(PACKAGE_NAME)}/${encodeURIComponent(selector)}`;
   const response = await fetchImpl(url, {
-    headers: { accept: 'application/json', 'user-agent': `agenthub-cli/${configuration.currentCliVersion}` },
+    headers: { accept: 'application/json', 'cache-control': 'no-cache, no-store', 'user-agent': `agenthub-cli/${configuration.currentCliVersion}` },
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error(`CLI release lookup failed: HTTP ${response.status}`);
@@ -119,7 +128,7 @@ export async function fetchCliRelease(options: {
   if (requestedVersion && actualVersion !== requestedVersion) {
     throw new Error(`Registry returned version ${actualVersion} for requested version ${requestedVersion}`);
   }
-  return { version: actualVersion, integrity: release.dist.integrity };
+  return { version: actualVersion, integrity: release.dist.integrity, tarball: release.dist.tarball, registryUrl };
 }
 
 function defaultInstallCapability(): { ok: true } | { ok: false; reason: string } {
@@ -161,12 +170,54 @@ export function buildCliInstallEnvironment(
   };
 }
 
-export async function installCliVersion(version: string): Promise<void> {
-  const exactVersion = normalizeVersion(version);
-  await new Promise<void>((resolve, reject) => {
-    const child = crossSpawn(resolveNpmExecutable(), [
-      'install', '--global', '--ignore-scripts', '--no-audit', '--no-fund', `${PACKAGE_NAME}@${exactVersion}`,
-    ], {
+export async function installCliRelease(release: CliRelease): Promise<void> {
+  const exactVersion = normalizeVersion(release.version);
+  const registryUrl = new URL(release.registryUrl);
+  if (registryUrl.protocol !== 'https:' && registryUrl.hostname !== 'localhost' && registryUrl.hostname !== '127.0.0.1') {
+    throw new Error('CLI update registry must use HTTPS outside localhost');
+  }
+  const tarball = new URL(release.tarball);
+  if (tarball.protocol !== 'https:' && tarball.hostname !== 'localhost' && tarball.hostname !== '127.0.0.1') {
+    throw new Error('CLI update tarball must use HTTPS outside localhost');
+  }
+  if (!/^sha512-[A-Za-z0-9+/]{86}==$/.test(release.integrity)) throw new Error('Invalid CLI release integrity');
+  // Resolve by exact version so npm can use its content-addressed cache.
+  // A newly visible dist-tag can precede the archive on the registry CDN.
+  const cwd = mkdtempSync(join(tmpdir(), 'agenthub-update-'));
+  const flags = ['--ignore-scripts', '--no-audit', '--no-fund', `--registry=${registryUrl.toString()}`];
+  const deadline = Date.now() + DOWNLOAD_TIMEOUT_MS;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('CLI download timed out');
+      try {
+        await runUpdateNpm(cwd, ['pack', ...flags, attempt ? '--prefer-online' : '--prefer-offline',
+          `${PACKAGE_NAME}@${exactVersion}`], remaining);
+        break;
+      } catch (error) {
+        const delay = RELEASE_RETRY_DELAYS_MS[attempt];
+        if (!delay || Date.now() + delay >= deadline || !(error instanceof Error)
+          || !/\b(?:E404|ETARGET)\b/.test(error.message)) throw error;
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+    const archive = join(cwd, `artsum-agenthub-${exactVersion}.tgz`);
+    const digest = createHash('sha512');
+    for await (const chunk of createReadStream(archive)) digest.update(chunk);
+    if ('sha512-' + digest.digest('base64') !== release.integrity) {
+      throw new Error('CLI release integrity mismatch');
+    }
+    // Never retry the mutating step or run lifecycle scripts from the archive.
+    await runUpdateNpm(cwd, ['install', '--global', ...flags, archive], INSTALL_TIMEOUT_MS);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+function runUpdateNpm(cwd: string, args: string[], timeoutMs: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = crossSpawn(resolveNpmExecutable(), args, {
+      cwd,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: buildCliInstallEnvironment(),
@@ -183,7 +234,7 @@ export async function installCliVersion(version: string): Promise<void> {
     };
     child.stdout?.on('data', collect(stdout));
     child.stderr?.on('data', collect(stderr));
-    const timer = setTimeout(() => child.kill('SIGTERM'), INSTALL_TIMEOUT_MS);
+    const timer = setTimeout(() => child.kill('SIGTERM'), timeoutMs);
     child.on('error', (error) => {
       clearTimeout(timer);
       reject(error);
@@ -195,7 +246,7 @@ export async function installCliVersion(version: string): Promise<void> {
         return;
       }
       const details = Buffer.concat([...stderr, ...stdout]).toString('utf8').trim();
-      reject(new Error(`CLI install failed (code=${code}, signal=${signal})${details ? `: ${details}` : ''}`));
+      reject(new Error(`CLI ${args[0] === 'pack' ? 'download' : 'install'} failed (code=${code}, signal=${signal})${details ? `: ${details}` : ''}`));
     });
   });
 }
@@ -204,7 +255,12 @@ function defaultDependencies(): CliUpdateDependencies {
   return {
     now: Date.now,
     fetchRelease: (version) => fetchCliRelease({ version }),
-    installVersion: installCliVersion,
+    installRelease: installCliRelease,
+    verifyInstalled: async version => {
+      const {stdout} = await promisify(execFile)(process.execPath, [join(projectPath(),'dist','index.mjs'),'--version'],
+        {timeout:15000, windowsHide:true, maxBuffer:256*1024});
+      if (stdout.trim() !== 'agenthub version: ' + version) throw new Error('Installed CLI version mismatch');
+    },
     canInstall: defaultInstallCapability,
   };
 }
@@ -303,7 +359,16 @@ export class CliUpdateManager {
       startedAt: this.dependencies.now(),
       error: undefined,
     });
-    await this.dependencies.installVersion(release.version);
+    await this.dependencies.installRelease(release);
+    try {
+      await this.dependencies.verifyInstalled?.(release.version);
+    } catch (error) {
+      const previous = await this.dependencies.fetchRelease(this.currentVersion);
+      if (previous.version !== this.currentVersion) throw new Error('Unexpected rollback release');
+      await this.dependencies.installRelease(previous);
+      await this.dependencies.verifyInstalled?.(this.currentVersion);
+      throw new Error('CLI startup verification failed; restored ' + this.currentVersion, { cause: error });
+    }
     mkdirSync(dirname(this.stateFile), { recursive: true, mode: 0o700 });
     const record: UpdateRecord = {
       previousVersion: this.currentVersion,

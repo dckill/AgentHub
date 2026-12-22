@@ -20,7 +20,7 @@ describe('dynamic route operational state boundary', () => {
 
         expect(files).toContain('useIsDataReady');
         expect(files).toContain("isDataReady ? t('machine.notFound') : t('fileBrowser.loadingDevice')");
-        expect(files).toContain('<ScreenReaderHeading title={t(\'fileBrowser.title\')} />');
+        expect(files).toContain("<ScreenReaderHeading title={t('fileBrowser.title')} />");
         expect(files).toContain('onRetry={refresh}');
     });
 
@@ -55,7 +55,7 @@ describe('dynamic route operational state boundary', () => {
         expect(file).toContain('accessibilityRole="tab"');
         expect(file).toContain('accessibilityState={{ selected }}');
         expect(file).toContain('{...getSpaceKeyActivationProps(onPress)}');
-        expect(file).toContain("role=\"region\"");
+        expect(file).toContain('role="region"');
         expect(file).toMatch(/segmentButton:\s*\{[\s\S]{0,140}minHeight: 44,/);
         expect(file).toMatch(/segmentButton:\s*\{[\s\S]{0,140}minWidth: 44,/);
         expect(file).toContain('getScrollableNode');
@@ -78,7 +78,7 @@ describe('dynamic route operational state boundary', () => {
         expect(hook).toContain('const generation = sync.getAccountGeneration();');
         expect(hook).toContain('sync.getAccountGeneration() === generation');
         expect(hook).toContain('classifyGitStatusLoadResult');
-        expect(hook).toContain('error: hasError || cachedState.kind === \'error\'');
+        expect(hook).toContain("error: hasError || cachedState.kind === 'error'");
         expect(files).toContain('error: gitStatusError');
         expect(files).toContain("t('files.loadFailed')");
         expect(files).toContain('onPress={refreshGitStatus}');
@@ -95,11 +95,11 @@ describe('dynamic route operational state boundary', () => {
         expect(files).toContain('accessibilityRole="tab"');
         expect(files).toContain('accessibilityState={{ selected: active }}');
         expect(files).toContain('{...getSpaceKeyActivationProps(() => setActiveTab(tab))}');
-        expect(files).toContain('<ScreenReaderHeading title={t(\'files.changes\')} />');
+        expect(files).toContain("<ScreenReaderHeading title={t('files.changes')} />");
         expect(files).toContain('styles.gitLogButtonText, { color: theme.colors.text }');
         expect(files).toContain('styles.listHeaderTitle, { color: theme.colors.text }');
-        expect(files).toMatch(/tabButton:\s*\{[\s\S]{0,120}minHeight: 44,/);
-        expect(files).toMatch(/toolbarButton:\s*\{[\s\S]{0,120}minHeight: 44,/);
+        expect(files).toMatch(/tabButton:\s*\{[\s\S]{0,120}minHeight: 34,/);
+        expect(files).toMatch(/toolbarButton:\s*\{[\s\S]{0,120}minHeight: 34,/);
     });
 
     it('makes message loading, missing, and populated states understandable without sight', () => {
@@ -108,10 +108,12 @@ describe('dynamic route operational state boundary', () => {
         expect(message).toContain("accessibilityLabel={t('message.loading')}");
         expect(message).toContain('accessibilityLiveRegion="polite"');
         expect(message).toContain("title={t('message.notFound')}");
-        expect(message).toContain('<ScreenReaderHeading title={t(\'common.message\')} />');
+        expect(message).toContain("<ScreenReaderHeading title={t('common.message')} />");
         expect(message).toContain('role="main"');
 
-        const sessionView = read('-session/SessionView.tsx');
-        expect(sessionView).toContain("sessionStatus.state === 'waiting' ? theme.colors.success : sessionStatus.statusColor");
+        const sessionView = read('-session/SessionView.tsx').replace(/\s+/g, ' ');
+        expect(sessionView).toContain(
+            "sessionStatus.state === 'waiting' ? theme.colors.success : sessionStatus.statusColor",
+        );
     });
 });

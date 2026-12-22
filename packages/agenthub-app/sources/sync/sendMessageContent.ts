@@ -5,6 +5,7 @@ export type BuildUserMessageContentParams = {
     text: string;
     displayText?: string;
     fileReferences?: string[];
+    imageReferences?: { ref: string; name: string }[];
     sentFrom: string;
     turnOriginDevice: string;
     permissionMode: PermissionModeKey;
@@ -18,6 +19,7 @@ export function buildUserMessageContent({
     text,
     displayText,
     fileReferences,
+    imageReferences,
     sentFrom,
     turnOriginDevice,
     permissionMode,
@@ -40,6 +42,7 @@ export function buildUserMessageContent({
             fallbackModel: null,
             appendSystemPrompt,
             ...(displayText && { displayText }),
+            ...(imageReferences?.length && { imageReferences }),
             ...(fileReferences && fileReferences.length > 0 && { fileReferences }),
         },
     };

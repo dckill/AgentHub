@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PGlite } from "@electric-sql/pglite";
 import { PrismaPGlite } from "pglite-prisma-adapter";
 import * as fs from "fs";
@@ -37,7 +38,7 @@ function findPGliteWasm(): { wasmModule: WebAssembly.Module; fsBundle: Blob } | 
 }
 
 function createClient(): PrismaClient {
-    const provider = process.env.DB_PROVIDER || "postgres";
+    const provider = process.env.DB_PROVIDER ?? (process.env.DATABASE_URL ? "postgres" : "pglite");
 
     if (provider === "pglite") {
         const pgliteDir = process.env.PGLITE_DIR || "./data/pglite";
@@ -51,11 +52,22 @@ function createClient(): PrismaClient {
         return new PrismaClient({ adapter } as any);
     }
 
-    return new PrismaClient();
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+        throw new Error("DATABASE_URL is required when DB_PROVIDER=postgres");
+    }
+    return new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 }
 
 export const db = createClient();
 
 export function getPGlite(): PGlite | null {
     return pgliteInstance;
+}
+
+export async function disconnectDatabase(): Promise<void> {
+    await db.$disconnect();
+    const pglite = pgliteInstance;
+    pgliteInstance = null;
+    await pglite?.close();
 }

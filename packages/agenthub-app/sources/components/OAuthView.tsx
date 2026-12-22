@@ -1,4 +1,4 @@
-import { parseCallbackUrl, generatePKCE, generateState, PKCECodes, ClaudeAuthTokens } from '@/utils/oauth';
+import { isCallbackUrl, parseCallbackUrl, generatePKCE, generateState, PKCECodes, ClaudeAuthTokens } from '@/utils/oauth';
 import * as React from 'react';
 import { ActivityIndicator, Platform, Text, TouchableOpacity, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
@@ -217,7 +217,7 @@ export const OAuthViewRender = React.memo((props: {
         const { url } = navState;
 
         // Parse callback URL
-        const callbackData = parseCallbackUrl(url);
+        const callbackData = parseCallbackUrl(url, props.parameters.redirectUri);
 
         if (callbackData.code && callbackData.state) {
             // Prevent multiple processing
@@ -282,17 +282,15 @@ export const OAuthViewRender = React.memo((props: {
 
     const handleWebViewError = React.useCallback((syntheticEvent: any) => {
         const { nativeEvent } = syntheticEvent;
-        console.error('WebView error:', nativeEvent);
-
-        // Ignore localhost connection errors (expected)
-        if (nativeEvent.url?.includes('localhost')) {
+        // Callback navigation may be intercepted before a page is served.
+        if (isCallbackUrl(nativeEvent.url, props.parameters.redirectUri)) {
             return;
         }
 
         const errorMessage = t('errors.webViewLoadFailed');
         setError(errorMessage);
         props.config.onError?.(errorMessage);
-    }, [props.config]);
+    }, [props.config, props.parameters.redirectUri]);
 
     if (error) {
         return (
@@ -319,7 +317,7 @@ export const OAuthViewRender = React.memo((props: {
                 limitsNavigationsToAppBoundDomains={false}
                 onNavigationStateChange={handleNavigationStateChange}
                 onShouldStartLoadWithRequest={(request) => {
-                    const callbackData = parseCallbackUrl(request.url);
+                    const callbackData = parseCallbackUrl(request.url, props.parameters.redirectUri);
                     if (callbackData.code || callbackData.error) {
                         handleNavigationStateChange({ url: request.url });
                         return false;

@@ -1,3 +1,4 @@
+import replay from '../fixtures/replay.json';
 import { describe, expect, it } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import {
@@ -163,4 +164,8 @@ describe('createEnvelope', () => {
   it('validates role/event compatibility', () => {
     expect(() => createEnvelope('user', { t: 'service', text: 'internal event' })).toThrow();
   });
+});
+
+it('validates every shared session replay envelope', () => {
+    for (const entry of replay) expect(sessionEnvelopeSchema.parse(entry)).toEqual(entry);
 });

@@ -10,13 +10,13 @@ function plural({ count, one, few, many }: { count: number; one: string; few: st
     const n = Math.abs(count);
     const n10 = n % 10;
     const n100 = n % 100;
-    
+
     // Rule: ends in 1 but not 11
     if (n10 === 1 && n100 !== 11) return one;
-    
+
     // Rule: ends in 2-4 but not 12-14
     if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20)) return few;
-    
+
     // Rule: everything else (0, 5-9, 11-19, etc.)
     return many;
 }
@@ -74,9 +74,11 @@ export const ru: TranslationStructure = {
         backAgainToExit: 'Нажмите «Назад» ещё раз, чтобы выйти из AgentHub',
         unknownError: 'Неизвестная ошибка',
         attachmentUploadFailedTitle: 'Не удалось загрузить вложение',
-        attachmentUploadFailedMessage: 'Не удалось безопасно загрузить изображение. Содержимое сохранено; проверьте подключение и повторите попытку.',
+        attachmentUploadFailedMessage:
+            'Не удалось безопасно загрузить изображение. Содержимое сохранено; проверьте подключение и повторите попытку.',
         attachmentUploadPartialTitle: 'Некоторые вложения не загружены',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `Не удалось загрузить изображений: ${count}. Остальные вложения и сообщение отправлены.`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `Не удалось загрузить изображений: ${count}. Остальные вложения и сообщение отправлены.`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `Вложение: ${name}`,
         sessionControlObserver: 'Только чтение: другой устройство управляет сессией',
         sessionControlController: 'Это устройство управляет сессией',
@@ -120,7 +122,8 @@ export const ru: TranslationStructure = {
         developer: 'Разработчик',
         developerTools: 'Инструменты разработчика',
         about: 'О программе',
-        aboutFooter: 'AgentHub — мобильное приложение для работы с Codex и Claude Code. Использует сквозное шифрование, все данные аккаунта хранятся только на вашем устройстве. Не связано с Anthropic.',
+        aboutFooter:
+            'AgentHub — мобильное приложение для работы с Codex и Claude Code. Использует сквозное шифрование, все данные аккаунта хранятся только на вашем устройстве. Не связано с Anthropic.',
         whatsNew: 'Что нового',
         whatsNewSubtitle: 'Посмотреть последние обновления и улучшения',
         reportIssue: 'Сообщить о проблеме',
@@ -156,7 +159,7 @@ export const ru: TranslationStructure = {
         themeDescription: 'Выберите предпочтительную цветовую схему',
         themeOptions: {
             adaptive: 'Адаптивная',
-            light: 'Светлая', 
+            light: 'Светлая',
             dark: 'Тёмная',
         },
         themeDescriptions: {
@@ -167,7 +170,7 @@ export const ru: TranslationStructure = {
         display: 'Отображение',
         displayDescription: 'Управление макетом и интервалами',
         collapseAgentWork: 'Автоматически сворачивать работу агента',
-        collapseAgentWorkDescription: 'После итогового ответа объединяет инструменты, файлы и ход работы в компактную сводку',
+        collapseAgentWorkDescription: 'Группировать вызовы инструментов за ход. Текст и задачи остаются видимыми.',
         inlineToolCalls: 'Встроенные вызовы инструментов',
         inlineToolCallsDescription: 'Отображать вызовы инструментов прямо в сообщениях чата',
         expandTodoLists: 'Развернуть списки задач',
@@ -177,9 +180,11 @@ export const ru: TranslationStructure = {
         showLineNumbersInToolViews: 'Показывать номера строк в представлениях инструментов',
         showLineNumbersInToolViewsDescription: 'Отображать номера строк в различиях представлений инструментов',
         wrapLinesInDiffs: 'Перенос строк в различиях',
-        wrapLinesInDiffsDescription: 'Переносить длинные строки вместо горизонтальной прокрутки в представлениях различий',
+        wrapLinesInDiffsDescription:
+            'Переносить длинные строки вместо горизонтальной прокрутки в представлениях различий',
         diffStyle: 'Вид сравнения',
-        diffStyleDescription: 'Показывать различия в одну колонку (unified) или рядом (split). Режим split доступен только на web.',
+        diffStyleDescription:
+            'Показывать различия в одну колонку (unified) или рядом (split). Режим split доступен только на web.',
         diffStyleOptions: {
             unified: 'Unified',
             split: 'Split',
@@ -215,7 +220,8 @@ export const ru: TranslationStructure = {
         chatWorkspaceTitle: 'Рабочая область AgentHub',
         chatWorkspaceSubtitle: 'Предпросмотр чата Amber Crystal',
         chatUserPrompt: 'Проверь аутентификацию при входе',
-        chatAgentReview: 'Проверю текущую реализацию, особенно session.verify() и обновление учётных данных в middleware.',
+        chatAgentReview:
+            'Проверю текущую реализацию, особенно session.verify() и обновление учётных данных в middleware.',
         chatEdit: 'Изменить',
         chatPlanMode: 'Включён режим планирования',
         chatAnalysisComplete: 'Анализ завершён',
@@ -240,7 +246,8 @@ export const ru: TranslationStructure = {
     settingsFeatures: {
         // Features settings screen
         experiments: 'Эксперименты',
-        experimentsDescription: 'Включить экспериментальные функции, которые всё ещё разрабатываются. Эти функции могут быть нестабильными или изменяться без предупреждения.',
+        experimentsDescription:
+            'Включить экспериментальные функции, которые всё ещё разрабатываются. Эти функции могут быть нестабильными или изменяться без предупреждения.',
         experimentalFeatures: 'Экспериментальные функции',
         experimentalFeaturesEnabled: 'Экспериментальные функции включены',
         experimentalFeaturesDisabled: 'Используются только стабильные функции',
@@ -257,7 +264,8 @@ export const ru: TranslationStructure = {
         hideInactiveSessions: 'Скрывать неактивные сессии',
         hideInactiveSessionsSubtitle: 'Показывать в списке только активные чаты',
         privacy: 'Конфиденциальность',
-        privacyDescription: 'Полностью отключает всю аналитику и телеметрию. Никакие данные не будут отправляться в сервисы отслеживания.',
+        privacyDescription:
+            'Полностью отключает всю аналитику и телеметрию. Никакие данные не будут отправляться в сервисы отслеживания.',
         disableAnalytics: 'Отключить аналитику',
         analyticsDisabled: 'Вся аналитика и телеметрия отключены',
         analyticsEnabled: 'Анонимная аналитика использования активна',
@@ -294,16 +302,13 @@ export const ru: TranslationStructure = {
         sessionDeletedDescription: 'Эта сессия была окончательно удалена',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field} должно быть от ${min} до ${max}`,
         retryIn: ({ seconds }: { seconds: number }) =>
             `Повторить через ${seconds} ${plural({ count: seconds, one: 'секунду', few: 'секунды', many: 'секунд' })}`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (Ошибка ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) => 
-            `Не удалось отключить ${service}`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (Ошибка ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `Не удалось отключить ${service}`,
         connectServiceFailed: ({ service }: { service: string }) =>
             `Не удалось подключить ${service}. Пожалуйста, попробуйте снова.`,
         searchFailed: 'Поиск не удался. Пожалуйста, попробуйте снова.',
@@ -447,14 +452,14 @@ export const ru: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: 'История сессий',
         empty: 'Сессии не найдены',
         today: 'Сегодня',
         yesterday: 'Вчера',
-        daysAgo: ({ count }: { count: number }) => `${count} ${plural({ count, one: 'день', few: 'дня', many: 'дней' })} назад`,
+        daysAgo: ({ count }: { count: number }) =>
+            `${count} ${plural({ count, one: 'день', few: 'дня', many: 'дней' })} назад`,
         viewAll: 'Посмотреть все сессии',
     },
 
@@ -473,7 +478,8 @@ export const ru: TranslationStructure = {
         failedToConnectToServer: 'Не удалось подключиться к серверу',
         currentlyUsingCustomServer: 'Сейчас используется пользовательский сервер',
         customServerUrlLabel: 'URL пользовательского сервера',
-        advancedFeatureFooter: 'Это расширенная функция. Изменяйте сервер только если знаете, что делаете. Вам нужно будет выйти и войти снова после изменения серверов.'
+        advancedFeatureFooter:
+            'Это расширенная функция. Изменяйте сервер только если знаете, что делаете. Вам нужно будет выйти и войти снова после изменения серверов.',
     },
 
     sessionInfo: {
@@ -507,10 +513,12 @@ export const ru: TranslationStructure = {
         resumeSessionSubtitle: 'Возобновить этот сеанс на том же устройстве',
         resumeSessionSameMachineOnly: 'Этот сеанс можно возобновить только на устройстве, где он был запущен.',
         resumeSessionMachineOffline: 'Устройство не в сети. Возобновление доступно, только когда оно подключено.',
-        resumeSessionNeedsAgentHubAgent: 'На этом устройстве возобновление недоступно. Выполните `agenthub-agent auth login`, чтобы включить его.',
+        resumeSessionNeedsAgentHubAgent:
+            'На этом устройстве возобновление недоступно. Выполните `agenthub-agent auth login`, чтобы включить его.',
         resumeSessionMissingMachine: 'У сеанса отсутствуют метаданные устройства, поэтому его нельзя возобновить.',
         resumeSessionMissingBackendId: 'У сеанса нет идентификатора Claude или Codex, необходимого для возобновления.',
-        resumeSessionUnexpectedDirectoryPrompt: 'При возобновлении нельзя создавать каталоги. Запустите сеанс вручную из исходного пути.',
+        resumeSessionUnexpectedDirectoryPrompt:
+            'При возобновлении нельзя создавать каталоги. Запустите сеанс вручную из исходного пути.',
         killSessionSubtitle: 'Немедленно завершить сессию',
         archiveSessionSubtitle: 'Остановить и убрать из текущей рабочей области. Сессия останется в архивных.',
         lifecycleStopping: 'Остановка локального процесса…',
@@ -533,13 +541,19 @@ export const ru: TranslationStructure = {
         thinkingSince: 'Думает с',
         cliVersion: 'Версия CLI',
         cliVersionOutdated: 'Требуется обновление CLI',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `Установлена версия ${currentVersion}. Обновите до ${requiredVersion} или новее`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `Установлена версия ${currentVersion}. Обновите до ${requiredVersion} или новее`,
         updateCliInstructions: 'Пожалуйста, выполните npm install -g @artsum/agenthub@latest',
         deleteSession: 'Удалить сессию навсегда',
         deleteSessionSubtitle: 'Удалить эту сессию и все сообщения. Это нельзя отменить.',
         deleteSessionConfirm: 'Удалить сессию навсегда?',
-        deleteSessionWarning: 'Это действие нельзя отменить. Все сообщения и данные, связанные с этой сессией, будут удалены навсегда.',
+        deleteSessionWarning:
+            'Это действие нельзя отменить. Все сообщения и данные, связанные с этой сессией, будут удалены навсегда.',
         failedToDeleteSession: 'Не удалось удалить сессию навсегда',
         sessionDeleted: 'Сессия успешно удалена',
         worktreeCleanupTitle: 'Удалить Worktree?',
@@ -553,7 +567,8 @@ export const ru: TranslationStructure = {
             `Запустить новый сеанс для слияния ветки "${branch}" в текущую ветку? Claude разрешит конфликты слияния.`,
         mergeWorktreeFailed: 'Не удалось запустить сеанс слияния',
         mergeWorktreeArchiveTitle: 'Убрать и очистить?',
-        mergeWorktreeArchiveMessage: 'Сеанс слияния запущен. Убрать этот сеанс из рабочей области и удалить файлы Worktree?',
+        mergeWorktreeArchiveMessage:
+            'Сеанс слияния запущен. Убрать этот сеанс из рабочей области и удалить файлы Worktree?',
         mergeWorktreeArchiveConfirm: 'Убрать и удалить файлы',
         mergeWorktreeArchiveCancel: 'Оставить сеанс',
         removeWorktree: 'Удалить Worktree',
@@ -563,7 +578,8 @@ export const ru: TranslationStructure = {
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `Context: ${used} of ${total} tokens (${percent}%)`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `Context: ${used} of ${total} tokens (${percent}%)`,
             limitFiveHour: '5-hour limit',
             limitSevenDay: '7-day limit',
             limitRemaining: ({ percent }: { percent: number }) => `${percent}% left`,
@@ -620,7 +636,6 @@ export const ru: TranslationStructure = {
         status: 'Статус',
     },
 
-
     status: {
         connected: 'подключено',
         connecting: 'подключение',
@@ -630,6 +645,27 @@ export const ru: TranslationStructure = {
         offline: 'offline',
         lastSeen: ({ time }: { time: string }) => `в сети ${time}`,
         permissionRequired: 'требуется разрешение',
+        promptRetained: 'Session created. Your message is saved here. Retry to send it.',
+        searchSessions: 'Search sessions or projects',
+        noMatches: 'No matching sessions',
+        pin: 'Pin in project',
+        unpin: 'Unpin',
+        family: 'Related sessions',
+        parent: 'Parent',
+        sibling: 'Sibling',
+        child: 'Child',
+        sharedWorkspace: 'Shared working directory',
+        workspaceWarning:
+            'Another agent is working here. Continue in the same directory or cancel to choose a worktree.',
+        blockedSend: 'Delivery paused',
+        retrySend: 'Waiting to retry',
+        queuedSend: 'Pending messages',
+        discardSend: 'Remove this message and its attachments from the send queue?',
+        actionSaved: 'Action saved',
+        confirmOnline: 'Confirm in session details when connected.',
+        sessionChanged: 'Session changed. Review the latest messages first.',
+        needsAnswer: 'Ожидает ответа',
+        loadEarlier: 'Загрузить предыдущие сообщения',
         activeNow: 'Активен сейчас',
         unknown: 'неизвестно',
     },
@@ -651,20 +687,29 @@ export const ru: TranslationStructure = {
 
     time: {
         justNow: 'только что',
-        minutesAgo: ({ count }: { count: number }) => `${count} ${plural({ count, one: 'минуту', few: 'минуты', many: 'минут' })} назад`,
-        hoursAgo: ({ count }: { count: number }) => `${count} ${plural({ count, one: 'час', few: 'часа', many: 'часов' })} назад`,
+        minutesAgo: ({ count }: { count: number }) =>
+            `${count} ${plural({ count, one: 'минуту', few: 'минуты', many: 'минут' })} назад`,
+        hoursAgo: ({ count }: { count: number }) =>
+            `${count} ${plural({ count, one: 'час', few: 'часа', many: 'часов' })} назад`,
     },
 
     session: {
         inputPlaceholder: 'Введите сообщение...',
         inactiveArchived: 'Эта сессия неактивна.',
         resumeFromTerminal: 'Чтобы возобновить её из терминала:',
-        permissionHint: 'Разрешения отображаются только в терминале. Сбросьте или отправьте сообщение для управления из приложения.',
+        permissionHint:
+            'Разрешения отображаются только в терминале. Сбросьте или отправьте сообщение для управления из приложения.',
         noCommandOutput: '[Команда выполнена без вывода]',
         sandboxed: '(песочница)',
         newSessionPlaceholder: 'Над чем вы хотите поработать?',
+        existingDraftTitle: 'Есть черновик',
+        existingDraftHint: 'Сначала завершите текущий черновик.',
+        historyDraftIntro: 'Предыдущий диалог приведён для справки. Дождись новых указаний.',
+        historyDraftHint: 'Проверьте недавние сообщения в новом черновике перед отправкой.',
+        startFromHistory: 'Начать из истории',
         importOfficialTitle: 'Перехват сеанса компьютера',
-        importOfficialDescription: 'Импортируем диалог, восстанавливаем контекст и синхронизируем текущее состояние. Сеанс будет недоступен до завершения.',
+        importOfficialDescription:
+            'Импортируем диалог, восстанавливаем контекст и синхронизируем текущее состояние. Сеанс будет недоступен до завершения.',
         forkSession: 'Fork complete session',
         duplicateSession: 'Fork from a message',
         duplicateMessageHint: 'Long press to create a branch from this message',
@@ -732,7 +777,8 @@ export const ru: TranslationStructure = {
         context: {
             remaining: ({ percent }: { percent: number }) => `Осталось ${percent}%`,
             compactConfirmTitle: 'Сжать контекст?',
-            compactConfirmMessage: 'Текущая история разговора будет сведена в краткое содержание, чтобы освободить контекст. После сжатия сеанс продолжится.',
+            compactConfirmMessage:
+                'Текущая история разговора будет сведена в краткое содержание, чтобы освободить контекст. После сжатия сеанс продолжится.',
             compactConfirmAction: 'Сжать',
         },
         suggestion: {
@@ -745,7 +791,8 @@ export const ru: TranslationStructure = {
 
     machineLauncher: {
         showLess: 'Показать меньше',
-        showAll: ({ count }: { count: number }) => `Показать все (${count} ${plural({ count, one: 'путь', few: 'пути', many: 'путей' })})`,
+        showAll: ({ count }: { count: number }) =>
+            `Показать все (${count} ${plural({ count, one: 'путь', few: 'пути', many: 'путей' })})`,
         enterCustomPath: 'Ввести свой путь',
         offlineUnableToSpawn: 'Невозможно создать сессию, машина offline',
     },
@@ -753,7 +800,8 @@ export const ru: TranslationStructure = {
     homeOverview: {
         eyebrow: 'Состояние пространства',
         title: 'Ваше удалённое рабочее пространство',
-        subtitle: 'Продолжайте недавнюю работу, проверяйте устройства или запускайте сфокусированную сессию, сохраняя мобильный интерфейс лёгким.',
+        subtitle:
+            'Продолжайте недавнюю работу, проверяйте устройства или запускайте сфокусированную сессию, сохраняя мобильный интерфейс лёгким.',
         loading: 'Загрузка рабочего пространства…',
         deviceHealth: 'Состояние устройств',
         deviceHealthDescription: 'Доступность устройств, подключённых к этой учётной записи.',
@@ -822,7 +870,8 @@ export const ru: TranslationStructure = {
         takeOverComputerSession: 'Перехватить',
         hideComputerSession: 'Убрать из области',
         endActiveSessions: 'Завершить активные сессии',
-        endActiveSessionsConfirm: ({ count }: { count: number }) => `Завершить ${count} активные сессии в этом проекте?`,
+        endActiveSessionsConfirm: ({ count }: { count: number }) =>
+            `Завершить ${count} активные сессии в этом проекте?`,
         noActiveSessions: 'В этом проекте нет активных сессий',
         hideProject: 'Скрыть проект',
         hideProjectConfirm: ({ activeCount, officialCount }: { activeCount: number; officialCount: number }) =>
@@ -850,13 +899,15 @@ export const ru: TranslationStructure = {
 
     toolGroup: {
         editedFile: 'Изменённый файл',
-        editedFiles: ({ count }: { count: number }) => count === 1 ? 'Изменён 1 файл' : `Изменено файлов: ${count}`,
-        readFiles: ({ count }: { count: number }) => count === 1 ? 'Прочитан 1 файл' : `Прочитано файлов: ${count}`,
-        ranCommands: ({ count }: { count: number }) => count === 1 ? 'Выполнена 1 команда' : `Выполнено команд: ${count}`,
-        searched: ({ count }: { count: number }) => count === 1 ? 'Выполнен 1 поиск' : `Выполнено поисков: ${count}`,
-        fetchedUrls: ({ count }: { count: number }) => count === 1 ? 'Получен 1 URL' : `Получено URL: ${count}`,
-        ranTasks: ({ count }: { count: number }) => count === 1 ? 'Выполнена 1 задача' : `Выполнено задач: ${count}`,
-        usedTools: ({ count }: { count: number }) => count === 1 ? 'Использован 1 инструмент' : `Использовано инструментов: ${count}`,
+        editedFiles: ({ count }: { count: number }) => (count === 1 ? 'Изменён 1 файл' : `Изменено файлов: ${count}`),
+        readFiles: ({ count }: { count: number }) => (count === 1 ? 'Прочитан 1 файл' : `Прочитано файлов: ${count}`),
+        ranCommands: ({ count }: { count: number }) =>
+            count === 1 ? 'Выполнена 1 команда' : `Выполнено команд: ${count}`,
+        searched: ({ count }: { count: number }) => (count === 1 ? 'Выполнен 1 поиск' : `Выполнено поисков: ${count}`),
+        fetchedUrls: ({ count }: { count: number }) => (count === 1 ? 'Получен 1 URL' : `Получено URL: ${count}`),
+        ranTasks: ({ count }: { count: number }) => (count === 1 ? 'Выполнена 1 задача' : `Выполнено задач: ${count}`),
+        usedTools: ({ count }: { count: number }) =>
+            count === 1 ? 'Использован 1 инструмент' : `Использовано инструментов: ${count}`,
         workedFor: ({ duration }: { duration: string }) => `Время работы: ${duration}`,
         errors: ({ count }: { count: number }) => `Ошибок: ${count}`,
     },
@@ -878,10 +929,12 @@ export const ru: TranslationStructure = {
         },
         taskView: {
             initializing: 'Инициализация агента...',
-            moreTools: ({ count }: { count: number }) => `+${count} ещё ${plural({ count, one: 'инструмент', few: 'инструмента', many: 'инструментов' })}`,
+            moreTools: ({ count }: { count: number }) =>
+                `+${count} ещё ${plural({ count, one: 'инструмент', few: 'инструмента', many: 'инструментов' })}`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `${completed}/${total} выполнено · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `${completed}/${total} выполнено · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `Задачи ${completed}/${total}`,
             statusCompleted: 'Выполнено',
             statusInProgress: 'В процессе',
@@ -920,28 +973,45 @@ export const ru: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `Поиск(шаблон: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `Поиск(путь: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `Получение URL(адрес: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `Редактирование блокнота(файл: ${path}, режим: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `Редактирование блокнота(файл: ${path}, режим: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `Список задач(количество: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Веб-поиск(запрос: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(шаблон: ${pattern})`,
-            multiEditEdits: ({ path, count }: { path: string; count: number }) => `${path} (${count} ${plural({ count, one: 'правка', few: 'правки', many: 'правок' })})`,
+            multiEditEdits: ({ path, count }: { path: string; count: number }) =>
+                `${path} (${count} ${plural({ count, one: 'правка', few: 'правки', many: 'правок' })})`,
             readingFile: ({ file }: { file: string }) => `Чтение ${file}`,
             writingFile: ({ file }: { file: string }) => `Запись ${file}`,
             modifyingFile: ({ file }: { file: string }) => `Изменение ${file}`,
-            modifyingFiles: ({ count }: { count: number }) => `Изменение ${count} ${plural({ count, one: 'файла', few: 'файлов', many: 'файлов' })}`,
+            modifyingFiles: ({ count }: { count: number }) =>
+                `Изменение ${count} ${plural({ count, one: 'файла', few: 'файлов', many: 'файлов' })}`,
             modifyingMultipleFiles: ({ file, count }: { file: string; count: number }) => `${file} и ещё ${count}`,
             showingDiff: 'Показ изменений',
         },
         askUserQuestion: {
             submit: 'Отправить ответ',
-            multipleQuestions: ({ count }: { count: number }) => `${count} ${plural({ count, one: 'вопрос', few: 'вопроса', many: 'вопросов' })}`,
+            multipleQuestions: ({ count }: { count: number }) =>
+                `${count} ${plural({ count, one: 'вопрос', few: 'вопроса', many: 'вопросов' })}`,
             other: 'Другое',
             otherDescription: 'Введите свой ответ',
             otherPlaceholder: 'Введите ваш ответ...',
-        }
+        },
     },
 
-    sideChat: { panelTitle: 'Боковые чаты', allFiles: 'Все файлы', newChat: 'Новый боковой чат', startButton: 'Начать боковой чат', creating: 'Создание…', unavailable: 'Эту сессию нельзя разветвить, пока машина отключена или метаданные провайдера недоступны.', emptyTitle: 'Боковых чатов пока нет', emptySubtitle: 'Начните изолированный разговор с сохранением контекста родительской сессии без записи в её историю.', close: 'Закрыть боковой чат', expand: 'Открыть боковой чат на весь экран', defaultTitle: ({ index }: { index: number }) => `Боковой чат ${index}` },
+    sideChat: {
+        panelTitle: 'Боковые чаты',
+        allFiles: 'Все файлы',
+        newChat: 'Новый боковой чат',
+        startButton: 'Начать боковой чат',
+        creating: 'Создание…',
+        unavailable: 'Эту сессию нельзя разветвить, пока машина отключена или метаданные провайдера недоступны.',
+        emptyTitle: 'Боковых чатов пока нет',
+        emptySubtitle:
+            'Начните изолированный разговор с сохранением контекста родительской сессии без записи в её историю.',
+        close: 'Закрыть боковой чат',
+        expand: 'Открыть боковой чат на весь экран',
+        defaultTitle: ({ index }: { index: number }) => `Боковой чат ${index}`,
+    },
     files: {
         addPanel: 'Add workbench panel',
         loadFailed: 'Не удалось загрузить изменения. Проверьте подключение и повторите попытку.',
@@ -951,7 +1021,8 @@ export const ru: TranslationStructure = {
         searchPlaceholder: 'Поиск файлов...',
         searchPlaceholderCompact: 'Поиск',
         detachedHead: 'отделённый HEAD',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `${staged} подготовлено • ${unstaged} не подготовлено`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `${staged} подготовлено • ${unstaged} не подготовлено`,
         notRepo: 'Не является git-репозиторием',
         notUnderGit: 'Эта папка не находится под управлением git',
         searching: 'Поиск файлов...',
@@ -967,6 +1038,8 @@ export const ru: TranslationStructure = {
         binaryFile: 'Бинарный файл',
         cannotDisplayBinary: 'Невозможно отобразить содержимое бинарного файла',
         diff: 'Различия',
+        expandContext: 'Больше контекста',
+        ignoreWhitespace: 'Игнорировать пробелы',
         file: 'Файл',
         source: 'Исходный код',
         preview: 'Предпросмотр',
@@ -974,7 +1047,8 @@ export const ru: TranslationStructure = {
         noChanges: 'Нет изменений для отображения',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `Показано ${loaded} из ${total}`,
         largeFileTitle: 'Большой файл',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} занимает примерно ${size}. Загрузка полного файла может занять некоторое время.`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} занимает примерно ${size}. Загрузка полного файла может занять некоторое время.`,
         largeFileConfirm: 'Загрузить весь файл',
         largeFileCancel: 'Не сейчас',
         largeFileSkipped: 'Файл не загружен',
@@ -1034,7 +1108,8 @@ export const ru: TranslationStructure = {
         hash: 'Хеш',
         parents: 'Родительские коммиты',
         refs: 'Ссылки',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `Открыть сведения о коммите ${subject}, ${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `Открыть сведения о коммите ${subject}, ${hash}`,
         gitLogEmpty: 'Пока нет коммитов',
         gitGraphEmpty: 'Нет данных графа веток',
         // Success messages
@@ -1068,20 +1143,24 @@ export const ru: TranslationStructure = {
         tapToDisconnect: 'Нажмите для отключения',
         server: 'Сервер',
         backup: 'Резервная копия',
-        backupDescription: 'Ваш секретный ключ - единственный способ восстановить ваш аккаунт. Сохраните его в безопасном месте, например в менеджере паролей.',
+        backupDescription:
+            'Ваш секретный ключ - единственный способ восстановить ваш аккаунт. Сохраните его в безопасном месте, например в менеджере паролей.',
         secretKey: 'Секретный ключ',
         tapToReveal: 'Нажмите для показа',
         tapToHide: 'Нажмите для скрытия',
         secretKeyLabel: 'СЕКРЕТНЫЙ КЛЮЧ (НАЖМИТЕ ДЛЯ КОПИРОВАНИЯ)',
         secretKeyCopied: 'Секретный ключ скопирован в буфер обмена. Сохраните его в безопасном месте!',
         secretKeyCopiedTemporarily: 'Ключ восстановления скопирован. Он будет удалён из буфера обмена через 30 секунд.',
-        secretKeyMobileOnly: 'В целях безопасности ключ восстановления можно показать или скопировать только в приложении iOS или Android.',
-        secretKeyDeviceAuthRequired: 'Настройте Face ID, отпечаток пальца или аутентификацию устройства перед доступом к ключу.',
+        secretKeyMobileOnly:
+            'В целях безопасности ключ восстановления можно показать или скопировать только в приложении iOS или Android.',
+        secretKeyDeviceAuthRequired:
+            'Настройте Face ID, отпечаток пальца или аутентификацию устройства перед доступом к ключу.',
         secretKeyAuthenticate: 'Подтвердите личность для доступа к ключу восстановления',
         secretKeyAuthFailed: 'Аутентификация устройства не выполнена. Ключ остаётся скрытым.',
         secretKeyCopyFailed: 'Не удалось скопировать секретный ключ',
         privacy: 'Конфиденциальность',
-        privacyDescription: 'Помогите улучшить приложение, поделившись анонимными данными об использовании. Никакая личная информация не собирается.',
+        privacyDescription:
+            'Помогите улучшить приложение, поделившись анонимными данными об использовании. Никакая личная информация не собирается.',
         analytics: 'Аналитика',
         analyticsDisabled: 'Данные не передаются',
         analyticsEnabled: 'Анонимные данные об использовании передаются',
@@ -1092,7 +1171,8 @@ export const ru: TranslationStructure = {
 
         // Push Notifications
         pushNotifications: 'Push-уведомления',
-        pushNotificationsFooter: 'Показывает все push-токены, зарегистрированные на вашем аккаунте. Нажмите на старый токен, чтобы удалить его.',
+        pushNotificationsFooter:
+            'Показывает все push-токены, зарегистрированные на вашем аккаунте. Нажмите на старый токен, чтобы удалить его.',
         pushPermission: 'Разрешение',
         pushPermLoading: 'Загрузка',
         pushPermUnavailable: 'Недоступно',
@@ -1103,7 +1183,8 @@ export const ru: TranslationStructure = {
         pushPermSubUnsupported: 'Разрешения на push-уведомления управляются только на мобильных устройствах.',
         pushPermSubGranted: 'Это устройство может получать push-уведомления.',
         pushPermSubCanAskAgain: 'Системный запрос можно показать снова из приложения.',
-        pushPermSubIOSDenied: 'Система больше не покажет запрос разрешения. Откройте настройки системы, чтобы включить уведомления.',
+        pushPermSubIOSDenied:
+            'Система больше не покажет запрос разрешения. Откройте настройки системы, чтобы включить уведомления.',
         pushRequestPermission: 'Запросить разрешение снова',
         pushRequestPermSubtitleUnsupported: 'Разрешения на push-уведомления доступны только на iPhone и Android.',
         pushRequestPermSubtitleCanAsk: 'Повторно показывает системный запрос разрешения.',
@@ -1112,7 +1193,8 @@ export const ru: TranslationStructure = {
         pushReregisterSubtitle: 'Получает текущий Expo-токен и регистрирует его заново.',
         pushCurrentToken: ({ token }: { token: string }) => `Текущий токен ${token}`,
         pushTokensTitle: ({ count }: { count: number }) => `Зарегистрированные токены (${count})`,
-        pushTokensFooter: 'Метаданные текущего устройства берутся с этого телефона. Старые токены используют отпечаток токена и серверные метки времени.',
+        pushTokensFooter:
+            'Метаданные текущего устройства берутся с этого телефона. Старые токены используют отпечаток токена и серверные метки времени.',
         pushNoTokens: 'Нет зарегистрированных push-токенов',
         pushNoTokensSubtitle: 'Когда это устройство будет зарегистрировано, оно появится здесь.',
         pushThisDevice: 'Это устройство',
@@ -1123,7 +1205,8 @@ export const ru: TranslationStructure = {
         pushTokenLabel: ({ token }: { token: string }) => `Токен: ${token}`,
         pushSuccessEnabled: 'Push-уведомления включены для этого устройства.',
         pushOpenSettings: 'Открыть настройки',
-        pushOpenedSettingsMsg: 'Система больше не будет показывать запрос разрешения, поэтому AgentHub открыл настройки.',
+        pushOpenedSettingsMsg:
+            'Система больше не будет показывать запрос разрешения, поэтому AgentHub открыл настройки.',
         pushPermNotGranted: 'Разрешение на push-уведомления не предоставлено.',
         pushNotEnabledYet: 'Push-уведомления ещё не включены для этого устройства.',
         pushTokenRefreshed: 'Push-токен этого устройства обновлён.',
@@ -1170,12 +1253,15 @@ export const ru: TranslationStructure = {
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: 'Требуется веб-браузер',
-        webBrowserRequiredDescription: 'Ссылки подключения терминала можно открывать только в веб-браузере по соображениям безопасности. Используйте сканер QR-кодов или откройте эту ссылку на компьютере.',
+        webBrowserRequiredDescription:
+            'Ссылки подключения терминала можно открывать только в веб-браузере по соображениям безопасности. Используйте сканер QR-кодов или откройте эту ссылку на компьютере.',
         processingConnection: 'Обработка подключения...',
         invalidConnectionLink: 'Неверная ссылка подключения',
-        invalidConnectionLinkDescription: 'Ссылка подключения отсутствует или неверна. Проверьте URL и попробуйте снова.',
+        invalidConnectionLinkDescription:
+            'Ссылка подключения отсутствует или неверна. Проверьте URL и попробуйте снова.',
         connectTerminal: 'Подключить терминал',
-        terminalRequestDescription: 'Терминал запрашивает подключение к вашему аккаунту AgentHub. Это позволит терминалу безопасно отправлять и получать сообщения.',
+        terminalRequestDescription:
+            'Терминал запрашивает подключение к вашему аккаунту AgentHub. Это позволит терминалу безопасно отправлять и получать сообщения.',
         connectionDetails: 'Детали подключения',
         publicKey: 'Публичный ключ',
         encryption: 'Шифрование',
@@ -1184,8 +1270,10 @@ export const ru: TranslationStructure = {
         connecting: 'Подключение...',
         reject: 'Отклонить',
         security: 'Безопасность',
-        securityFooter: 'Эта ссылка подключения была безопасно обработана в вашем браузере и никогда не отправлялась на сервер. Ваши личные данные останутся в безопасности, и только вы можете расшифровать сообщения.',
-        securityFooterDevice: 'Это подключение было безопасно обработано на вашем устройстве и никогда не отправлялось на сервер. Ваши личные данные останутся в безопасности, и только вы можете расшифровать сообщения.',
+        securityFooter:
+            'Эта ссылка подключения была безопасно обработана в вашем браузере и никогда не отправлялась на сервер. Ваши личные данные останутся в безопасности, и только вы можете расшифровать сообщения.',
+        securityFooterDevice:
+            'Это подключение было безопасно обработано на вашем устройстве и никогда не отправлялось на сервер. Ваши личные данные останутся в безопасности, и только вы можете расшифровать сообщения.',
         clientSideProcessing: 'Обработка на стороне клиента',
         linkProcessedLocally: 'Ссылка обработана локально в браузере',
         linkProcessedOnDevice: 'Ссылка обработана локально на устройстве',
@@ -1203,15 +1291,14 @@ export const ru: TranslationStructure = {
         developerModeDisabled: 'Режим разработчика отключен',
         disconnectGithub: 'Отключить GitHub',
         disconnectGithubConfirm: 'Вы уверены, что хотите отключить аккаунт GitHub?',
-        disconnectService: ({ service }: { service: string }) => 
-            `Отключить ${service}`,
-        disconnectServiceConfirm: ({ service }: { service: string }) => 
+        disconnectService: ({ service }: { service: string }) => `Отключить ${service}`,
+        disconnectServiceConfirm: ({ service }: { service: string }) =>
             `Вы уверены, что хотите отключить ${service} от вашего аккаунта?`,
         disconnect: 'Отключить',
         failedToConnectTerminal: 'Не удалось подключить терминал',
         cameraPermissionsRequiredToConnectTerminal: 'Для подключения терминала требуется доступ к камере',
         failedToLinkDevice: 'Не удалось связать устройство',
-        cameraPermissionsRequiredToScanQr: 'Для сканирования QR-кодов требуется доступ к камере'
+        cameraPermissionsRequiredToScanQr: 'Для сканирования QR-кодов требуется доступ к камере',
     },
 
     navigation: {
@@ -1236,18 +1323,19 @@ export const ru: TranslationStructure = {
         enjoyingApp: 'Нравится приложение?',
         feedbackPrompt: 'Мы будем рады вашему отзыву!',
         yesILoveIt: 'Да, мне нравится!',
-        notReally: 'Не совсем'
+        notReally: 'Не совсем',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label} скопировано в буфер обмена`
+        copiedToClipboard: ({ label }: { label: string }) => `${label} скопировано в буфер обмена`,
     },
 
     machine: {
         notFound: 'Машина не найдена',
         offlineUnableToSpawn: 'Запуск отключен: машина offline',
-        offlineHelp: '• Убедитесь, что компьютер online\n• Выполните `agenthub daemon status` для диагностики\n• Используете последнюю версию CLI? Обновите командой `npm install -g @artsum/agenthub@latest`',
+        offlineHelp:
+            '• Убедитесь, что компьютер online\n• Выполните `agenthub daemon status` для диагностики\n• Используете последнюю версию CLI? Обновите командой `npm install -g @artsum/agenthub@latest`',
         launchNewSessionInDirectory: 'Запустить новую сессию в папке',
         statusAndProperties: 'Статус и свойства',
         systemResources: 'Системные ресурсы',
@@ -1291,16 +1379,20 @@ export const ru: TranslationStructure = {
         back: 'Назад',
         dangerZone: 'Опасная зона',
         delete: 'Удалить машину',
-        deleteFooter: 'Удаляет машину из вашего аккаунта. История сессий сохраняется, но вы больше не сможете запускать новые сессии на ней.',
+        deleteFooter:
+            'Удаляет машину из вашего аккаунта. История сессий сохраняется, но вы больше не сможете запускать новые сессии на ней.',
         deleteConfirmTitle: 'Удалить эту машину?',
-        deleteConfirmMessage: 'Машина будет удалена из вашего аккаунта. История сессий сохраняется, но вы больше не сможете запускать новые сессии, пока не подключите демон заново.',
+        deleteConfirmMessage:
+            'Машина будет удалена из вашего аккаунта. История сессий сохраняется, но вы больше не сможете запускать новые сессии, пока не подключите демон заново.',
         deleteFailed: 'Не удалось удалить машину.',
         stopDaemonTitle: 'Остановить демон?',
-        stopDaemonMessage: 'Новые сеансы на этом устройстве нельзя будет запускать, пока вы снова не запустите демон на компьютере. Текущие сеансы продолжат работу.',
+        stopDaemonMessage:
+            'Новые сеансы на этом устройстве нельзя будет запускать, пока вы снова не запустите демон на компьютере. Текущие сеансы продолжат работу.',
         daemonStopped: 'Демон остановлен',
         stopDaemonFailed: 'Не удалось остановить демон. Возможно, он не запущен.',
         renameTitle: 'Переименовать устройство',
-        renameMessage: 'Задайте устройству собственное имя. Оставьте поле пустым, чтобы использовать имя хоста по умолчанию.',
+        renameMessage:
+            'Задайте устройству собственное имя. Оставьте поле пустым, чтобы использовать имя хоста по умолчанию.',
         renamePlaceholder: 'Введите имя устройства',
         renameSuccess: 'Устройство переименовано',
         renameFailed: 'Не удалось переименовать устройство',
@@ -1313,11 +1405,13 @@ export const ru: TranslationStructure = {
         ungrouped: 'Без группы',
         newGroup: 'Новая группа',
         enterGroupName: 'Введите название группы',
-        noUngroupedDevices: 'Нет устройств без группы. Нажмите и удерживайте устройство, чтобы переместить его между группами.',
+        noUngroupedDevices:
+            'Нет устройств без группы. Нажмите и удерживайте устройство, чтобы переместить его между группами.',
         groupName: 'Название группы',
         renameGroup: 'Переименовать группу',
         deleteGroup: 'Удалить группу',
-        deleteGroupConfirm: ({ name }: { name: string }) => `Удалить группу "${name}"? Устройства будут перемещены в «Без группы».`,
+        deleteGroupConfirm: ({ name }: { name: string }) =>
+            `Удалить группу "${name}"? Устройства будут перемещены в «Без группы».`,
         moveToGroup: 'Переместить в группу',
         groupAlreadyExists: 'Группа с таким названием уже существует.',
         emptyGroup: 'Пустая группа',
@@ -1345,7 +1439,7 @@ export const ru: TranslationStructure = {
         permissions: {
             yesForSession: 'Да, и не спрашивать для этой сессии',
             stopAndExplain: 'Остановить и объяснить, что делать',
-        }
+        },
     },
 
     claude: {
@@ -1355,13 +1449,14 @@ export const ru: TranslationStructure = {
             yesAllowEverything: 'Да, разрешить всё в этой сессии',
             yesForTool: 'Да, больше не спрашивать для этого инструмента',
             noTellClaude: 'Нет, дать обратную связь',
-        }
+        },
     },
 
     settingsLanguage: {
         // Language settings screen
         title: 'Язык',
-        description: 'Выберите предпочтительный язык интерфейса приложения. Настройки синхронизируются на всех ваших устройствах.',
+        description:
+            'Выберите предпочтительный язык интерфейса приложения. Настройки синхронизируются на всех ваших устройствах.',
         currentLanguage: 'Текущий язык',
         automatic: 'Автоматически',
         automaticSubtitle: 'Определять по настройкам устройства',
@@ -1398,7 +1493,8 @@ export const ru: TranslationStructure = {
         unavailableDescription: 'Сначала настройте доверенный HTTPS-источник для публикации.',
         createFailed: 'Не удалось создать защищённую ссылку. Повторите попытку.',
         linkCopied: 'Защищённая ссылка скопирована в буфер обмена.',
-        linkReadyCopyFailed: 'Ссылка создана, но устройство не смогло поделиться ею или скопировать её. Отзовите её в разделе «Общие ссылки» и повторите попытку.',
+        linkReadyCopyFailed:
+            'Ссылка создана, но устройство не смогло поделиться ею или скопировать её. Отзовите её в разделе «Общие ссылки» и повторите попытку.',
         empty: 'Общих ссылок пока нет',
         active: 'Активна',
         expired: 'Срок истёк',
@@ -1415,7 +1511,6 @@ export const ru: TranslationStructure = {
         invalidKey: 'Не удалось расшифровать ссылку. Убедитесь, что она скопирована полностью.',
     },
 
-
     markdown: {
         // Markdown copy functionality
         codeCopied: 'Код скопирован',
@@ -1431,7 +1526,7 @@ export const ru: TranslationStructure = {
             const n = Math.abs(count);
             const n10 = n % 10;
             const n100 = n % 100;
-            
+
             if (n10 === 1 && n100 !== 11) {
                 return `${count} артефакт`;
             }
@@ -1489,13 +1584,16 @@ export const ru: TranslationStructure = {
         cacheReuse: 'Повторное использование кэша',
         tokenMix: 'Распределение токенов',
         tokenMixSubtitle: ({ total }: { total: string }) => `${total} токенов по типам`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `Активно ${active} из ${buckets} интервалов`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `Активно ${active} из ${buckets} интервалов`,
         axisTokens: 'Ось Y: токены',
         axisTime: 'Ось X: время',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `Записей: ${reports} · вход ${input} · выход ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `Записей: ${reports} · вход ${input} · выход ${output}`,
         modelGuideButton: 'Показать руководство по использованию моделей',
         modelSubtitle: ({ count }: { count: number }) => `Моделей в рейтинге: ${count}`,
-        modelGuide: 'Каждая строка соответствует модели, записанной для агента. Процент показывает её долю за выбранный период, а цветная полоса — распределение входных, кэшированных, выходных токенов и токенов рассуждения.',
+        modelGuide:
+            'Каждая строка соответствует модели, записанной для агента. Процент показывает её долю за выбранный период, а цветная полоса — распределение входных, кэшированных, выходных токенов и токенов рассуждения.',
         noModelData: 'Данные по моделям пока не записаны',
         unrecordedModel: 'Модель не указана',
         modelShare: ({ share }: { share: string }) => `${share} за период`,
@@ -1592,7 +1690,8 @@ export const ru: TranslationStructure = {
         invalidUrl: 'Неверный URL',
         enterValidUrl: 'Пожалуйста, введите корректный URL',
         remoteLogServer: 'Удалённый сервер логов',
-        remoteLogDescription: 'Отправляет ВЕСЬ вывод консоли как незашифрованный текст через HTTP на этот URL. Используйте локальный IP вашего Mac (напр. http://192.168.1.5:8787). Запустите "yarn app-logs" на Mac для приёма. Очистите для отключения.',
+        remoteLogDescription:
+            'Отправляет ВЕСЬ вывод консоли как незашифрованный текст через HTTP на этот URL. Используйте локальный IP вашего Mac (напр. http://192.168.1.5:8787). Запустите "yarn app-logs" на Mac для приёма. Очистите для отключения.',
         remoteLoggingDisabled: 'Удалённое логирование отключено. Перезапустите приложение.',
         logServerUpdated: 'URL сервера логов обновлён. Перезапустите приложение.',
         off: 'Выкл',
@@ -1601,36 +1700,99 @@ export const ru: TranslationStructure = {
     },
 
     transferManager: {
-        title: 'Передача файлов', machineTitle: ({ machine }) => `${machine} · Передача файлов`, management: 'Управление передачами',
-        devices: 'Устройства', currentDevice: 'Текущее устройство', allDevices: 'Все устройства',
-        filterAll: 'Все', filterActive: 'Активные', filterFailed: 'С ошибкой', filterPaused: 'Приостановленные', filterCompleted: 'Завершённые',
-        statusQueued: 'В очереди', statusDownloading: 'Загрузка', statusPaused: 'Приостановлено', statusCompleted: 'Завершено', statusFailed: 'Ошибка', statusCancelled: 'Отменено',
+        title: 'Передача файлов',
+        machineTitle: ({ machine }) => `${machine} · Передача файлов`,
+        management: 'Управление передачами',
+        devices: 'Устройства',
+        currentDevice: 'Текущее устройство',
+        allDevices: 'Все устройства',
+        filterAll: 'Все',
+        filterActive: 'Активные',
+        filterFailed: 'С ошибкой',
+        filterPaused: 'Приостановленные',
+        filterCompleted: 'Завершённые',
+        statusQueued: 'В очереди',
+        statusDownloading: 'Загрузка',
+        statusPaused: 'Приостановлено',
+        statusCompleted: 'Завершено',
+        statusFailed: 'Ошибка',
+        statusCancelled: 'Отменено',
         streamRetry: ({ attempt, total }) => `Соединение прервано. Повтор ${attempt}/${total}`,
-        systemAuthorizedDirectory: 'Каталог, разрешённый системой', appPrivateDirectory: 'Закрытый каталог загрузок приложения',
-        setupDirectoryTitle: 'Настроить каталог загрузок', setupDirectoryMessage: 'Разрешённый системой каталог загрузок не настроен. При загрузке сейчас файл будет сохранён в закрытом каталоге приложения, который файловые менеджеры Android обычно не могут открыть. Сначала выберите каталог по умолчанию.',
-        setupDirectoryCancel: 'Не сейчас', setupDirectoryConfirm: 'Выбрать каталог',
-        notCompleted: 'Не завершено', authorizedDirectory: 'Каталог, разрешённый системой',
-        noFileHandler: 'На устройстве нет приложения, способного открыть этот файл.', fileNotDownloaded: 'Загрузка файла ещё не завершена.', cannotOpenFile: 'Не удалось открыть файл', unknownError: 'Неизвестная ошибка',
-        directoryUnavailable: 'Каталог пока недоступен.', cannotOpenDirectory: 'Не удалось открыть каталог',
-        privateDirectoryUnsupported: 'Файловые менеджеры Android обычно не могут просматривать приватный каталог загрузок приложения. Откройте загруженный файл напрямую или перед загрузкой выберите разрешённый системой каталог в меню справа вверху.',
+        systemAuthorizedDirectory: 'Каталог, разрешённый системой',
+        appPrivateDirectory: 'Закрытый каталог загрузок приложения',
+        setupDirectoryTitle: 'Настроить каталог загрузок',
+        setupDirectoryMessage:
+            'Разрешённый системой каталог загрузок не настроен. При загрузке сейчас файл будет сохранён в закрытом каталоге приложения, который файловые менеджеры Android обычно не могут открыть. Сначала выберите каталог по умолчанию.',
+        setupDirectoryCancel: 'Не сейчас',
+        setupDirectoryConfirm: 'Выбрать каталог',
+        notCompleted: 'Не завершено',
+        authorizedDirectory: 'Каталог, разрешённый системой',
+        noFileHandler: 'На устройстве нет приложения, способного открыть этот файл.',
+        fileNotDownloaded: 'Загрузка файла ещё не завершена.',
+        cannotOpenFile: 'Не удалось открыть файл',
+        unknownError: 'Неизвестная ошибка',
+        directoryUnavailable: 'Каталог пока недоступен.',
+        cannotOpenDirectory: 'Не удалось открыть каталог',
+        privateDirectoryUnsupported:
+            'Файловые менеджеры Android обычно не могут просматривать приватный каталог загрузок приложения. Откройте загруженный файл напрямую или перед загрузкой выберите разрешённый системой каталог в меню справа вверху.',
         noDirectoryHandler: 'На устройстве нет файлового менеджера, способного открыть этот каталог.',
-        pauseDownload: 'Приостановить загрузку', resumeDownload: 'Возобновить загрузку', openFile: 'Открыть файл', cancelDownload: 'Отменить загрузку', removeTransfer: 'Удалить передачу',
-        deleteRecordAndFile: 'Удалить запись и файл', deleteRecord: 'Удалить запись', removeTitle: 'Удалить запись о передаче?', removeDescription: 'Запись о передаче будет удалена из списка.',
-        deleteLocalFile: 'Также удалить локальный файл', deleteLocalFileHint: 'Этот выбор будет сохранён для следующего раза. Удалённый файл нельзя восстановить.', noLocalFile: 'У этой задачи нет завершённого локального файла, который можно удалить.',
-        detailTitle: 'Сведения о передаче', file: 'Файл', status: 'Состояние', device: 'Устройство', remotePath: 'Удалённый путь', localPath: 'Локальный путь', progress: 'Ход выполнения', error: 'Ошибка', createdAt: 'Создано', updatedAt: 'Обновлено',
-        openDirectory: 'Открыть каталог', close: 'Закрыть',
-        authorizedDirectoryDescription: 'Этот каталог разрешён системой Android. Завершённые загрузки будут сохраняться здесь.',
-        privateDirectoryDescription: 'По умолчанию используется приватный каталог загрузок приложения, не требующий дополнительных разрешений. В этом меню можно выбрать каталог, разрешённый системой.',
-        defaultLocation: 'Папка загрузки по умолчанию', unavailableLocalDirectory: 'На этой платформе локальный каталог файлов недоступен.',
-        unsupportedDirectoryTitle: 'На этой платформе нельзя выбрать каталог загрузки', unsupportedDirectoryMessage: 'Будет использоваться приватный каталог загрузок приложения.',
-        locationUpdated: 'Папка загрузки обновлена', locationUpdatedMessage: ({ label }) => `${label}\nЗавершённые загрузки будут сохраняться в этом разрешённом каталоге.`, cannotSetDirectory: 'Не удалось задать каталог загрузки',
-        restorePrivateTitle: 'Вернуть приватный каталог загрузок?', restorePrivateMessage: 'Новые загрузки будут сохраняться в приватном каталоге. Существующие файлы не будут перемещены.', restore: 'Вернуть',
-        nothingToClear: 'Нет завершённых задач для очистки.', clearCompletedTitle: 'Очистить завершённые задачи?',
-        clearCompletedMessage: ({ count }) => `Из списка будет удалено завершённых записей: ${count}. Загруженные файлы удалены не будут.`, clear: 'Очистить',
-        deleteLocalFailed: 'Не удалось удалить локальный файл', showDefaultLocation: 'Расположение', openDefaultLocation: 'Открыть папку',
-        chooseDefaultLocation: 'Выбрать папку', chooseDefaultLocationAndroid: 'Выбрать (Android)', restorePrivateDirectory: 'Личная папка',
-        clearCompleted: 'Очистить завершённые', clearCompletedCount: ({ count }) => `Очистить завершённые (${count})`,
-        noTasks: 'Нет задач передачи', noTasksSubtitle: 'Удалённые загрузки из файлового браузера появятся здесь.', cancelDownloadTitle: 'Отменить загрузку?', keepDownload: 'Продолжить загрузку',
+        pauseDownload: 'Приостановить загрузку',
+        resumeDownload: 'Возобновить загрузку',
+        openFile: 'Открыть файл',
+        cancelDownload: 'Отменить загрузку',
+        removeTransfer: 'Удалить передачу',
+        deleteRecordAndFile: 'Удалить запись и файл',
+        deleteRecord: 'Удалить запись',
+        removeTitle: 'Удалить запись о передаче?',
+        removeDescription: 'Запись о передаче будет удалена из списка.',
+        deleteLocalFile: 'Также удалить локальный файл',
+        deleteLocalFileHint: 'Этот выбор будет сохранён для следующего раза. Удалённый файл нельзя восстановить.',
+        noLocalFile: 'У этой задачи нет завершённого локального файла, который можно удалить.',
+        detailTitle: 'Сведения о передаче',
+        file: 'Файл',
+        status: 'Состояние',
+        device: 'Устройство',
+        remotePath: 'Удалённый путь',
+        localPath: 'Локальный путь',
+        progress: 'Ход выполнения',
+        error: 'Ошибка',
+        createdAt: 'Создано',
+        updatedAt: 'Обновлено',
+        openDirectory: 'Открыть каталог',
+        close: 'Закрыть',
+        authorizedDirectoryDescription:
+            'Этот каталог разрешён системой Android. Завершённые загрузки будут сохраняться здесь.',
+        privateDirectoryDescription:
+            'По умолчанию используется приватный каталог загрузок приложения, не требующий дополнительных разрешений. В этом меню можно выбрать каталог, разрешённый системой.',
+        defaultLocation: 'Папка загрузки по умолчанию',
+        unavailableLocalDirectory: 'На этой платформе локальный каталог файлов недоступен.',
+        unsupportedDirectoryTitle: 'На этой платформе нельзя выбрать каталог загрузки',
+        unsupportedDirectoryMessage: 'Будет использоваться приватный каталог загрузок приложения.',
+        locationUpdated: 'Папка загрузки обновлена',
+        locationUpdatedMessage: ({ label }) =>
+            `${label}\nЗавершённые загрузки будут сохраняться в этом разрешённом каталоге.`,
+        cannotSetDirectory: 'Не удалось задать каталог загрузки',
+        restorePrivateTitle: 'Вернуть приватный каталог загрузок?',
+        restorePrivateMessage:
+            'Новые загрузки будут сохраняться в приватном каталоге. Существующие файлы не будут перемещены.',
+        restore: 'Вернуть',
+        nothingToClear: 'Нет завершённых задач для очистки.',
+        clearCompletedTitle: 'Очистить завершённые задачи?',
+        clearCompletedMessage: ({ count }) =>
+            `Из списка будет удалено завершённых записей: ${count}. Загруженные файлы удалены не будут.`,
+        clear: 'Очистить',
+        deleteLocalFailed: 'Не удалось удалить локальный файл',
+        showDefaultLocation: 'Расположение',
+        openDefaultLocation: 'Открыть папку',
+        chooseDefaultLocation: 'Выбрать папку',
+        chooseDefaultLocationAndroid: 'Выбрать (Android)',
+        restorePrivateDirectory: 'Личная папка',
+        clearCompleted: 'Очистить завершённые',
+        clearCompletedCount: ({ count }) => `Очистить завершённые (${count})`,
+        noTasks: 'Нет задач передачи',
+        noTasksSubtitle: 'Удалённые загрузки из файлового браузера появятся здесь.',
+        cancelDownloadTitle: 'Отменить загрузку?',
+        keepDownload: 'Продолжить загрузку',
     },
 
     fileBrowser: {
@@ -1640,7 +1802,8 @@ export const ru: TranslationStructure = {
         noTransfers: 'Передач пока нет',
         noTransfersSubtitle: 'Загрузки из файлового браузера появятся здесь.',
         viewAllTransfers: 'Показать все передачи',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `${active} активных · ${failed} с ошибкой · ${paused} приостановлено`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `${active} активных · ${failed} с ошибкой · ${paused} приостановлено`,
         failedTasks: 'Задачи с ошибкой',
         downloadingTasks: 'Загрузка',
         pausedTasks: 'Приостановленные задачи',
@@ -1653,11 +1816,22 @@ export const ru: TranslationStructure = {
         view: 'Открыть',
         fileInfoTitle: 'Информация о файле',
         unknown: 'Неизвестно',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `Имя: ${name}\nПуть: ${path}\nРазмер: ${size}\nИзменён: ${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `Имя: ${name}\nПуть: ${path}\nРазмер: ${size}\nИзменён: ${modified}`,
         copyPath: 'Копировать путь',
         deleteRemoteFile: 'Удалить удалённый файл',
         deleteTitle: 'Удалить удалённый файл?',
-        deleteMessage: ({ path }: { path: string }) => `Файл будет удалён с устройства:\n${path}\n\nЭто действие нельзя отменить.`,
+        deleteMessage: ({ path }: { path: string }) =>
+            `Файл будет удалён с устройства:\n${path}\n\nЭто действие нельзя отменить.`,
         deleteFailed: 'Не удалось удалить удалённый файл.',
         deviceOffline: 'Устройство не в сети',
         deviceOfflineMessage: 'Для просмотра файлов удалённый daemon AgentHub должен быть в сети.',
@@ -1680,15 +1854,15 @@ export const ru: TranslationStructure = {
         noFilesFound: 'Файлы не найдены',
         backToTree: 'Назад',
         rootLabel: 'Корень проекта',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `Файл слишком большой, отображается ${loaded} из ${total}`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `Файл слишком большой, отображается ${loaded} из ${total}`,
     },
 
     fileReferencePicker: {
         title: 'Выбор файлов и папок',
         searchPlaceholder: 'Поиск файлов...',
         done: 'Готово',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? 'Готово' : `Готово (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? 'Готово' : `Готово (${count})`),
         emptyState: 'Файлы не найдены',
         loading: 'Загрузка файлов...',
     },
@@ -1697,7 +1871,6 @@ export const ru: TranslationStructure = {
         projectFiles: 'Ссылка на файлы проекта',
         localFiles: 'Ссылка на локальные файлы',
     },
-
 } as const;
 
 export type TranslationsRu = typeof ru;

@@ -15,6 +15,7 @@ describe('linux daemon systemd service', () => {
         });
 
         expect(service).toContain('KillMode=process');
+        expect(service).toContain('Restart=on-failure');
         expect(service).toContain(
             'ExecStart=/usr/bin/node --no-warnings --no-deprecation /opt/agenthub/dist/index.mjs daemon start-sync',
         );

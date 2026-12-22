@@ -3,12 +3,19 @@ import { QRAuthKeyPair } from './authQRStart';
 import { decryptBox } from '@/encryption/libsodium';
 import { publicHttpClient } from '@/sync/publicHttpClient';
 
+export class PairingResponseError extends Error {}
+
 export interface AuthCredentials {
     secret: Uint8Array;
     token: string;
 }
 
-export async function authQRWait(keypair: QRAuthKeyPair, onProgress?: (dots: number) => void, shouldCancel?: () => boolean, signal?: AbortSignal): Promise<AuthCredentials | null> {
+export async function authQRWait(
+    keypair: QRAuthKeyPair,
+    onProgress?: (dots: number) => void,
+    shouldCancel?: () => boolean,
+    signal?: AbortSignal,
+): Promise<AuthCredentials | null> {
     let dots = 0;
 
     while (true) {
@@ -16,30 +23,36 @@ export async function authQRWait(keypair: QRAuthKeyPair, onProgress?: (dots: num
             return null;
         }
 
-        try {
-            const response = await publicHttpClient.request<{ state: string; token: string; response: string }>('/v1/auth/account/request', {
+        const response = await publicHttpClient.request<{ state: string; token: string; response: string }>(
+            '/v1/auth/account/request',
+            {
                 method: 'POST',
                 signal,
-                body: { publicKey: encodeBase64(keypair.publicKey), pollingSecret: encodeBase64(keypair.pollingSecret) },
+                body: {
+                    publicKey: encodeBase64(keypair.publicKey),
+                    pollingSecret: encodeBase64(keypair.pollingSecret),
+                },
                 idempotent: true,
-            });
+            },
+        );
 
-            if (response.data.state === 'authorized') {
+        if (signal?.aborted || shouldCancel?.()) return null;
+        if (response.data.state === 'authorized') {
+            try {
                 const token = response.data.token as string;
                 const encryptedResponse = decodeBase64(response.data.response);
-                
+
                 const decrypted = decryptBox(encryptedResponse, keypair.secretKey);
                 if (decrypted) {
                     return {
                         secret: decrypted,
-                        token: token
+                        token: token,
                     };
-                } else {
-                    return null;
                 }
+            } catch {
+                // Report only the failed stage. Pairing data must stay private.
             }
-        } catch {
-            return null;
+            throw new PairingResponseError();
         }
 
         // Call progress callback if provided
@@ -49,6 +62,6 @@ export async function authQRWait(keypair: QRAuthKeyPair, onProgress?: (dots: num
         dots++;
 
         // Wait 1 second before next check
-        await new Promise(resolve => setTimeout(resolve, 1000));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
     }
 }

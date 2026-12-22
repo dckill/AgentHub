@@ -47,6 +47,8 @@ describe('codexThreadFork', () => {
 
     it('forks the full Codex thread without rollback when no cut point is requested', async () => {
         const client = {
+            supportsRollback:true,
+            readThread: vi.fn().mockResolvedValue({thread: threadWithTurns}),
             forkThread: vi.fn().mockResolvedValue({ threadId: 'thread-forked', model: 'gpt-test', thread: { id: 'thread-forked', turns: [] } }),
             rollbackThread: vi.fn(),
             injectItems: vi.fn(),
@@ -65,8 +67,10 @@ describe('codexThreadFork', () => {
 
     it('forks, rolls back from the selected Codex user message, then re-injects that prompt', async () => {
         const client = {
-            forkThread: vi.fn().mockResolvedValue({ threadId: 'thread-forked', model: 'gpt-test', thread: threadWithTurns }),
-            rollbackThread: vi.fn().mockResolvedValue({ thread: { id: 'thread-forked', turns: threadWithTurns.turns.slice(0, 2) } }),
+            supportsRollback: true,
+            readThread: vi.fn().mockResolvedValue({thread: threadWithTurns}),
+            forkThread: vi.fn().mockResolvedValue({ threadId: 'thread-forked', model: 'gpt-test', thread: {...threadWithTurns,id:"thread-forked"} }),
+            rollbackThread: vi.fn().mockResolvedValue({ thread: { id: 'thread-forked', turns: threadWithTurns.turns.slice(0, 1) } }),
             injectItems: vi.fn().mockResolvedValue({}),
         };
 
@@ -90,7 +94,8 @@ describe('codexThreadFork', () => {
 
     it('fails duplicate instead of silently returning a full fork when the selected Codex item is absent', async () => {
         const client = {
-            forkThread: vi.fn().mockResolvedValue({ threadId: 'thread-forked', model: 'gpt-test', thread: threadWithTurns }),
+            readThread: vi.fn().mockResolvedValue({thread: threadWithTurns}),
+            forkThread: vi.fn().mockResolvedValue({ threadId: 'thread-forked', model: 'gpt-test', thread: {...threadWithTurns,id:"thread-forked"} }),
             rollbackThread: vi.fn(),
             injectItems: vi.fn(),
         };

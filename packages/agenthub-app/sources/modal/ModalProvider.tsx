@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useCallback } from 'react';
 import { ModalState, ModalConfig, ModalContextValue } from './types';
 import { Modal } from './ModalManager';
+import { BaseModal } from './components/BaseModal';
 import { WebAlertModal } from './components/WebAlertModal';
 import { WebPromptModal } from './components/WebPromptModal';
 import { CustomModal } from './components/CustomModal';
@@ -18,46 +19,82 @@ export function useModal() {
 
 export function ModalProvider({ children }: { children: React.ReactNode }) {
     const [state, setState] = useState<ModalState>({
-        modals: []
+        modals: [],
     });
 
     const generateId = useCallback(() => {
         return Date.now().toString(36) + Math.random().toString(36).substr(2);
     }, []);
 
-    const showModal = useCallback((config: Omit<ModalConfig, 'id'>): string => {
-        const id = generateId();
-        const modalConfig: ModalConfig = { ...config, id } as ModalConfig;
-        
-        setState(prev => ({
-            modals: [...prev.modals, modalConfig]
-        }));
-        
-        return id;
-    }, [generateId]);
-
-    const hideModal = useCallback((id: string) => {
-        setState(prev => ({
-            modals: prev.modals.filter(modal => modal.id !== id)
-        }));
+    // Event handlers can run twice before React commits the first close.
+    const pending = React.useRef<ModalConfig[]>([]);
+    const publish = useCallback((modals: ModalConfig[]) => {
+        pending.current = modals;
+        setState({ modals });
     }, []);
 
+    const showModal = useCallback(
+        (config: Omit<ModalConfig, 'id'>): string => {
+            const next = { ...config, id: generateId() } as ModalConfig;
+            const stack = [...pending.current];
+            // Custom sheets can open nested dialogs. Queue standard dialogs above
+            // the same sheet without interrupting the active text input.
+            let index = stack.length;
+            while (index > 0 && stack[index - 1].type !== 'custom') {
+                const other = stack[--index];
+                if (
+                    next.type === 'alert' &&
+                    other.type === 'alert' &&
+                    next.title === other.title &&
+                    next.message === other.message &&
+                    next.buttons?.length === 1 &&
+                    other.buttons?.length === 1 &&
+                    !next.buttons[0].onPress &&
+                    !other.buttons[0].onPress &&
+                    next.buttons[0].text === other.buttons[0].text &&
+                    next.buttons[0].style === other.buttons[0].style
+                ) {
+                    return other.id;
+                }
+            }
+            stack.splice(index, 0, next);
+            publish(stack);
+            return next.id;
+        },
+        [generateId, publish],
+    );
+
+    const finish = useCallback(
+        (id: string, result?: string | boolean | null) => {
+            const modal = pending.current.find((item) => item.id === id);
+            if (!modal) return false;
+            publish(pending.current.filter((item) => item.id !== id));
+            if (modal.type === 'confirm') Modal.resolveConfirm(id, result === true);
+            if (modal.type === 'prompt') Modal.resolvePrompt(id, typeof result === 'string' ? result : null);
+            return true;
+        },
+        [publish],
+    );
+
+    const hideModal = useCallback(
+        (id: string) => {
+            finish(id);
+        },
+        [finish],
+    );
     const hideAllModals = useCallback(() => {
-        setState({ modals: [] });
-    }, []);
-
-    const dismissModal = useCallback((modal: ModalConfig) => {
-        if (modal.type === 'confirm') Modal.resolveConfirm(modal.id, false);
-        else if (modal.type === 'prompt') Modal.resolvePrompt(modal.id, null);
-        hideModal(modal.id);
-    }, [hideModal]);
+        const stack = pending.current;
+        publish([]);
+        for (const item of stack) {
+            if (item.type === 'confirm') Modal.resolveConfirm(item.id, false);
+            if (item.type === 'prompt') Modal.resolvePrompt(item.id, null);
+        }
+    }, [publish]);
 
     const dismissTopModal = useCallback(() => {
-        const currentModal = state.modals[state.modals.length - 1];
-        if (!currentModal) return false;
-        dismissModal(currentModal);
-        return true;
-    }, [dismissModal, state.modals]);
+        const top = pending.current[pending.current.length - 1];
+        return top ? finish(top.id) : false;
+    }, [finish]);
 
     // Initialize ModalManager with functions
     useModalManagerInitializerEffect(() => {
@@ -69,7 +106,7 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
         showModal,
         hideModal,
         hideAllModals,
-        dismissTopModal
+        dismissTopModal,
     };
 
     const currentModal = state.modals[state.modals.length - 1];
@@ -77,42 +114,40 @@ export function ModalProvider({ children }: { children: React.ReactNode }) {
     return (
         <ModalContext.Provider value={contextValue}>
             {children}
-            {currentModal && (
-                <>
-                    {currentModal.type === 'alert' && (
-                        <WebAlertModal
-                            config={currentModal}
-                            onClose={() => hideModal(currentModal.id)}
-                        />
-                    )}
-                    {currentModal.type === 'confirm' && (
-                        <WebAlertModal
-                            config={currentModal}
-                            onClose={() => hideModal(currentModal.id)}
-                            onConfirm={(value) => {
-                                Modal.resolveConfirm(currentModal.id, value);
-                                hideModal(currentModal.id);
-                            }}
-                        />
-                    )}
-                    {currentModal.type === 'prompt' && (
-                        <WebPromptModal
-                            config={currentModal}
-                            onClose={() => hideModal(currentModal.id)}
-                            onConfirm={(value) => {
-                                Modal.resolvePrompt(currentModal.id, value);
-                                hideModal(currentModal.id);
-                            }}
-                        />
-                    )}
-                    {currentModal.type === 'custom' && (
-                        <CustomModal
-                            config={currentModal}
-                            onClose={() => hideModal(currentModal.id)}
-                        />
-                    )}
-                </>
-            )}
+            {currentModal &&
+                (currentModal.type === 'custom' ? (
+                    <CustomModal
+                        key={currentModal.id}
+                        config={currentModal}
+                        onClose={() => hideModal(currentModal.id)}
+                    />
+                ) : (
+                    <BaseModal
+                        visible={true}
+                        accessibilityLabel={currentModal.title}
+                        onClose={() => hideModal(currentModal.id)}
+                        closeOnBackdrop={false}
+                        hasInput={currentModal.type === 'prompt'}
+                    >
+                        {currentModal.type === 'prompt' ? (
+                            <WebPromptModal
+                                key={currentModal.id}
+                                config={currentModal}
+                                onConfirm={(value) => finish(currentModal.id, value)}
+                            />
+                        ) : (
+                            <WebAlertModal
+                                key={currentModal.id}
+                                config={currentModal}
+                                onSelect={(index) => {
+                                    if (finish(currentModal.id, index === 1) && currentModal.type === 'alert') {
+                                        currentModal.buttons?.[index]?.onPress?.();
+                                    }
+                                }}
+                            />
+                        )}
+                    </BaseModal>
+                ))}
         </ModalContext.Provider>
     );
 }

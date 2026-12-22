@@ -17,7 +17,7 @@ export type CodexTransportResponse = {
 
 export type CodexTransportServerRequest = {
     kind: 'server-request';
-    id: number;
+    id: number | string;
     method: string;
     params?: unknown;
 };
@@ -63,6 +63,12 @@ export function parseCodexTransportLine(line: string): ParsedCodexTransportLine 
 
     const id = value.id;
     const method = value.method;
+
+    // Outbound requests use numeric ids, but inbound requests are provider-owned.
+    if (typeof id === 'string' && typeof method === 'string' && method.length > 0
+        && !hasOwn(value, 'result') && !hasOwn(value, 'error')) {
+        return { kind: 'server-request', id, method, ...(hasOwn(value, 'params') ? { params: value.params } : {}) };
+    }
 
     if (typeof id === 'number' && Number.isFinite(id)) {
         if (hasOwn(value, 'result') || hasOwn(value, 'error')) {

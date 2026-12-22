@@ -4,7 +4,7 @@ const { spawnSync } = require('node:child_process');
 
 const COVERAGE_KEYS = ['statements', 'lines', 'branches', 'functions'];
 
-function checkAppCoverageBaseline({ baseline, actualCoverage, actualInventory }) {
+function checkAppCoverageBaseline({ baseline, actualCoverage, actualInventory, files = {} }) {
   const issues = [];
   for (const key of COVERAGE_KEYS) {
     if (actualCoverage[key] < baseline.coverage[key]) {
@@ -29,6 +29,11 @@ function checkAppCoverageBaseline({ baseline, actualCoverage, actualInventory })
       expected: baseline.tests,
       actual: actualInventory.tests,
     });
+  }
+  for (const [file, entry] of Object.entries(files)) {
+    if (file !== 'total' && entry.lines.total > 0 && entry.lines.covered === 0) {
+      issues.push({ code: 'uncovered-file', file });
+    }
   }
   return issues;
 }
@@ -65,7 +70,7 @@ function verifyAppCoverageBaseline(repoRoot = path.resolve(__dirname, '..')) {
     baseline,
     actualCoverage,
     actualInventory,
-    issues: checkAppCoverageBaseline({ baseline, actualCoverage, actualInventory }),
+    issues: checkAppCoverageBaseline({ baseline, actualCoverage, actualInventory, files: summary }),
   };
 }
 

@@ -73,3 +73,13 @@ en1 1500 <Link#5> 11:22:33:44:55:66 8 0 4000 4 0 2000 0`)).toEqual({
     ]))).toEqual({ receivedBytes: 13_000, sentBytes: 5_000 });
   });
 });
+
+it('shares simultaneous device polls and releases the sample once settled', async () => {
+  const { collectSystemMetrics } = await import('./systemMetrics');
+  const batch = Array.from({length:16}, () => collectSystemMetrics());
+  const results = await Promise.all(batch);
+  expect(new Set(batch).size).toBe(1);
+  expect(new Set(results.map(item => item.sampledAt)).size).toBe(1);
+  const next = await collectSystemMetrics();
+  expect(next.sampledAt).toBeGreaterThan(results[0].sampledAt);
+});

@@ -10,6 +10,7 @@ export interface SessionEncryptionData {
   encryptionKey: Uint8Array;
   encryptionVariant: 'legacy' | 'dataKey';
   seq: number;
+  runnerEpoch?: number;
   metadataVersion: number;
   agentStateVersion: number;
 }
@@ -20,6 +21,8 @@ export interface SessionEncryptionData {
 export interface TrackedSession {
   startedBy: 'daemon' | string;
   agentHubSessionId?: string;
+  requestedMirror?: string;
+  requestedResume?: string;
   agenthubSessionMetadataFromLocalWebhook?: Metadata;
   encryption?: SessionEncryptionData;
   pid: number;

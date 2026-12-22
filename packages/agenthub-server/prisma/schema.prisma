@@ -3,7 +3,7 @@
 
 generator client {
     provider        = "prisma-client-js"
-    previewFeatures = ["metrics", "relationJoins", "driverAdapters"]
+    previewFeatures = ["relationJoins"]
 }
 
 generator json {
@@ -12,7 +12,6 @@ generator json {
 
 datasource db {
     provider = "postgresql"
-    url      = env("DATABASE_URL")
 }
 
 //
@@ -60,6 +59,13 @@ model AuthToken {
     keyVersion Int
     expiresAt  DateTime
     revokedAt  DateTime?
+    refreshTokenHash String?   @unique
+    refreshExpiresAt DateTime?
+    // A short-lived, encrypted receipt makes refresh rotation recoverable when
+    // the HTTP response is lost after the database transaction commits.
+    rotationTokenCiphertext        Bytes?
+    rotationRefreshTokenCiphertext Bytes?
+    rotationResultExpiresAt        DateTime?
     createdAt  DateTime  @default(now())
 
     @@index([accountId, revokedAt])
@@ -82,8 +88,13 @@ model TerminalAuthRequest {
     response          String?
     responseAccountId String?
     responseAccount   Account? @relation(fields: [responseAccountId], references: [id])
+    issuedTokenCiphertext        Bytes?
+    issuedRefreshTokenCiphertext Bytes?
+    issuedResultExpiresAt        DateTime?
     createdAt         DateTime @default(now())
     updatedAt         DateTime @updatedAt
+
+    @@index([expiresAt])
 }
 
 model AccountAuthRequest {
@@ -95,8 +106,12 @@ model AccountAuthRequest {
     response          String?
     responseAccountId String?
     responseAccount   Account? @relation(fields: [responseAccountId], references: [id])
+    issuedTokenCiphertext        Bytes?
+    issuedResultExpiresAt        DateTime?
     createdAt         DateTime @default(now())
     updatedAt         DateTime @updatedAt
+
+    @@index([expiresAt])
 }
 
 model AccountPushToken {
@@ -144,6 +159,8 @@ model Session {
     lastActiveAt      DateTime         @default(now())
     thinking          Boolean          @default(false)
     thinkingAt        DateTime?
+    runnerEpoch       Int              @default(0)
+    controlEpoch      Int              @default(0)
     activeDeviceId    String?
     activeDeviceAt    DateTime?
     createdAt         DateTime         @default(now())
@@ -265,6 +282,62 @@ model Machine {
     @@unique([accountId, id])
     @@index([accountId])
     @@index([accountId, lastActiveAt(sort: Desc)])
+}
+
+// No cascading relation: reservations and cleanup survive session/account deletion.
+model AttachmentUpload {
+    id            String   @id @default(cuid())
+    accountId     String
+    sessionId     String
+    ref           String   @unique
+    stagingRef    String?
+    declaredBytes Int
+    purpose       String   @default("attachment-upload")
+    nonceHash     String
+    status        String   @default("reserved")
+    expiresAt     DateTime
+    createdAt     DateTime @default(now())
+    updatedAt     DateTime @updatedAt
+    @@index([accountId, status])
+    @@index([sessionId])
+    @@index([status, expiresAt])
+}
+
+model AttachmentAccountInventory {
+    accountId    String   @id
+    reconciledAt DateTime?
+    sessionCursor String?
+    sessionCursorCreatedAt DateTime?
+    sessionHighWaterId String?
+    sessionHighWaterCreatedAt DateTime?
+}
+
+model StorageCleanupTask {
+    id          String   @id
+    kind        String
+    target      String
+    availableAt DateTime @default(now())
+    leaseUntil  DateTime?
+    leaseToken  String?
+    attempts    Int      @default(0)
+    lastError   String?
+    createdAt   DateTime @default(now())
+    @@index([availableAt, leaseUntil])
+}
+
+model OutboxEvent {
+    id          String   @id
+    kind        String
+    payload     Json
+    availableAt DateTime @default(now())
+    leaseUntil  DateTime?
+    leaseToken  String?
+    attempts    Int      @default(0)
+    deliveredAt DateTime?
+    lastError   String?
+    createdAt   DateTime @default(now())
+
+    @@index([deliveredAt, availableAt, leaseUntil])
 }
 
 model UploadedFile {

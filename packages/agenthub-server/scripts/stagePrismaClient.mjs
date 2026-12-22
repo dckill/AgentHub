@@ -20,9 +20,12 @@ if (operation === 'export') {
   const requireFromClient = createRequire(clientPackage);
   const generatedPackage = requireFromClient.resolve('.prisma/client/package.json');
   const generatedDirectory = path.dirname(generatedPackage);
-  const queryEngine = fs.readdirSync(generatedDirectory)
-    .find((entry) => /^libquery_engine-.+\.so\.node$/.test(entry));
-  if (!queryEngine) throw new Error('Generated Prisma client is missing its Linux query engine');
+  // Prisma 7 uses the generated WASM compiler with the selected driver adapter.
+  const files = new Set(fs.readdirSync(generatedDirectory));
+  const compiler = [...files].find((entry) => /^query_compiler_\w+_bg\.wasm$/.test(entry));
+  if (!compiler || !files.has(compiler.replace(/\.wasm$/, '.js')) || !files.has('index.js')) {
+    throw new Error('Generated Prisma client is missing its query compiler');
+  }
   fs.rmSync(stagingDirectory, { recursive: true, force: true });
   fs.cpSync(generatedDirectory, stagingDirectory, { recursive: true, dereference: false });
 } else {

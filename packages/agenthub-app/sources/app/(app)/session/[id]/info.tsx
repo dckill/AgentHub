@@ -6,13 +6,20 @@ import { Typography } from '@/constants/Typography';
 import { Item } from '@/components/Item';
 import { ItemGroup } from '@/components/ItemGroup';
 import { ItemList } from '@/components/ItemList';
+import { sessionFamily } from '@/sync/sessionNavigation';
 import { storage, useSession, useIsDataReady, useSetting } from '@/sync/storage';
 import { useEnsureSessionLoaded } from '@/hooks/useEnsureSessionLoaded';
-import { getSessionName, useSessionStatus, formatOSPlatform, formatPathRelativeToHome, getResumeCommand } from '@/utils/sessionUtils';
+import { getSessionName, useSessionStatus, formatOSPlatform, formatPathRelativeToHome } from '@/utils/sessionUtils';
 import { getSessionProjectIcon } from '@/utils/projectIcons';
 import * as Clipboard from 'expo-clipboard';
 import { Modal } from '@/modal';
-import { applyArchiveStopObservation, applyArchiveStopProjection, requestSessionArchiveStop, sessionKill, sessionDelete } from '@/sync/ops';
+import {
+    applyArchiveStopObservation,
+    applyArchiveStopProjection,
+    requestSessionArchiveStop,
+    sessionKill,
+    sessionDelete,
+} from '@/sync/ops';
 import { maybeCleanupWorktree } from '@/hooks/useWorktreeCleanup';
 import { useUnistyles } from 'react-native-unistyles';
 import { layout } from '@/components/layout';
@@ -20,14 +27,23 @@ import { t } from '@/text';
 import { isVersionSupported, MINIMUM_CLI_VERSION } from '@/utils/versionUtils';
 import { CodeView } from '@/components/CodeView';
 import { Session } from '@/sync/storageTypes';
+import { sessionControlStore } from '@/sync/sessionControlStore';
+import { getSessionControl, releaseSessionControl } from '@/sync/sessionControlApi';
 import { useAgentHubAction } from '@/hooks/useAgentHubAction';
 import { useSessionQuickActions } from '@/hooks/useSessionQuickActions';
-import { copySessionMetadataToClipboard, copySessionMetadataAndLogsToClipboard } from '@/utils/copySessionMetadataToClipboard';
+import {
+    copySessionMetadataToClipboard,
+    copySessionMetadataAndLogsToClipboard,
+} from '@/utils/copySessionMetadataToClipboard';
 import { AgentHubError } from '@/utils/errors';
 import { CLIENT_AGENT_LABELS, isSupportedClientAgent } from '@/sync/agentTypes';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { getSessionLifecycleVisual } from '@/utils/sessionLifecycleStatus';
-import { getArchiveFeedbackNavigationDelayMs, navigateAfterSessionArchive, navigateAfterSessionDelete } from '@/-session/sessionInfoArchiveNavigation';
+import {
+    getArchiveFeedbackNavigationDelayMs,
+    navigateAfterSessionArchive,
+    navigateAfterSessionDelete,
+} from '@/-session/sessionInfoArchiveNavigation';
 import { ScreenReaderHeading } from '@/components/ScreenReaderHeading';
 import { sync } from '@/sync/sync';
 import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';
@@ -50,7 +66,7 @@ function StatusDot({ color, isPulsing, size = 8 }: { color: string; isPulsing?: 
                         duration: 1000,
                         useNativeDriver: true,
                     }),
-                ])
+                ]),
             ).start();
         } else {
             pulseAnim.setValue(1);
@@ -141,6 +157,13 @@ function SessionInfoContent({ session }: { session: Session }) {
     );
     const devModeEnabled = __DEV__;
     const sessionName = getSessionName(session);
+    const allSessions = storage((state) => state.sessions);
+    const connected = storage((state) => state.socketStatus === 'connected');
+    React.useSyncExternalStore(sync.subscribeOutbox, sync.outboxVersion, sync.outboxVersion);
+    const pendingAction = sync.pendingSessionAction(session.id);
+    const family = React.useMemo(() => sessionFamily(Object.values(allSessions), session), [allSessions, session]);
+    const pins = useSetting('pinnedSessionIds');
+    const pinned = pins.includes(session.id);
     const sessionStatus = useSessionStatus(session);
     const [archiveLifecycleState, setArchiveLifecycleState] = React.useState<string>();
     const archiveLifecycleVisual = getSessionLifecycleVisual(archiveLifecycleState || session.metadata?.lifecycleState);
@@ -153,17 +176,12 @@ function SessionInfoContent({ session }: { session: Session }) {
         if (isSupportedClientAgent(flavor)) return CLIENT_AGENT_LABELS[flavor];
         return CLIENT_AGENT_LABELS.claude;
     }, [session.metadata?.flavor]);
-    const {
-        canShowResume,
-        resumeSession,
-        resumeSessionSubtitle,
-        canMerge,
-        mergingWorktree,
-        mergeWorktreeAction,
-    } = useSessionQuickActions(session);
-    
+    const { canShowResume, resumeSession, resumeSessionSubtitle, canMerge, mergingWorktree, mergeWorktreeAction } =
+        useSessionQuickActions(session);
+
     // Check if CLI version is outdated
-    const isCliOutdated = session.metadata?.version && !isVersionSupported(session.metadata.version, MINIMUM_CLI_VERSION);
+    const isCliOutdated =
+        session.metadata?.version && !isVersionSupported(session.metadata.version, MINIMUM_CLI_VERSION);
 
     const handleCopySessionId = useCallback(async () => {
         if (!session) return;
@@ -186,6 +204,11 @@ function SessionInfoContent({ session }: { session: Session }) {
     // Use AgentHubAction for archiving - it handles errors automatically
     const [archivingSession, performArchive] = useAgentHubAction(async () => {
         if (!isCurrent()) return;
+        if (storage.getState().socketStatus !== 'connected') {
+            sync.deferSessionAction(session.id, 'archive', session.seq);
+            Modal.alert(t('status.actionSaved'), t('status.confirmOnline'));
+            return;
+        }
         // Prompt for worktree cleanup before killing (needs an active machine connection)
         await maybeCleanupWorktree(session.id, session.metadata?.path, session.metadata?.machineId, { isCurrent });
         if (!isCurrent()) return;
@@ -196,20 +219,50 @@ function SessionInfoContent({ session }: { session: Session }) {
         try {
             stopResult = await runSessionActionRequest({
                 isCurrent,
-                request: () => requestSessionArchiveStop(session.id, session.metadata?.machineId, {
-                    onDaemonState: (daemonState) => {
-                        if (!isCurrent()) return;
-                        setArchiveLifecycleState(daemonState.state === 'stopping' ? 'archiveRequested' : daemonState.state);
-                        storage.getState().applySessions([applyArchiveStopObservation(session, daemonState)]);
-                    },
-                }),
+                request: () =>
+                    requestSessionArchiveStop(session.id, session.metadata?.machineId, {
+                        onDaemonState: (daemonState) => {
+                            if (!isCurrent()) return;
+                            setArchiveLifecycleState(
+                                daemonState.state === 'stopping' ? 'archiveRequested' : daemonState.state,
+                            );
+                            storage.getState().applySessions([applyArchiveStopObservation(session, daemonState)]);
+                        },
+                    }),
             });
         } catch (error) {
-            throw new AgentHubError(error instanceof Error ? error.message : t('sessionInfo.failedToArchiveSession'), false);
+            throw new AgentHubError(
+                error instanceof Error ? error.message : t('sessionInfo.failedToArchiveSession'),
+                false,
+            );
         }
         if (!isCurrent() || !stopResult) return;
         storage.getState().applySessions([applyArchiveStopProjection(session, stopResult)]);
+        sync.cancelSessionAction(session.id);
         navigateAfterSessionArchive(router, getArchiveFeedbackNavigationDelayMs(stopResult.state), isCurrent);
+    });
+
+    const [, confirmRelease] = useAgentHubAction(async () => {
+        if (!isCurrent() || pendingAction?.kind !== 'release') return;
+        const current = () => isCurrent() && sync.pendingSessionAction(session.id) === pendingAction;
+        const latest = await getSessionControl(session.id);
+        if (!current()) return;
+        const control = sessionControlStore.getState();
+        control.apply(latest);
+        if (
+            latest.result !== 'state' ||
+            latest.controlEpoch !== pendingAction.expectedEpoch ||
+            control.get(session.id).mode !== 'controller'
+        ) {
+            sync.cancelSessionAction(session.id);
+            Modal.alert(t('common.sessionControlRelease'), t('status.sessionChanged'));
+            return;
+        }
+        const result = await releaseSessionControl(session.id, pendingAction.expectedEpoch);
+        if (!current()) return;
+        control.apply(result);
+        if (result.result !== 'released') Modal.alert(t('common.sessionControlRelease'), t('status.sessionChanged'));
+        sync.cancelSessionAction(session.id);
     });
 
     const handleArchiveSession = useCallback(() => {
@@ -219,6 +272,11 @@ function SessionInfoContent({ session }: { session: Session }) {
     // Use AgentHubAction for deletion - kills session first if needed, then deletes
     const [deletingSession, performDelete] = useAgentHubAction(async () => {
         if (!isCurrent()) return;
+        if (storage.getState().socketStatus !== 'connected') {
+            sync.deferSessionAction(session.id, 'delete', session.seq);
+            Modal.alert(t('status.actionSaved'), t('status.confirmOnline'));
+            return;
+        }
         // Prompt for worktree cleanup before killing (needs an active machine connection)
         await maybeCleanupWorktree(session.id, session.metadata?.path, session.metadata?.machineId, { isCurrent });
         if (!isCurrent()) return;
@@ -240,26 +298,28 @@ function SessionInfoContent({ session }: { session: Session }) {
         if (!result.success) {
             throw new AgentHubError(result.message || t('sessionInfo.failedToDeleteSession'), false);
         }
-        navigateAfterSessionDelete(router, () => {
-            if (isCurrent()) storage.getState().deleteSession(session.id);
-        }, undefined, isCurrent);
+        sync.cancelSessionAction(session.id);
+        navigateAfterSessionDelete(
+            router,
+            () => {
+                if (isCurrent()) storage.getState().deleteSession(session.id);
+            },
+            undefined,
+            isCurrent,
+        );
     });
 
     const handleDeleteSession = useCallback(() => {
-        Modal.alert(
-            t('sessionInfo.deleteSession'),
-            t('sessionInfo.deleteSessionWarning'),
-            [
-                { text: t('common.cancel'), style: 'cancel' },
-                {
-                    text: t('sessionInfo.deleteSession'),
-                    style: 'destructive',
-                    onPress: () => {
-                        if (isCurrent()) performDelete();
-                    }
-                }
-            ]
-        );
+        Modal.alert(t('sessionInfo.deleteSession'), t('sessionInfo.deleteSessionWarning'), [
+            { text: t('common.cancel'), style: 'cancel' },
+            {
+                text: t('sessionInfo.deleteSession'),
+                style: 'destructive',
+                onPress: () => {
+                    if (isCurrent()) performDelete();
+                },
+            },
+        ]);
     }, [isCurrent, performDelete]);
 
     const formatDate = useCallback((timestamp: number) => {
@@ -282,48 +342,79 @@ function SessionInfoContent({ session }: { session: Session }) {
                 <ScreenReaderHeading title={sessionName} />
                 {/* Session Header */}
                 <View style={{ maxWidth: layout.maxWidth, alignSelf: 'center', width: '100%' }}>
-                    <View style={{ alignItems: 'center', paddingVertical: 24, backgroundColor: theme.colors.surface, marginBottom: 8, borderRadius: 12, marginHorizontal: 16, marginTop: 16 }}>
+                    <View
+                        style={{
+                            alignItems: 'center',
+                            paddingVertical: 24,
+                            backgroundColor: theme.colors.surface,
+                            marginBottom: 8,
+                            borderRadius: 12,
+                            marginHorizontal: 16,
+                            marginTop: 16,
+                        }}
+                    >
                         <ProjectIcon
                             icon={sessionIcon}
                             size={80}
                             style={{ opacity: sessionStatus.isConnected ? 1 : 0.5 }}
                         />
-                        <Text style={{
-                            fontSize: 20,
-                            fontWeight: '600',
-                            marginTop: 12,
-                            textAlign: 'center',
-                            color: theme.colors.text,
-                            ...Typography.default('semiBold')
-                        }}>
+                        <Text
+                            style={{
+                                fontSize: 20,
+                                fontWeight: '600',
+                                marginTop: 12,
+                                textAlign: 'center',
+                                color: theme.colors.text,
+                                ...Typography.default('semiBold'),
+                            }}
+                        >
                             {sessionName}
                         </Text>
                         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
-                            <StatusDot color={sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.statusDotColor} isPulsing={sessionStatus.isPulsing} size={10} />
-                            <Text style={{
-                                fontSize: 15,
-                                color: sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.isConnected ? theme.colors.success : sessionStatus.statusColor,
-                                fontWeight: '500',
-                                ...Typography.default()
-                            }}>
+                            <StatusDot
+                                color={
+                                    sessionStatus.state === 'disconnected'
+                                        ? theme.colors.textSecondary
+                                        : sessionStatus.statusDotColor
+                                }
+                                isPulsing={sessionStatus.isPulsing}
+                                size={10}
+                            />
+                            <Text
+                                style={{
+                                    fontSize: 15,
+                                    color:
+                                        sessionStatus.state === 'disconnected'
+                                            ? theme.colors.textSecondary
+                                            : sessionStatus.isConnected
+                                              ? theme.colors.success
+                                              : sessionStatus.statusColor,
+                                    fontWeight: '500',
+                                    ...Typography.default(),
+                                }}
+                            >
                                 {sessionStatus.statusText}
                             </Text>
                         </View>
-                        <View style={{
-                            marginTop: 10,
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 10,
-                            backgroundColor: theme.colors.surfaceHigh,
-                            borderWidth: 1,
-                            borderColor: theme.colors.divider,
-                        }}>
-                            <Text style={{
-                                fontSize: 13,
-                                color: theme.colors.textSecondary,
-                                fontWeight: '600',
-                                ...Typography.default('semiBold'),
-                            }}>
+                        <View
+                            style={{
+                                marginTop: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: 10,
+                                backgroundColor: theme.colors.surfaceHigh,
+                                borderWidth: 1,
+                                borderColor: theme.colors.divider,
+                            }}
+                        >
+                            <Text
+                                style={{
+                                    fontSize: 13,
+                                    color: theme.colors.textSecondary,
+                                    fontWeight: '600',
+                                    ...Typography.default('semiBold'),
+                                }}
+                            >
                                 {agentLabel}
                             </Text>
                         </View>
@@ -344,28 +435,42 @@ function SessionInfoContent({ session }: { session: Session }) {
                             marginBottom: 8,
                         }}
                     >
-                        <View style={{
-                            minHeight: 48,
-                            paddingHorizontal: 14,
-                            paddingVertical: 11,
-                            borderRadius: 12,
-                            borderWidth: 1,
-                            borderColor: archiveLifecycleVisual.tone === 'warning' ? theme.colors.warning : theme.colors.divider,
-                            backgroundColor: archiveLifecycleVisual.tone === 'warning' ? theme.colors.accentSoft : theme.colors.surface,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                        }}>
+                        <View
+                            style={{
+                                minHeight: 48,
+                                paddingHorizontal: 14,
+                                paddingVertical: 11,
+                                borderRadius: 12,
+                                borderWidth: 1,
+                                borderColor:
+                                    archiveLifecycleVisual.tone === 'warning'
+                                        ? theme.colors.warning
+                                        : theme.colors.divider,
+                                backgroundColor:
+                                    archiveLifecycleVisual.tone === 'warning'
+                                        ? theme.colors.accentSoft
+                                        : theme.colors.surface,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                            }}
+                        >
                             <Ionicons
                                 name={archiveLifecycleVisual.icon}
                                 size={20}
-                                color={archiveLifecycleVisual.tone === 'warning' ? theme.colors.warning : theme.colors.textSecondary}
+                                color={
+                                    archiveLifecycleVisual.tone === 'warning'
+                                        ? theme.colors.warning
+                                        : theme.colors.textSecondary
+                                }
                             />
-                            <Text style={{
-                                marginLeft: 10,
-                                color: theme.colors.text,
-                                fontSize: 15,
-                                ...Typography.default('semiBold'),
-                            }}>
+                            <Text
+                                style={{
+                                    marginLeft: 10,
+                                    color: theme.colors.text,
+                                    fontSize: 15,
+                                    ...Typography.default('semiBold'),
+                                }}
+                            >
                                 {archiveLifecycleLabel}
                             </Text>
                         </View>
@@ -423,20 +528,16 @@ function SessionInfoContent({ session }: { session: Session }) {
                             }}
                         />
                     )}
-                    {/* Resume command — shown for disconnected sessions with a backend session ID */}
-                    {/* TODO: migrate to `agenthub resume <agenthub-session-id>` once it works without agenthub-agent auth */}
-                    {!sessionStatus.isConnected && getResumeCommand(session) && (
-                        <CopyableItem
-                            title="Resume Command"
-                            subtitle={getResumeCommand(session)!}
-                            icon={<Ionicons name="play-circle-outline" size={29} color="#30D158" />}
-                            copyText={getResumeCommand(session)!}
-                        />
-                    )}
                     <Item
                         title={t('sessionInfo.connectionStatus')}
                         detail={sessionStatus.isConnected ? t('status.online') : t('status.offline')}
-                        icon={<Ionicons name="pulse-outline" size={29} color={sessionStatus.isConnected ? "#34C759" : "#8E8E93"} />}
+                        icon={
+                            <Ionicons
+                                name="pulse-outline"
+                                size={29}
+                                color={sessionStatus.isConnected ? '#34C759' : '#8E8E93'}
+                            />
+                        }
                         showChevron={false}
                     />
                     <Item
@@ -459,8 +560,72 @@ function SessionInfoContent({ session }: { session: Session }) {
                     />
                 </ItemGroup>
 
+                {family.length > 0 && (
+                    <ItemGroup title={t('status.family')}>
+                        {family.map(({ session: relative, relation, forkPoint, sideChat }) => (
+                            <Item
+                                key={relative.id}
+                                title={getSessionName(relative)}
+                                subtitle={[
+                                    t(`status.${relation}`),
+                                    sideChat && t('sideChat.panelTitle'),
+                                    forkPoint && '#' + forkPoint.slice(-8),
+                                    relative.metadata?.flavor,
+                                    relative.thinking
+                                        ? t('sessionThinking.working')
+                                        : relative.active
+                                          ? t('status.online')
+                                          : t('status.offline'),
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                icon={<Ionicons name="git-branch-outline" size={22} color={theme.colors.textLink} />}
+                                onPress={() => router.push(`/session/${relative.id}`)}
+                            />
+                        ))}
+                    </ItemGroup>
+                )}
+                {pendingAction && (
+                    <ItemGroup title={t('status.actionSaved')}>
+                        <Item
+                            title={
+                                pendingAction.kind === 'release'
+                                    ? t('common.sessionControlRelease')
+                                    : pendingAction.kind === 'archive'
+                                      ? t('sessionInfo.archiveSession')
+                                      : t('sessionInfo.deleteSession')
+                            }
+                            subtitle={
+                                pendingAction.seq !== session.seq
+                                    ? t('status.sessionChanged')
+                                    : t('status.confirmOnline')
+                            }
+                            onPress={
+                                connected
+                                    ? pendingAction.kind === 'release'
+                                        ? confirmRelease
+                                        : pendingAction.kind === 'delete'
+                                          ? handleDeleteSession
+                                          : handleArchiveSession
+                                    : undefined
+                            }
+                        />
+                        <Item title={t('common.cancel')} onPress={() => sync.cancelSessionAction(session.id)} />
+                    </ItemGroup>
+                )}
                 {/* Quick Actions */}
                 <ItemGroup title={t('sessionInfo.quickActions')}>
+                    <Item
+                        title={pinned ? t('status.unpin') : t('status.pin')}
+                        icon={<Ionicons name={pinned ? 'pin' : 'pin-outline'} size={24} color={theme.colors.accent} />}
+                        onPress={() =>
+                            sync.applySettings({
+                                pinnedSessionIds: pinned
+                                    ? pins.filter((id) => id !== session.id)
+                                    : [session.id, ...pins],
+                            })
+                        }
+                    />
                     {session.metadata?.machineId && (
                         <Item
                             title={t('sessionInfo.viewMachine')}
@@ -528,7 +693,13 @@ function SessionInfoContent({ session }: { session: Session }) {
                                 title={t('sessionInfo.cliVersion')}
                                 subtitle={session.metadata.version}
                                 detail={isCliOutdated ? '⚠️' : undefined}
-                                icon={<Ionicons name="git-branch-outline" size={29} color={isCliOutdated ? "#FF9500" : "#5856D6"} />}
+                                icon={
+                                    <Ionicons
+                                        name="git-branch-outline"
+                                        size={29}
+                                        color={isCliOutdated ? '#FF9500' : '#5856D6'}
+                                    />
+                                }
                                 showChevron={false}
                             />
                         )}
@@ -552,13 +723,13 @@ function SessionInfoContent({ session }: { session: Session }) {
                             showChevron={false}
                         />
                         <Item
-                            title="Sandbox"
+                            title={t('session.sandboxed')}
                             subtitle={formatSandboxMetadata(session.metadata.sandbox, session.metadata.homeDir)}
                             icon={<Ionicons name="shield-outline" size={29} color="#5856D6" />}
                             showChevron={false}
                         />
                         <Item
-                            title="Dangerously Skip Permissions"
+                            title={t('agentInput.permissionMode.bypassPermissions') + ' · dangerouslySkipPermissions'}
                             subtitle={formatDangerouslySkipPermissionsMetadata(
                                 session.metadata.dangerouslySkipPermissions,
                                 session.metadata.flavor,
@@ -579,7 +750,10 @@ function SessionInfoContent({ session }: { session: Session }) {
                         {session.metadata.agentHubHomeDir && (
                             <Item
                                 title={t('sessionInfo.agenthubHome')}
-                                subtitle={formatPathRelativeToHome(session.metadata.agentHubHomeDir, session.metadata.homeDir)}
+                                subtitle={formatPathRelativeToHome(
+                                    session.metadata.agentHubHomeDir,
+                                    session.metadata.homeDir,
+                                )}
                                 icon={<Ionicons name="home-outline" size={29} color="#5856D6" />}
                                 showChevron={false}
                             />
@@ -622,7 +796,9 @@ function SessionInfoContent({ session }: { session: Session }) {
                     <Item
                         title={t('sessionInfo.thinking')}
                         detail={session.thinking ? t('common.yes') : t('common.no')}
-                        icon={<Ionicons name="bulb-outline" size={29} color={session.thinking ? "#FFCC00" : "#8E8E93"} />}
+                        icon={
+                            <Ionicons name="bulb-outline" size={29} color={session.thinking ? '#FFCC00' : '#8E8E93'} />
+                        }
                         showChevron={false}
                     />
                     {session.thinking && (
@@ -637,73 +813,77 @@ function SessionInfoContent({ session }: { session: Session }) {
 
                 {/* Raw JSON (Dev Mode Only) */}
                 {devModeEnabled && (
-                    <ItemGroup title="Raw JSON (Dev Mode)">
+                    <ItemGroup title={t('tools.fullView.rawJsonDevMode')}>
                         {session.agentState && (
                             <>
                                 <Item
-                                    title="Agent State"
+                                    title={t('sessionInfo.agentState')}
                                     icon={<Ionicons name="code-working-outline" size={29} color="#FF9500" />}
                                     showChevron={false}
                                 />
                                 <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
                                     <CodeView
-                                         code={JSON.stringify(session.agentState, null, 2)}
-                                         language="json"
-                                         accessibilityLabel={t('sessionInfo.agentState')}
-                                     />
+                                        code={JSON.stringify(session.agentState, null, 2)}
+                                        language="json"
+                                        accessibilityLabel={t('sessionInfo.agentState')}
+                                    />
                                 </View>
                             </>
                         )}
                         {session.metadata && (
                             <>
                                 <Item
-                                    title="Metadata"
+                                    title={t('sessionInfo.metadata')}
                                     icon={<Ionicons name="information-circle-outline" size={29} color="#5856D6" />}
                                     showChevron={false}
                                 />
                                 <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
                                     <CodeView
-                                         code={JSON.stringify(session.metadata, null, 2)}
-                                         language="json"
-                                         accessibilityLabel={t('sessionInfo.metadata')}
-                                     />
+                                        code={JSON.stringify(session.metadata, null, 2)}
+                                        language="json"
+                                        accessibilityLabel={t('sessionInfo.metadata')}
+                                    />
                                 </View>
                             </>
                         )}
                         {sessionStatus && (
                             <>
                                 <Item
-                                    title="Session Status"
+                                    title={t('sessionInfo.connectionStatus')}
                                     icon={<Ionicons name="analytics-outline" size={29} color="#007AFF" />}
                                     showChevron={false}
                                 />
                                 <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
                                     <CodeView
-                                         code={JSON.stringify({
-                                            isConnected: sessionStatus.isConnected,
-                                            statusText: sessionStatus.statusText,
-                                            statusColor: sessionStatus.statusColor,
-                                            statusDotColor: sessionStatus.statusDotColor,
-                                            isPulsing: sessionStatus.isPulsing
-                                         }, null, 2)}
-                                         language="json"
-                                         accessibilityLabel={t('sessionInfo.connectionStatus')}
-                                     />
+                                        code={JSON.stringify(
+                                            {
+                                                isConnected: sessionStatus.isConnected,
+                                                statusText: sessionStatus.statusText,
+                                                statusColor: sessionStatus.statusColor,
+                                                statusDotColor: sessionStatus.statusDotColor,
+                                                isPulsing: sessionStatus.isPulsing,
+                                            },
+                                            null,
+                                            2,
+                                        )}
+                                        language="json"
+                                        accessibilityLabel={t('sessionInfo.connectionStatus')}
+                                    />
                                 </View>
                             </>
                         )}
                         {/* Full Session Object */}
                         <Item
-                            title="Full Session Object"
+                            title={sessionName}
                             icon={<Ionicons name="document-text-outline" size={29} color="#34C759" />}
                             showChevron={false}
                         />
                         <View style={{ marginHorizontal: 16, marginBottom: 12 }}>
                             <CodeView
-                                 code={JSON.stringify(session, null, 2)}
-                                 language="json"
-                                 accessibilityLabel={`${sessionName} · ${t('sessionInfo.metadata')}`}
-                             />
+                                code={JSON.stringify(session, null, 2)}
+                                language="json"
+                                accessibilityLabel={`${sessionName} · ${t('sessionInfo.metadata')}`}
+                            />
                         </View>
                     </ItemGroup>
                 )}
@@ -725,7 +905,16 @@ export default React.memo(() => {
             <View role="main" style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                 <ScreenReaderHeading title={t('common.loading')} />
                 <Ionicons name="hourglass-outline" size={48} color={theme.colors.textSecondary} />
-                <Text style={{ color: theme.colors.textSecondary, fontSize: 17, marginTop: 16, ...Typography.default('semiBold') }}>{t('common.loading')}</Text>
+                <Text
+                    style={{
+                        color: theme.colors.textSecondary,
+                        fontSize: 17,
+                        marginTop: 16,
+                        ...Typography.default('semiBold'),
+                    }}
+                >
+                    {t('common.loading')}
+                </Text>
             </View>
         );
     }
@@ -736,8 +925,23 @@ export default React.memo(() => {
             <View role="main" style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                 <ScreenReaderHeading title={t('errors.sessionDeleted')} />
                 <Ionicons name="trash-outline" size={48} color={theme.colors.textSecondary} />
-                <Text style={{ color: theme.colors.text, fontSize: 20, marginTop: 16, ...Typography.default('semiBold') }}>{t('errors.sessionDeleted')}</Text>
-                <Text style={{ color: theme.colors.textSecondary, fontSize: 15, marginTop: 8, textAlign: 'center', paddingHorizontal: 32, ...Typography.default() }}>{t('errors.sessionDeletedDescription')}</Text>
+                <Text
+                    style={{ color: theme.colors.text, fontSize: 20, marginTop: 16, ...Typography.default('semiBold') }}
+                >
+                    {t('errors.sessionDeleted')}
+                </Text>
+                <Text
+                    style={{
+                        color: theme.colors.textSecondary,
+                        fontSize: 15,
+                        marginTop: 8,
+                        textAlign: 'center',
+                        paddingHorizontal: 32,
+                        ...Typography.default(),
+                    }}
+                >
+                    {t('errors.sessionDeletedDescription')}
+                </Text>
             </View>
         );
     }
@@ -745,7 +949,17 @@ export default React.memo(() => {
     return <SessionInfoContent session={session} />;
 });
 
-function CopyableItem({ title, subtitle, icon, copyText }: { title: string; subtitle: string; icon: React.ReactNode; copyText: string }) {
+function CopyableItem({
+    title,
+    subtitle,
+    icon,
+    copyText,
+}: {
+    title: string;
+    subtitle: string;
+    icon: React.ReactNode;
+    copyText: string;
+}) {
     const [copied, setCopied] = React.useState(false);
     return (
         <Item
@@ -753,7 +967,13 @@ function CopyableItem({ title, subtitle, icon, copyText }: { title: string; subt
             subtitle={subtitle}
             icon={icon}
             showChevron={false}
-            rightElement={<Ionicons name={copied ? 'checkmark' : 'copy-outline'} size={18} color={copied ? '#30D158' : '#8E8E93'} />}
+            rightElement={
+                <Ionicons
+                    name={copied ? 'checkmark' : 'copy-outline'}
+                    size={18}
+                    color={copied ? '#30D158' : '#8E8E93'}
+                />
+            }
             onPress={async () => {
                 await Clipboard.setStringAsync(copyText);
                 setCopied(true);

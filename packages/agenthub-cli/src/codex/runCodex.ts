@@ -1,3 +1,7 @@
+import { CodexRuntime,type Launch } from '../native/codexRuntime';
+import { reportSchema } from '../native/runtime';
+import { elicit } from '../native/interaction';
+import { createImagePublisher } from './generatedImagePublisher';
 import { render } from "ink";
 import React from "react";
 import { ApiClient } from '@/api/api';
@@ -6,7 +10,7 @@ import { CodexPermissionHandler } from './utils/permissionHandler';
 import { ReasoningProcessor } from './utils/reasoningProcessor';
 import { DiffProcessor } from './utils/diffProcessor';
 import { randomUUID } from 'node:crypto';
-import { execSync } from 'node:child_process';
+import { ensureCodexInstalled } from './ensureCodexInstalled';
 import { logger } from '@/ui/logger';
 import { Credentials, readSettings } from '@/persistence';
 import { initialMachineMetadata } from '@/daemon/run';
@@ -31,6 +35,7 @@ import { resolveCodexExecutionPolicy } from './executionPolicy';
 import {
     closeCodexTurnWithStatus,
     mapCodexMcpMessageToSessionEnvelopes,
+    mapCodexThreadItemToSessionEnvelopes,
     mapCodexProcessorMessageToSessionEnvelopes,
 } from './utils/sessionProtocolMapper';
 import { resumeExistingThread } from './resumeExistingThread';
@@ -44,12 +49,12 @@ import {
     parseCodexGoalCommand,
     type CodexGoalCommand,
 } from './codexGoalStatus';
-import { routeCodexUserMessage } from './routeCodexUserMessage';
+import { routeCodexUserMessage, cancelCodexRoutes, hasPendingCodexRoutes } from './routeCodexUserMessage';
 import { createRunnerShutdownCoordinator, type RunnerShutdownCoordinator } from '@/sessionProtocol/RunnerShutdownCoordinator';
 import { registerRunnerFatalHandlers, registerRunnerSignalHandlers } from '@/sessionProtocol/processSignalHandlers';
 import { createEnvelope, type SessionEnvelope } from '@artsum/agenthub-wire';
 import { enqueueCodexUserText, isCodexClearText } from './codexClearCommand';
-import { prepareCodexInlineImageInputs, type InlineImage } from './utils/imageInput';
+import { prepareCodexInlineImageInputs } from './utils/imageInput';
 
 import { buildCodexMessageModeHash, buildCodexTurnPrompt, describeCodexFailure, shouldTerminateCodexSessionAfterError } from './codexRunnerHelpers';
 export { buildCodexMessageModeHash, buildCodexTurnPrompt, shouldTerminateCodexSessionAfterError } from './codexRunnerHelpers';
@@ -65,31 +70,11 @@ export async function runCodex(opts: {
     initialPermissionMode?: import('@/api/types').PermissionMode;
     initialModel?: string;
 }): Promise<void> {
-    // Early check: ensure Codex CLI is installed before proceeding
-    try {
-        execSync('codex --version', { encoding: 'utf8', stdio: 'pipe', windowsHide: true });
-    } catch {
-        console.error('\n\x1b[1m\x1b[33mCodex CLI is not installed\x1b[0m\n');
-        console.error('Please install Codex CLI using one of these methods:\n');
-        console.error('\x1b[1mOption 1 - npm (recommended):\x1b[0m');
-        console.error('  \x1b[36mnpm install -g @openai/codex\x1b[0m\n');
-        console.error('\x1b[1mOption 2 - Homebrew (macOS):\x1b[0m');
-        console.error('  \x1b[36mbrew install --cask codex\x1b[0m\n');
-        console.error('Alternatively, use Claude Code:');
-        console.error('  \x1b[36magenthub claude\x1b[0m\n');
-        process.exit(1);
-    }
+    ensureCodexInstalled();
 
     // Use shared PermissionMode type for cross-agent compatibility
     type PermissionMode = import('@/api/types').PermissionMode;
-    interface EnhancedMode {
-        permissionMode: PermissionMode;
-        model?: string;
-        effort?: string;
-        clientUserMessageId?: string;
-        appendSystemPrompt?: string;
-        images?: InlineImage[];
-    }
+    type EnhancedMode = Parameters<typeof buildCodexMessageModeHash>[0] & { nativeLaunch?:{action:Launch;generation:string;reauthorize?:()=>Promise<boolean>} };
 
     //
     // Define session
@@ -154,12 +139,17 @@ export async function runCodex(opts: {
     const reconnectAgentStateVersion = process.env.AGENTHUB_RECONNECT_AGENT_STATE_VERSION;
     let pendingMirrorCodexThreadId = process.env.AGENTHUB_MIRROR_CODEX_THREAD_ID || null;
 
+    if (!reconnectSessionId && pendingMirrorCodexThreadId && !opts.resumeThreadId) {
+        metadata.codexThreadId = pendingMirrorCodexThreadId;
+        metadata.officialMirror = { provider: 'codex', id: pendingMirrorCodexThreadId };
+    }
     let response: ApiSession | null;
     if (reconnectSessionId && reconnectKeyBase64 && reconnectVariant) {
         logger.debug(`[START] Reconnecting to existing session ${reconnectSessionId}`);
         response = {
             id: reconnectSessionId,
             seq: parseInt(reconnectSeq || '0', 10),
+            runnerEpoch: process.env.AGENTHUB_RECONNECT_RUNNER_EPOCH === undefined ? undefined : Number(process.env.AGENTHUB_RECONNECT_RUNNER_EPOCH),
             encryptionKey: decodeBase64(reconnectKeyBase64),
             encryptionVariant: reconnectVariant,
             metadata,
@@ -177,6 +167,7 @@ export async function runCodex(opts: {
     // (assigned later at line ~385 after client setup)
     let permissionHandler: CodexPermissionHandler | undefined;
     let client!: CodexAppServerClient;
+    let runtime:CodexRuntime|undefined;
     let reasoningProcessor!: ReasoningProcessor;
     let diffProcessor: DiffProcessor | undefined;
     let agenthubServer: Awaited<ReturnType<typeof startAgentHubServer>> | null = null;
@@ -191,26 +182,21 @@ export async function runCodex(opts: {
             session = newSession;
             // Update permission handler with new session to avoid stale reference
             permissionHandler?.updateSession(newSession);
+            runtime?.attach();
         }
     });
     session = initialSession;
 
-    // On reconnect, un-archive the session and skip replaying old messages.
-    if (reconnectSessionId) {
-        session.suppressNextArchiveSignal();
-        session.skipExistingMessages();
-        session.updateMetadata((meta) => ({
-            ...meta,
-            lifecycleState: 'running',
-            archivedBy: undefined,
-        }));
+    if (reconnectSessionId && response) {
+        Object.assign(response, await session.activateRunner());
     }
 
     // Always report to daemon if it exists (skip if offline)
     if (response) {
         try {
             logger.debug(`[START] Reporting session ${response.id} to daemon`);
-            const result = await notifyDaemonSessionStarted(response.id, metadata, {
+            const result = await notifyDaemonSessionStarted(response.id, response.metadata, {
+                runnerEpoch: response.runnerEpoch,
                 encryptionKey: encodeBase64(response.encryptionKey),
                 encryptionVariant: response.encryptionVariant,
                 seq: response.seq,
@@ -323,6 +309,8 @@ export async function runCodex(opts: {
             images: message.meta?.images,
         };
         if (isClearCommand) {
+            cancelCodexRoutes(messageQueue);
+            if (message.localKey) session.recordInputDelivery?.({id:message.localKey,status:'received'});
             enqueueCodexUserText({
                 text: message.content.text,
                 mode: enhancedMode,
@@ -331,8 +319,9 @@ export async function runCodex(opts: {
             void handleAbort();
             return;
         }
+        const separate = message.content.text.trim() === '/compact' || Boolean(enhancedMode.images?.length);
         if (!client) {
-            messageQueue.push(message.content.text, enhancedMode);
+            messageQueue.push(message.content.text, enhancedMode, { separate });
             return;
         }
 
@@ -342,10 +331,20 @@ export async function runCodex(opts: {
             text: message.content.text,
             mode: enhancedMode,
             clientUserMessageId: message.localKey,
-            forceQueue: Boolean(enhancedMode.images?.length),
+            forceQueue: separate,
+        }).then(status => {
+            if (status === 'cancelled') {
+                if (message.localKey) session.recordInputDelivery?.({id:message.localKey,status:'unconfirmed'});
+                return;
+            }
+            if(message.localKey)runtime?.patch({delivery:{id:message.localKey,status}});
+            if (status === 'unconfirmed' || status === 'failed') {
+                session.sendSessionEvent({ type: 'message', message: status === 'unconfirmed'
+                    ? '追问回执丢失，请核对会话后决定是否重发。已暂停自动重发。' : 'Codex 拒绝了本次追问，请检查当前会话。' });
+            }
         }).catch((error) => {
-            logger.debug('[Codex] Failed to route user message through active turn steering; queueing as next turn', error);
-            messageQueue.push(message.content.text, enhancedMode);
+            logger.debug('[Codex] Unconfirmed user message', error);
+            session.sendSessionEvent({ type: 'message', message: '无法确认追问是否送达，请先核对会话。' });
         });
     });
     let thinking = false;
@@ -443,6 +442,7 @@ export async function runCodex(opts: {
         }
     };
 
+    const images = createImagePublisher();
     let shutdownCoordinator: RunnerShutdownCoordinator | null = null;
     let disposeRunnerProcessHandlers = () => {};
     const closeSessionAndBackend = async (
@@ -452,6 +452,8 @@ export async function runCodex(opts: {
         shutdownCoordinator ??= createRunnerShutdownCoordinator({
             stopAcceptingTurns: () => {
                 shouldExit = true;
+                runtime?.close();
+                cancelCodexRoutes(messageQueue);
                 messageQueue.close();
                 abortController.abort();
             },
@@ -473,7 +475,10 @@ export async function runCodex(opts: {
                 }));
             },
             sendSessionDeath: () => session.sendSessionDeath(),
-            flush: () => session.flush(),
+            flush: async () => {
+                await images.drain();
+                await session.flush();
+            },
             closeSession: () => session.close(),
             cleanupLocalResources: async () => {
                 disposeRunnerProcessHandlers();
@@ -494,6 +499,7 @@ export async function runCodex(opts: {
     ) => {
         logger.debug(`[Codex] Process shutdown requested: ${archiveReason}`);
         shouldExit = true;
+        cancelCodexRoutes(messageQueue);
         messageQueue.close();
         abortController.abort();
         try {
@@ -646,13 +652,13 @@ export async function runCodex(opts: {
         provider: 'codex',
         notifyPermissionRequest: ({ toolCallId, toolName, provider }) => {
             api.push().sendSessionNotification({
-                kind: 'permission',
+                kind: toolName === 'AskUserQuestion' ? 'question' : 'permission',
                 metadata: session.getMetadata(),
                 data: {
                     sessionId: session.sessionId,
                     requestId: toolCallId,
                     tool: toolName,
-                    type: 'permission_request',
+                    type: toolName === 'AskUserQuestion' ? 'question_request' : 'permission_request',
                     provider,
                 },
             });
@@ -687,6 +693,12 @@ export async function runCodex(opts: {
             agentGoalStatus: goalStatus,
         }));
     };
+    runtime=client.runtime=new CodexRuntime(()=>session,(action,generation,reauthorize)=>{
+        if(thinking || hasPendingCodexRoutes(messageQueue) || messageQueue.size() || client.turnId)throw new Error('Codex busy');
+        messageQueue.push(action.type==='review'?'代码审查':'执行排队消息',{
+            permissionMode:currentPermissionMode??'default',nativeLaunch:{action,generation,reauthorize},
+        },{separate:true});
+    },updateCodexGoalState);
     const handleCodexGoalCommand = async (
         command: CodexGoalCommand,
         threadId: string,
@@ -743,6 +755,12 @@ export async function runCodex(opts: {
     });
 
     // Approval handler: routes server → client approval requests to our permission handler
+    client.onRequestResolved = callId => permissionHandler.cancelRequest(callId);
+    client.formHandler=async(callId,params)=>({
+        ...await elicit(params,async questions=>(await permissionHandler!.handleToolCall(callId,'AskUserQuestion',{questions})).answers),
+        _meta:null,
+    });
+    client.userInputHandler = (callId, questions) => permissionHandler.requestUserInput(callId, questions);
     client.setApprovalHandler(async (params) => {
         const toolName = params.type === 'exec'
             ? 'CodexBash'
@@ -767,6 +785,21 @@ export async function runCodex(opts: {
 
     // Event handler: same EventMsg types as the legacy MCP server — no changes needed
     client.setEventHandler((msg) => {
+        if(msg.type==='queued_user_message'&&typeof msg.turn_id==='string'){
+            const item=msg.item as import('./codexAppServerTypes').ThreadItem;
+            const now=Date.now();
+            for(const envelope of mapCodexThreadItemToSessionEnvelopes({id:msg.turn_id,items:[item]},item,{startedAt:now,completedAt:now}))
+                sendCodexSessionProtocolMessage(envelope);
+            return;
+        }
+        if(msg.type==='task_started')runtime?.patch({phase:'running',draft:undefined,report:undefined,steps:undefined});
+        if(msg.type==='task_complete'||msg.type==='turn_aborted')runtime?.patch({phase:'idle',draft:undefined},true);
+        if (msg.type === 'generated_image') {
+            const turn = typeof msg.turn_id === 'string' && msg.turn_id ? msg.turn_id : currentTurnId;
+            if (!turn) return;
+            images.publish(session, msg, turn);
+            return;
+        }
         logger.debug(`[Codex] Event: ${JSON.stringify(msg)}`);
 
         // Add messages to the ink UI buffer based on message type
@@ -908,6 +941,7 @@ export async function runCodex(opts: {
             officialThreadSyncInterval = null;
         }
 
+        officialThreadSync?.stop();
         officialThreadSyncThreadId = threadId;
         officialThreadSync = createOfficialCodexThreadSync({
             client,
@@ -923,7 +957,9 @@ export async function runCodex(opts: {
             seenEnvelopes: observedCodexEnvelopes.values(),
             skipInitialHistory: isSideChat,
         });
-        await officialThreadSync.poll();
+        const subscription = officialThreadSync;
+        await subscription.poll();
+        if (subscription !== officialThreadSync) return;
         officialThreadSyncInterval = setInterval(() => {
             void officialThreadSync?.poll().catch((error) => {
                 logger.debug(`[${logPrefix}] Failed to sync thread ${threadId}:`, error);
@@ -937,6 +973,7 @@ export async function runCodex(opts: {
             clearInterval(officialThreadSyncInterval);
             officialThreadSyncInterval = null;
         }
+        officialThreadSync?.stop();
         officialThreadSync = null;
         officialThreadSyncThreadId = null;
     };
@@ -982,14 +1019,6 @@ export async function runCodex(opts: {
 
         if (!reconnectSessionId && pendingMirrorCodexThreadId && !opts.resumeThreadId) {
             const mirrorThreadId = pendingMirrorCodexThreadId;
-            session.updateMetadata((currentMetadata) => ({
-                ...currentMetadata,
-                codexThreadId: mirrorThreadId,
-                officialMirror: {
-                    provider: 'codex',
-                    id: mirrorThreadId,
-                },
-            }));
             await startOfficialThreadSync(mirrorThreadId, 'CODEX MIRROR SYNC');
             shouldRequestTitleUpdate = false;
         }
@@ -1049,11 +1078,15 @@ export async function runCodex(opts: {
                 break;
             }
 
+            await client.waitForAutomaticTurns();
+            if (shouldExit) break;
             if (isCodexClearText(message.message)) {
                 logger.debug('[Codex] Handling /clear command locally');
                 closeActiveCodexTurn('cancelled');
                 client.clearThreadState();
                 stopOfficialThreadSync();
+                observedCodexEnvelopes.clear();
+                seenCodexEnvelopeIds.clear();
                 pendingMirrorCodexThreadId = null;
                 codexFinalAnswerMessageId = null;
                 codexStartedSubagents = new Set<string>();
@@ -1068,6 +1101,7 @@ export async function runCodex(opts: {
                 session.updateMetadata((currentMetadata) => {
                     const nextMetadata = { ...currentMetadata };
                     delete nextMetadata.codexThreadId;
+                    delete nextMetadata.officialMirror;
                     return nextMetadata;
                 });
                 messageBuffer.addMessage('Context was reset', 'status');
@@ -1085,6 +1119,17 @@ export async function runCodex(opts: {
             messageBuffer.addMessage(message.message, 'user');
 
             try {
+                if(message.mode.nativeLaunch){
+                    const { action, generation, reauthorize } = message.mode.nativeLaunch;
+                    if (!reauthorize || !await reauthorize() || shouldExit || generation !== runtime?.state.generation) {
+                        session.sendSessionEvent({type:'message',message:'控制权或会话已变化，未启动待执行的原生操作。'});
+                        continue;
+                    }
+                    runtime.patch({notice:'正在启动原生操作。'}, true);
+                    await client.launchAndWait(action,generation);
+                    if (runtime.state.generation === generation) runtime.patch({notice:undefined}, true);
+                    continue;
+                }
                 // Map permission mode to approval policy and sandbox.
                 // With app-server, these are per-turn — no restart needed on mode change.
                 const sandboxManagedByAgentHub = client.sandboxEnabled;
@@ -1104,8 +1149,8 @@ export async function runCodex(opts: {
                             cwd: process.cwd(),
                             mcpServers,
                         });
-                        await startOfficialThreadSync(resumedThread.threadId, 'CODEX MIRROR SYNC');
                         pendingMirrorCodexThreadId = null;
+                        await startOfficialThreadSync(resumedThread.threadId, 'CODEX MIRROR SYNC');
                     } else {
                         const startedThread = await client.startThread({
                             model: message.mode.model,
@@ -1127,6 +1172,11 @@ export async function runCodex(opts: {
                     throw new Error('No active Codex thread after start.');
                 }
 
+                if (message.message.trim() === '/compact' && !message.mode.images?.length) {
+                    const compact = await client.compactThreadAndWait();
+                    if (!compact.aborted) session.sendSessionEvent({ type: 'message', message: 'Compaction completed' });
+                    continue;
+                }
                 const goalCommand = parseCodexGoalCommand(message.message);
                 if (goalCommand && await handleCodexGoalCommand(goalCommand, activeThreadId)) {
                     continue;
@@ -1159,6 +1209,7 @@ export async function runCodex(opts: {
                     approvalPolicy: executionPolicy.approvalPolicy,
                     sandbox: executionPolicy.sandbox,
                     extraInputItems: imageInputs.inputItems,
+                    outputSchema:runtime.state.config?.report?reportSchema(runtime.state.config.report):undefined,
                 });
                 shouldRequestTitleUpdate = false;
                 if (includeAppendSystemPrompt) {
@@ -1172,6 +1223,7 @@ export async function runCodex(opts: {
                 }
             } catch (error) {
                 // Only actual errors reach here (process crash, connection failure, etc.)
+                if (message.mode.clientUserMessageId) runtime?.patch({delivery:{id:message.mode.clientUserMessageId,status:'unconfirmed'}},true);
                 logger.warn('Error in codex session:', error);
                 closeActiveCodexTurn('failed');
                 if (shouldTerminateCodexSessionAfterError(error)) {
@@ -1181,11 +1233,14 @@ export async function runCodex(opts: {
                     await requestProcessShutdown('Codex app-server exited unexpectedly', 1, 'failed');
                     return;
                 }
-                const message = 'Codex 会话出错，请稍后重试。';
-                messageBuffer.addMessage(message, 'status');
-                session.sendSessionEvent({ type: 'message', message });
+                const failureMessage = error instanceof Error && /already has an active writer/i.test(error.message)
+                    ? '桌面端或其他进程正在使用此 Codex 会话，本次消息未执行。请先在原端关闭该会话后重发，或从这里分叉继续。'
+                    : 'Codex 会话出错，请稍后重试。';
+                messageBuffer.addMessage(failureMessage, 'status');
+                session.sendSessionEvent({ type: 'message', message: failureMessage });
             } finally {
-                // Reset permission handler, reasoning processor, and diff processor
+                // Native goal/queue continuations may already own the next turn.
+                await client.waitForAutomaticTurns();
                 permissionHandler?.reset();
                 reasoningProcessor.abort();  // Use abort to properly finish any in-progress tool calls
                 diffProcessor?.reset();
@@ -1202,6 +1257,7 @@ export async function runCodex(opts: {
         }
 
     } finally {
+        stopOfficialThreadSync();
         // Clean up resources when main loop exits
         logger.debug('[codex]: Final cleanup start');
         logActiveHandles('cleanup-start');

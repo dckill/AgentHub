@@ -6,6 +6,7 @@
  */
 
 import chalk from 'chalk'
+import { inspectTokenLifetime } from '@/auth/tokenLifecycle'
 import { configuration } from '@/configuration'
 import { readSettings, readCredentials, type DaemonLocallyPersistedState } from '@/persistence'
 import { checkIfDaemonRunningAndCleanupStaleState } from '@/daemon/controlClient'
@@ -253,7 +254,10 @@ export async function runDoctorCommand(): Promise<void> {
     try {
         const credentials = await readCredentials();
         if (credentials) {
-            console.log(chalk.green('✓ Authenticated (credentials found)'));
+            const lifetime = inspectTokenLifetime(credentials.token);
+            if (lifetime.status === 'expired') console.log(chalk.yellow('Authentication expired. Run agenthub auth login.'));
+            else if (lifetime.status === 'unknown') console.log(chalk.yellow('Stored credentials could not be validated locally.'));
+            else console.log(chalk.green('✓ Authenticated (credentials found)'));
         } else {
             console.log(chalk.yellow('⚠️  Not authenticated (no credentials)'));
         }

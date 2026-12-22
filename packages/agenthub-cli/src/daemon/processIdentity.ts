@@ -25,6 +25,16 @@ function digestCommand(command: string | Buffer): string {
   return createHash('sha256').update(command).digest('hex');
 }
 
+export function createPosixProcessIdentityEnvironment(
+  environment: NodeJS.ProcessEnv = process.env,
+): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    LANG: 'C',
+    LC_ALL: 'C',
+  };
+}
+
 async function readLinuxIdentity(pid: number): Promise<ProcessIdentity> {
   const [stat, executablePath, command, bootId] = await Promise.all([
     readFile(`/proc/${pid}/stat`, 'utf8'),
@@ -47,7 +57,11 @@ async function readLinuxIdentity(pid: number): Promise<ProcessIdentity> {
 }
 
 async function readPosixIdentity(pid: number): Promise<ProcessIdentity> {
-  const { stdout } = await execFileAsync('ps', ['-p', String(pid), '-o', 'lstart=', '-o', 'command=']);
+  const { stdout } = await execFileAsync(
+    'ps',
+    ['-p', String(pid), '-o', 'lstart=', '-o', 'command='],
+    { env: createPosixProcessIdentityEnvironment() },
+  );
   const output = stdout.trim();
   if (!output) throw new Error('Process not found');
   const match = output.match(/^(\S+\s+\S+\s+\d+\s+\d+:\d+:\d+\s+\d+)\s+([\s\S]+)$/u);

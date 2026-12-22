@@ -10,7 +10,7 @@ import packageJson from '../../package.json';
 import { Credentials, readSettings } from '@/persistence';
 import { EnhancedMode, PermissionMode } from './loop';
 import { MessageQueue2 } from '@/utils/MessageQueue2';
-import { hashObject } from '@/utils/deterministicJson';
+import { buildClaudeMessageModeHash } from './messageMode';
 import { parseSpecialCommand } from '@/parsers/specialCommands';
 import { getEnvironmentInfo } from '@/ui/doctor';
 import { configuration } from '@/configuration';
@@ -62,18 +62,7 @@ export interface StartOptions {
     jsRuntime?: JsRuntime
 }
 
-export function buildClaudeMessageModeHash(mode: EnhancedMode): string {
-    return hashObject({
-        isPlan: mode.permissionMode === 'plan',
-        model: mode.model,
-        effort: mode.effort,
-        fallbackModel: mode.fallbackModel,
-        customSystemPrompt: mode.customSystemPrompt,
-        appendSystemPrompt: mode.appendSystemPrompt,
-        allowedTools: mode.allowedTools,
-        disallowedTools: mode.disallowedTools,
-    });
-}
+export { buildClaudeMessageModeHash } from './messageMode';
 
 type ClaudeGoalCommand = NonNullable<ReturnType<typeof parseClaudeGoalActionParams>>;
 type PendingClaudeGoalAction = {
@@ -88,10 +77,11 @@ async function backfillClaudeSessionFromJsonl(opts: {
         recordLastUserMessageTitle: (message: { role: 'user'; content: { type: 'text'; text: string } }) => void;
     };
     workingDirectory: string;
+    env?: NodeJS.ProcessEnv;
     claudeSessionId: string;
     logPrefix: string;
 }): Promise<void> {
-    const jsonlPath = join(getProjectPath(opts.workingDirectory), `${opts.claudeSessionId}.jsonl`);
+    const jsonlPath = join(getProjectPath(opts.workingDirectory, opts.env), `${opts.claudeSessionId}.jsonl`);
     try {
         const file = await readFile(jsonlPath, 'utf-8');
         let backfilled = 0;
@@ -158,6 +148,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
 
     // Get machine ID from settings (should already be set up)
     const settings = await readSettings();
+    if (options.model && !options.claudeArgs?.some(arg => arg === '--model' || arg.startsWith('--model='))) {
+        options.claudeArgs = ['--model', options.model, ...(options.claudeArgs ?? [])];
+    }
     let machineId = settings?.machineId
     const sandboxConfig = options.noSandbox ? undefined : settings?.sandboxConfig;
     const sandboxEnabled = Boolean(sandboxConfig?.enabled);
@@ -210,6 +203,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             claudeSessionId: mirrorClaudeSessionId,
             officialMirror: {
                 provider: 'claude',
+                pending: true,
                 id: mirrorClaudeSessionId,
             },
         } : {}),
@@ -237,6 +231,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         response = {
             id: reconnectSessionId,
             seq: parseInt(reconnectSeq || '0', 10),
+            runnerEpoch: process.env.AGENTHUB_RECONNECT_RUNNER_EPOCH === undefined ? undefined : Number(process.env.AGENTHUB_RECONNECT_RUNNER_EPOCH),
             encryptionKey: decodeBase64(reconnectKeyBase64),
             encryptionVariant: reconnectVariant,
             metadata,
@@ -291,6 +286,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
                     }));
                 };
                 const scanner = await createSessionScanner({
+                    env: options.claudeEnvVars,
                     sessionId: null,
                     workingDirectory,
                     onMessage: (msg) => session.sendClaudeSessionMessage(msg),
@@ -326,10 +322,17 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
 
     logger.debug(`Session created: ${response.id}`);
 
+    const session = api.sessionSyncClient(response);
+
+    if (reconnectSessionId && response) {
+        Object.assign(response, await session.activateRunner());
+    }
+
     // Always report to daemon if it exists
     try {
         logger.debug(`[START] Reporting session ${response.id} to daemon`);
-        const result = await notifyDaemonSessionStarted(response.id, metadata, {
+        const result = await notifyDaemonSessionStarted(response.id, response.metadata, {
+            runnerEpoch: response.runnerEpoch,
             encryptionKey: encodeBase64(response.encryptionKey),
             encryptionVariant: response.encryptionVariant,
             seq: response.seq,
@@ -349,22 +352,10 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     // system.init message in claudeRemote.ts via onSDKMetadata callback
 
     // Create realtime session
-    const session = api.sessionSyncClient(response);
-
-    // On reconnect, un-archive the session and skip replaying old messages.
-    if (reconnectSessionId) {
-        session.suppressNextArchiveSignal();
-        session.skipExistingMessages();
-        session.updateMetadata((meta) => ({
-            ...meta,
-            lifecycleState: 'running',
-            archivedBy: undefined,
-        }));
-    }
-
     const forkClaudeSessionId = process.env.AGENTHUB_FORK_CLAUDE_SESSION_ID;
     if (!reconnectSessionId && forkClaudeSessionId && !isSideChat) {
         await backfillClaudeSessionFromJsonl({
+            env: options.claudeEnvVars,
             session,
             workingDirectory,
             claudeSessionId: forkClaudeSessionId,
@@ -435,6 +426,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
     let officialMirrorTakeoverStarted = false;
     if (!reconnectSessionId && mirrorClaudeSessionId) {
         officialMirrorScanner = await createSessionScanner({
+            env: options.claudeEnvVars,
             sessionId: mirrorClaudeSessionId,
             workingDirectory,
             onMessage: (message) => {
@@ -443,6 +435,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             onTranscriptEvent: updateClaudeGoalState,
         });
         await backfillClaudeSessionFromJsonl({
+            env: options.claudeEnvVars,
             session,
             workingDirectory,
             claudeSessionId: mirrorClaudeSessionId,
@@ -450,6 +443,7 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         });
     }
     const goalScanner = await createSessionScanner({
+        env: options.claudeEnvVars,
         sessionId: metadata.claudeSessionId ?? null,
         workingDirectory,
         onMessage: () => {},
@@ -469,6 +463,8 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
         onSessionHook: (sessionId, data) => {
             logger.debug(`[START] Session hook received: ${sessionId}`, data);
 
+            const pending = session.getMetadata()?.officialMirror;
+            if (pending?.pending && pending.id !== sessionId) return;
             goalScanner.onNewSession(sessionId);
             
             // Update session ID in the Session instance
@@ -757,8 +753,9 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             }
         }
 
-        // Push with resolved permission mode, model, system prompts, and tools
+        // Keep a stable identity for interrupt receipts even with attachments.
         const enhancedMode: EnhancedMode = {
+            localKey:message.localKey,
             permissionMode: messagePermissionMode || 'default',
             model: messageModel,
             effort: messageEffort,
@@ -768,14 +765,10 @@ export async function runClaude(credentials: Credentials, options: StartOptions 
             allowedTools: messageAllowedTools,
             disallowedTools: messageDisallowedTools
         };
-        // Store images from meta for the launcher to pick up
-        if (message.meta?.images && message.meta.images.length > 0) {
-            if (currentSession) {
-                currentSession.pendingImages = message.meta.images as Array<{ data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; name?: string; width?: number; height?: number }>;
-            }
+        if (message.meta?.images?.length) {
+            enhancedMode.images = message.meta.images as EnhancedMode['images'];
         }
-
-        messageQueue.push(message.content.text, enhancedMode);
+        messageQueue.push(message.content.text, enhancedMode, { separate: Boolean(enhancedMode.images || enhancedMode.localKey) });
         logger.debugLargeJson('User message pushed to queue:', message)
     });
 

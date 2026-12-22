@@ -37,3 +37,7 @@ describe('markdownFilePreview', () => {
         expect(mapped).toContain('data:image/png;base64,abc');
     });
 });
+
+it('skips malformed percent encodings in image URLs without breaking the document', () => {
+    expect(resolveMarkdownAssetPath('bad%ff.png', '/repo/readme.md')).toBeNull();
+});

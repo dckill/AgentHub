@@ -13,6 +13,7 @@ export type SendImage = {
 export type UploadImageAttachmentsParams = {
     sessionId: string;
     images: SendImage[];
+    onFailure?: (index: number) => void;
     credentials: AuthCredentials | null;
     blobKey: Uint8Array | null;
     decodeBase64: (data: string) => Uint8Array;
@@ -22,19 +23,23 @@ export type UploadImageAttachmentsParams = {
         sessionId: string,
         filename: string,
         encryptedSize: number,
+        isCurrent?: () => boolean, signal?: AbortSignal,
     ) => Promise<AttachmentUploadTarget>;
     uploadEncrypted: (
         target: AttachmentUploadTarget,
         bytes: Uint8Array,
         credentials: AuthCredentials,
+        isCurrent?: () => boolean, signal?: AbortSignal,
     ) => Promise<void>;
     logFailure: (message: string) => void;
     isCurrent?: () => boolean;
+    signal?: AbortSignal;
 };
 
 export async function uploadImageAttachments({
     sessionId,
     images,
+    onFailure,
     credentials,
     blobKey,
     decodeBase64,
@@ -43,16 +48,18 @@ export async function uploadImageAttachments({
     uploadEncrypted,
     logFailure,
     isCurrent: isCurrentParam,
+    signal,
 }: UploadImageAttachmentsParams): Promise<{ uploaded: UploadedImageAttachment[]; failed: number }> {
     const isCurrent = isCurrentParam ?? (() => true);
     if (!credentials || !blobKey) {
         logFailure(`Upload unavailable for session ${sessionId}: missing credentials or blob key`);
+        images.forEach((_, index) => onFailure?.(index));
         return { uploaded: [], failed: images.length };
     }
 
     const uploaded: UploadedImageAttachment[] = [];
     let failed = 0;
-    for (const image of images) {
+    for (const [index, image] of images.entries()) {
         if (!isCurrent()) return { uploaded, failed };
         try {
             const bytes = decodeBase64(image.data);
@@ -64,9 +71,11 @@ export async function uploadImageAttachments({
                 sessionId,
                 image.name ?? 'image',
                 encrypted.length,
+                isCurrent,
+                signal,
             );
             if (!isCurrent()) return { uploaded, failed };
-            await uploadEncrypted(target, encrypted, credentials);
+            await uploadEncrypted(target, encrypted, credentials, isCurrent, signal);
             if (!isCurrent()) return { uploaded, failed };
             uploaded.push({
                 ref: target.ref,
@@ -78,6 +87,7 @@ export async function uploadImageAttachments({
             });
         } catch (error) {
             failed += 1;
+            onFailure?.(index);
             logFailure(error instanceof Error ? error.message : String(error));
         }
     }

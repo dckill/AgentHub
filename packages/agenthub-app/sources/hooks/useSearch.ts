@@ -1,120 +1,52 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-/**
- * Production-ready search hook with automatic debouncing, caching, and retry logic.
- * 
- * Features:
- * - Prevents parallel queries by skipping new requests while one is in progress
- * - Permanent in-memory cache for the lifetime of the component
- * - Automatic retry on errors with exponential backoff
- * - 300ms debounce to reduce API calls
- * - Returns cached results immediately if available
- * 
- * @param query - The search query string
- * @param searchFn - The async function to perform the search
- * @returns Object with results array and isSearching boolean
- */
+/** Debounce searches and scope the cache to the current data source. */
 export function useSearch<T>(
     query: string,
-    searchFn: (query: string) => Promise<T[]>
+    searchFn: (query: string) => Promise<T[]>,
 ): { results: T[]; isSearching: boolean } {
-    const [results, setResults] = useState<T[]>([]);
-    const [isSearching, setIsSearching] = useState(false);
-    
-    // Permanent cache for search results
-    const cacheRef = useRef<Map<string, T[]>>(new Map());
-    
-    // Ref to prevent parallel queries
-    const isSearchingRef = useRef(false);
-    
-    // Timeout ref for debouncing
-    const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    
-    // Perform the search with retry logic
-    const performSearch = useCallback(async (searchQuery: string) => {
-        // Skip if already searching
-        if (isSearchingRef.current) {
-            return;
-        }
-        
-        // Check cache first
-        const cached = cacheRef.current.get(searchQuery);
-        if (cached) {
-            setResults(cached);
-            return;
-        }
-        
-        // Mark as searching
-        isSearchingRef.current = true;
-        setIsSearching(true);
-        
-        // Retry logic with exponential backoff
-        let retryDelay = 1000; // Start with 1 second
-        
-        while (true) {
-            try {
-                const searchResults = await searchFn(searchQuery);
-                
-                // Cache the results
-                cacheRef.current.set(searchQuery, searchResults);
-                
-                // Update state
-                setResults(searchResults);
-                break; // Success, exit the retry loop
-                
-            } catch (error) {
-                // Wait before retrying
-                await new Promise(resolve => setTimeout(resolve, retryDelay));
-                
-                // Exponential backoff with max delay of 30 seconds
-                retryDelay = Math.min(retryDelay * 2, 30000);
-                
-                // Continue retrying (loop will continue)
-            }
-        }
-        
-        // Mark as not searching
-        isSearchingRef.current = false;
-        setIsSearching(false);
-    }, [searchFn]);
-    
-    // Effect to handle debounced search
+    const [result, setResult] = useState<{ results: T[]; isSearching: boolean }>({
+        results: [],
+        isSearching: false,
+    });
+    const cache = useRef(new Map<string, T[]>());
     useEffect(() => {
-        // Clear previous timeout
-        if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-        }
-        
-        // If query is empty, clear results immediately
+        cache.current.clear();
+    }, [searchFn]);
+    useEffect(() => {
         if (!query.trim()) {
-            setResults([]);
-            setIsSearching(false);
+            setResult((current) =>
+                current.results.length || current.isSearching ? { results: [], isSearching: false } : current,
+            );
             return;
         }
-        
-        // Check cache immediately
-        const cached = cacheRef.current.get(query);
+        const cached = cache.current.get(query);
         if (cached) {
-            setResults(cached);
-            setIsSearching(false);
+            setResult({ results: cached, isSearching: false });
             return;
         }
-        
-        // Set searching state immediately for better UX
-        setIsSearching(true);
-        
-        // Debounce the actual search
-        timeoutRef.current = setTimeout(() => {
-            performSearch(query);
-        }, 300); // Hardcoded 300ms debounce
-        
-        // Cleanup
-        return () => {
-            if (timeoutRef.current) {
-                clearTimeout(timeoutRef.current);
+        let cancelled = false;
+        let attempt = 0;
+        let timer: ReturnType<typeof setTimeout>;
+        const run = async () => {
+            try {
+                const results = await searchFn(query);
+                if (cancelled) return;
+                if (cache.current.size >= 32) cache.current.delete(cache.current.keys().next().value!);
+                cache.current.set(query, results);
+                setResult({ results, isSearching: false });
+            } catch {
+                if (cancelled) return;
+                if (attempt < 2) timer = setTimeout(run, 1000 * 2 ** attempt++);
+                else setResult({ results: [], isSearching: false });
             }
         };
-    }, [query, performSearch]);
-    
-    return { results, isSearching };
+        setResult((current) => (current.isSearching ? current : { results: [], isSearching: true }));
+        timer = setTimeout(run, 300);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [query, searchFn]);
+    return result;
 }

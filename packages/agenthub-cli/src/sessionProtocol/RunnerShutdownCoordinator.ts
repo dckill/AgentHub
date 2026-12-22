@@ -53,8 +53,9 @@ export function createRunnerShutdownCoordinator(
       await run(() => dependencies.closeActiveTurn(request.turnStatus));
       await run(dependencies.publishThinkingFalse);
       await run(() => dependencies.markArchived(request));
-      await run(dependencies.sendSessionDeath);
+      // The committed end revokes the write epoch, including pending final output.
       await run(dependencies.flush);
+      await run(dependencies.sendSessionDeath);
       await run(dependencies.closeSession);
       await run(dependencies.cleanupLocalResources);
 

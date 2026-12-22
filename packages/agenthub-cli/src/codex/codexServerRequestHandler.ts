@@ -22,13 +22,13 @@ export interface CodexApprovalHandlerParams {
 }
 
 export interface CodexServerRequestHandlerOptions {
-    id: number;
+    id: number | string;
     method: string;
     params: any;
     rawFileChangesByItemId?: ReadonlyMap<string, Record<string, unknown>>;
-    createApprovalResponder: (id: number, cancelResult: unknown) => (result: unknown) => void;
+    createApprovalResponder: (id: number | string, cancelResult: unknown) => (result: unknown) => void;
     handleApproval: (params: CodexApprovalHandlerParams) => Promise<ReviewDecision>;
-    respondUnknown: (id: number, method: string) => void;
+    respondUnknown: (id: number | string, method: string) => void;
 }
 
 export async function handleCodexServerRequest(options: CodexServerRequestHandlerOptions): Promise<void> {

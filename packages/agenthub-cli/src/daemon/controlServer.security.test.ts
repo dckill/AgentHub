@@ -98,3 +98,26 @@ describe('daemon HTTP control boundary', () => {
     });
   });
 });
+
+it('rejects unknown providers before invoking a runner', async () => {
+  const { port, spawnSession } = await start();
+  const response = await post(port, '/spawn-session', { directory: '/tmp', agent: 'unknown-provider' },
+    'test-control-token-with-at-least-32-characters');
+  expect(response.status).toBe(400);
+  expect(spawnSession).not.toHaveBeenCalled();
+});
+
+it('reads current RPC health from the authenticated control endpoint before the first heartbeat', async () => {
+  const { probeControl } = await import('./maintenancePolicy');
+  let transport = 'pending';
+  const server = await startDaemonControlServer({
+    controlToken: 'secret', ownerNonce: 'owner', getTransport: () => transport, getChildren: () => [],
+    stopSession: vi.fn(), spawnSession: vi.fn(), requestShutdown: vi.fn(), onAgentHubSessionWebhook: vi.fn(),
+  });
+  servers.push(server);
+  const state = { httpPort: server.port, controlToken: 'secret', ownerNonce: 'owner' };
+  expect((await probeControl(state)).transport).toBe('pending');
+  transport = 'ready';
+  expect((await probeControl(state)).transport).toBe('ready');
+  expect((await probeControl({ ...state, ownerNonce: 'other' })).transport).toBeUndefined();
+});

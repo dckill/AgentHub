@@ -34,6 +34,8 @@ import { initializeRootRuntime, type RootInitializationState } from '@/auth/root
 import { Typography } from '@/constants/Typography';
 import { loadCurrentTranslations, t } from '@/text';
 import { BrowserNavigationShortcuts } from '@/hooks/useBrowserNavigationShortcuts';
+import { refreshCredentialsIfNeeded } from '@/auth/refreshCredentials';
+import { authGetToken } from '@/auth/authGetToken';
 
 // Configure notification handler for foreground notifications
 Notifications.setNotificationHandler({
@@ -254,6 +256,12 @@ export default function RootLayout() {
                             credentials = devCredentials;
                         }
                     }
+                }
+                if (credentials) {
+                    credentials = await refreshCredentialsIfNeeded(credentials, {
+                        getToken: authGetToken,
+                        save: TokenStorage.setCredentials,
+                    });
                 }
                 return credentials;
             },

@@ -38,3 +38,32 @@ describe('CLI sensitive persistence permissions', () => {
     }
   });
 });
+
+it('isolates bad records and preserves newer runner identities on delayed updates', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'agenthub-history-'));
+  process.env.AGENTHUB_HOME_DIR = home;
+  vi.resetModules();
+  try {
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    const { configuration } = await import('./configuration');
+    const { persistSession, readPersistedSessions } = await import('./persistence');
+    const row = { encryptionKey: Buffer.alloc(32).toString('base64'), encryptionVariant: 'legacy' as const,
+      seq: 1, runnerEpoch: 7, metadataVersion: 4, agentStateVersion: 1,
+      metadata: {path:'/repo'} as any, savedAt: Date.now() };
+    writeFileSync(configuration.sessionsFile, JSON.stringify({sessions: {
+      a: row, corrupt: null, b: row, invalid: {...row, encryptionKey: []},
+      expired: {...row,savedAt: Date.now()-15*86400_000}
+    }}));
+    expect(Object.keys(readPersistedSessions())).toEqual(['a','b']);
+    persistSession('a', {...row, runnerEpoch: 5, metadataVersion: 8});
+    persistSession('b', {...row, metadataVersion: 2});
+    persistSession('c', row);
+    const restored = readPersistedSessions();
+    expect(restored.a.runnerEpoch).toBe(7);
+    expect(restored.b.metadataVersion).toBe(4);
+    expect(restored.c.metadata.path).toBe('/repo');
+    writeFileSync(configuration.sessionsFile, '{"sessions":{"a":');
+    persistSession('other', row);
+    expect(readFileSync(configuration.sessionsFile,'utf8')).toBe('{"sessions":{"a":');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});

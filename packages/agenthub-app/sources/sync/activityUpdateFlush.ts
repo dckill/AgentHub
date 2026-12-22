@@ -11,7 +11,13 @@ export function buildActivitySessionUpdates(
     const changed: ActivitySession[] = [];
     for (const [sessionId, update] of updates) {
         const session = sessions[sessionId];
-        if (!session) continue;
+        if (
+            !session ||
+            update.id !== sessionId ||
+            !Number.isFinite(update.activeAt) ||
+            update.activeAt < session.activeAt
+        )
+            continue;
 
         const thinkingState = resolveActivityThinkingState(session, update);
         changed.push({

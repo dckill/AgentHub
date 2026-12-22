@@ -42,54 +42,72 @@ describe('settings', () => {
 
         it('should parse valid settings object', () => {
             const validSettings = {
-                viewInline: true
+                viewInline: true,
             };
             expect(settingsParse(validSettings)).toEqual({
                 ...settingsDefaults,
-                viewInline: true
+                viewInline: true,
             });
         });
 
         it('should ignore invalid field types and use defaults', () => {
             const invalidSettings = {
-                viewInline: 'not a boolean'
+                viewInline: 'not a boolean',
             };
             expect(settingsParse(invalidSettings)).toEqual(settingsDefaults);
+        });
+
+        it('keeps valid machine grouping when another client writes an unsupported preference', () => {
+            expect(
+                settingsParse({
+                    sessionStatusBarDisplay: 'future-mode',
+                    machineGroups: { pc: '家里', laptop: '公司' },
+                    machineGroupOrder: ['公司', '家里'],
+                    projectCustomizations: { 'pc:/repo': { name: 'AgentHub' } },
+                    futureSetting: true,
+                }),
+            ).toMatchObject({
+                sessionStatusBarDisplay: settingsDefaults.sessionStatusBarDisplay,
+                machineGroups: { pc: '家里', laptop: '公司' },
+                machineGroupOrder: ['公司', '家里'],
+                projectCustomizations: { 'pc:/repo': { name: 'AgentHub' } },
+                futureSetting: true,
+            });
         });
 
         it('should preserve unknown fields (loose schema)', () => {
             const settingsWithExtra = {
                 viewInline: true,
                 unknownField: 'some value',
-                anotherField: 123
+                anotherField: 123,
             };
             const result = settingsParse(settingsWithExtra);
             expect(result).toEqual({
                 ...settingsDefaults,
                 viewInline: true,
                 unknownField: 'some value',
-                anotherField: 123
+                anotherField: 123,
             });
         });
 
         it('should handle partial settings and merge with defaults', () => {
             const partialSettings = {
-                viewInline: true
+                viewInline: true,
             };
             expect(settingsParse(partialSettings)).toEqual({
                 ...settingsDefaults,
-                viewInline: true
+                viewInline: true,
             });
         });
 
         it('should handle settings with null/undefined values', () => {
             const settingsWithNull = {
                 viewInline: null,
-                someOtherField: undefined
+                someOtherField: undefined,
             };
             expect(settingsParse(settingsWithNull)).toEqual({
                 ...settingsDefaults,
-                someOtherField: undefined
+                someOtherField: undefined,
             });
         });
 
@@ -99,8 +117,8 @@ describe('settings', () => {
                 image: {
                     url: 'http://example.com',
                     width: 100,
-                    height: 200
-                }
+                    height: 200,
+                },
             };
             const result = settingsParse(settingsWithNested);
             expect(result).toEqual({
@@ -109,8 +127,8 @@ describe('settings', () => {
                 image: {
                     url: 'http://example.com',
                     width: 100,
-                    height: 200
-                }
+                    height: 200,
+                },
             });
         });
     });
@@ -141,7 +159,7 @@ describe('settings', () => {
             const delta: Partial<Settings> = { viewInline: false };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...currentSettings,
-                viewInline: false
+                viewInline: false,
             });
         });
 
@@ -153,15 +171,15 @@ describe('settings', () => {
         it('should handle extra fields in current settings', () => {
             const currentSettings: any = {
                 viewInline: true,
-                extraField: 'value'
+                extraField: 'value',
             };
             const delta: Partial<Settings> = {
-                viewInline: false
+                viewInline: false,
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...settingsDefaults,
                 viewInline: false,
-                extraField: 'value'
+                extraField: 'value',
             });
         });
 
@@ -169,29 +187,29 @@ describe('settings', () => {
             const currentSettings = makeSettings({ viewInline: true });
             const delta: any = {
                 viewInline: false,
-                newField: 'new value'
+                newField: 'new value',
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...currentSettings,
                 viewInline: false,
-                newField: 'new value'
+                newField: 'new value',
             });
         });
 
         it('should preserve unknown fields from both current and delta', () => {
             const currentSettings: any = {
                 viewInline: true,
-                existingExtra: 'keep me'
+                existingExtra: 'keep me',
             };
             const delta: any = {
                 viewInline: false,
-                newExtra: 'add me'
+                newExtra: 'add me',
             };
             expect(applySettings(currentSettings, delta)).toEqual({
                 ...settingsDefaults,
                 viewInline: false,
                 existingExtra: 'keep me',
-                newExtra: 'add me'
+                newExtra: 'add me',
             });
         });
     });
@@ -229,6 +247,7 @@ describe('settings', () => {
                 dismissedCLIWarnings: { perMachine: {}, global: {} },
                 machineGroups: {},
                 machineGroupOrder: [],
+                pinnedSessionIds: [],
                 projectCustomizations: {},
             });
         });
@@ -250,7 +269,7 @@ describe('settings', () => {
             const newVersionSettings = {
                 viewInline: true,
                 futureFeature: 'some value',
-                anotherNewField: { complex: 'object' }
+                anotherNewField: { complex: 'object' },
             };
             const parsed = settingsParse(newVersionSettings);
             expect(parsed.viewInline).toBe(true);
@@ -262,17 +281,17 @@ describe('settings', () => {
             const settingsWithFutureFields: any = {
                 viewInline: false,
                 futureField1: 'value1',
-                futureField2: 42
+                futureField2: 42,
             };
             const delta: Partial<Settings> = {
-                viewInline: true
+                viewInline: true,
             };
             const result = applySettings(settingsWithFutureFields, delta);
             expect(result).toEqual({
                 ...settingsDefaults,
                 viewInline: true,
                 futureField1: 'value1',
-                futureField2: 42
+                futureField2: 42,
             });
         });
     });
@@ -299,8 +318,8 @@ describe('settings', () => {
         it('should handle settings with prototype pollution attempts', () => {
             const maliciousSettings = {
                 viewInline: true,
-                '__proto__': { evil: true },
-                'constructor': { prototype: { evil: true } }
+                __proto__: { evil: true },
+                constructor: { prototype: { evil: true } },
             };
             const parsed = settingsParse(maliciousSettings);
             expect(parsed.viewInline).toBe(true);
@@ -335,7 +354,7 @@ describe('settings', () => {
         it('should handle multiple pending changes during version-mismatch', () => {
             const serverSettings = settingsParse({
                 viewInline: false,
-                experiments: false
+                experiments: false,
             });
 
             const pendingChanges: Partial<Settings> = {
@@ -354,7 +373,7 @@ describe('settings', () => {
             const serverSettings = settingsParse({});
 
             const pendingChanges: Partial<Settings> = {
-                experiments: true
+                experiments: true,
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
@@ -369,7 +388,7 @@ describe('settings', () => {
             });
 
             const pendingChanges: Partial<Settings> = {
-                experiments: true
+                experiments: true,
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
@@ -380,11 +399,11 @@ describe('settings', () => {
             const serverSettings = settingsParse({
                 viewInline: true,
                 futureFeature: 'some value',
-                anotherNewField: 123
+                anotherNewField: 123,
             });
 
             const pendingChanges: Partial<Settings> = {
-                experiments: true
+                experiments: true,
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
@@ -398,7 +417,7 @@ describe('settings', () => {
         it('should handle empty pending (no local changes)', () => {
             const serverSettings = settingsParse({
                 experiments: true,
-                viewInline: true
+                viewInline: true,
             });
 
             const pendingChanges: Partial<Settings> = {};
@@ -411,12 +430,12 @@ describe('settings', () => {
             const serverSettings = settingsParse({
                 viewInline: false,
                 experiments: false,
-                analyticsOptOut: false
+                analyticsOptOut: false,
             });
 
             const pendingChanges: Partial<Settings> = {
                 viewInline: true,
-                analyticsOptOut: true
+                analyticsOptOut: true,
             };
 
             const merged = applySettings(serverSettings, pendingChanges);
@@ -430,16 +449,16 @@ describe('settings', () => {
             const serverSettings = settingsParse({
                 dismissedCLIWarnings: {
                     perMachine: { 'machine-1': { claude: true } },
-                    global: { codex: true }
-                }
+                    global: { codex: true },
+                },
             });
 
             const pendingChanges: Partial<Settings> = {
                 experiments: true,
                 dismissedCLIWarnings: {
                     perMachine: { 'machine-2': { claude: true } },
-                    global: {}
-                }
+                    global: {},
+                },
             };
 
             const merged = applySettings(serverSettings, pendingChanges);

@@ -2,6 +2,7 @@ import { buildNewMessageUpdate, eventRouter } from "@/app/events/eventRouter";
 import { db } from "@/storage/db";
 import { randomKeyNaked } from "@/utils/randomKeyNaked";
 import { z } from "zod";
+import { SessionMessageContentSchema, SessionMessageSchema } from "@artsum/agenthub-wire";
 import { type Fastify } from "../types";
 import { appendEncryptedSessionMessages } from "@/app/session/messageAppend";
 import { MAX_ENCRYPTED_MESSAGE_CHARS, MAX_IDENTIFIER_CHARS } from "../utils/validationLimits";
@@ -15,6 +16,7 @@ const getMessagesQuerySchema = z.object({
 });
 
 const sendMessagesBodySchema = z.object({
+    runnerEpoch: z.number().int().nonnegative().optional(),
     messages: z.array(z.object({
         content: z.string().max(MAX_ENCRYPTED_MESSAGE_CHARS),
         localId: z.string().min(1).max(MAX_IDENTIFIER_CHARS)
@@ -34,7 +36,7 @@ function toResponseMessage(message: SelectedMessage) {
     return {
         id: message.id,
         seq: message.seq,
-        content: message.content,
+        content: SessionMessageContentSchema.parse(message.content),
         localId: message.localId,
         createdAt: message.createdAt.getTime(),
         updatedAt: message.updatedAt.getTime()
@@ -58,7 +60,11 @@ export function v3SessionRoutes(app: Fastify) {
             params: z.object({
                 sessionId: z.string().max(MAX_IDENTIFIER_CHARS)
             }),
-            querystring: getMessagesQuerySchema
+            querystring: getMessagesQuerySchema,
+            response: {
+                200: z.object({ messages: z.array(SessionMessageSchema), hasMore: z.boolean() }),
+                404: z.object({ error: z.string() }),
+            }
         }
     }, async (request, reply) => {
         const userId = request.userId;
@@ -70,13 +76,17 @@ export function v3SessionRoutes(app: Fastify) {
                 id: sessionId,
                 accountId: userId
             },
-            select: { id: true }
+            select: { id: true, runnerEpoch: true }
         });
 
         if (!session) {
             return reply.code(404).send({ error: 'Session not found' });
         }
 
+        const expectedRunner = request.headers['x-agenthub-runner-epoch'];
+        if (expectedRunner !== undefined && String(session.runnerEpoch) !== expectedRunner) {
+            return reply.code(404).send({ error: 'Runner no longer owns this session' });
+        }
         const messages = direction === "backward"
             ? await db.sessionMessage.findMany({
                 where: {
@@ -111,6 +121,12 @@ export function v3SessionRoutes(app: Fastify) {
                 }
             });
 
+        if (expectedRunner !== undefined && !await db.session.findFirst({
+            where: { id: sessionId, accountId: userId, runnerEpoch: session.runnerEpoch },
+            select: { id: true }
+        })) {
+            return reply.code(404).send({ error: 'Runner no longer owns this session' });
+        }
         const hasMore = messages.length > limit;
         const page = hasMore ? messages.slice(0, limit) : messages;
         const responsePage = direction === "backward" ? [...page].reverse() : page;
@@ -127,7 +143,12 @@ export function v3SessionRoutes(app: Fastify) {
             params: z.object({
                 sessionId: z.string().max(MAX_IDENTIFIER_CHARS)
             }),
-            body: sendMessagesBodySchema
+            body: sendMessagesBodySchema,
+            response: {
+                200: z.object({ messages: z.array(SessionMessageSchema.omit({ content: true })) }),
+                404: z.object({ error: z.string() }),
+                429: z.object({ error: z.string(), resource: z.string(), limit: z.number() }),
+            }
         }
     }, async (request, reply) => {
         const userId = request.userId;
@@ -135,7 +156,7 @@ export function v3SessionRoutes(app: Fastify) {
         const { messages } = request.body;
 
         try {
-            const txResult = await appendEncryptedSessionMessages(userId, sessionId, messages);
+            const txResult = await appendEncryptedSessionMessages(userId, sessionId, messages, request.body.runnerEpoch);
 
             for (const message of txResult.createdMessages) {
                 if (!message.updateSeq) {

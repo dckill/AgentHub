@@ -1,3 +1,5 @@
+import { MobileFileBrowser } from '@/components/MobileFileBrowser';
+import { usePreventRemove } from '@react-navigation/native';
 import * as React from 'react';
 import { ActivityIndicator, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -32,47 +34,46 @@ export default function MachineFilesScreen() {
     const { theme } = useUnistyles();
     const { width } = useWindowDimensions();
     const [selectedFile, setSelectedFile] = React.useState<{ path: string; name: string } | null>(null);
-    const [fileActions, setFileActions] = React.useState<{ anchor: ActionMenuAnchor; node: LocalTreeNode } | null>(null);
+    const [fileActions, setFileActions] = React.useState<{ anchor: ActionMenuAnchor; node: LocalTreeNode } | null>(
+        null,
+    );
     const source = React.useMemo(() => ({ kind: 'machine' as const, machineId: machineId! }), [machineId]);
-    const tasks = useFileTransferStore(state => state.tasks);
-    const enqueueDownloadPaused = useFileTransferStore(state => state.enqueueDownloadPaused);
-    const startDownload = useFileTransferStore(state => state.startDownload);
-    const transferSettings = useFileTransferStore(state => state.settings);
-    const setDownloadDirectory = useFileTransferStore(state => state.setDownloadDirectory);
-    const pauseTask = useFileTransferStore(state => state.pauseTask);
-    const cancelTask = useFileTransferStore(state => state.cancelTask);
-    const retryTask = useFileTransferStore(state => state.retryTask);
+    const tasks = useFileTransferStore((state) => state.tasks);
+    const enqueueDownloadPaused = useFileTransferStore((state) => state.enqueueDownloadPaused);
+    const startDownload = useFileTransferStore((state) => state.startDownload);
+    const transferSettings = useFileTransferStore((state) => state.settings);
+    const setDownloadDirectory = useFileTransferStore((state) => state.setDownloadDirectory);
+    const pauseTask = useFileTransferStore((state) => state.pauseTask);
+    const cancelTask = useFileTransferStore((state) => state.cancelTask);
+    const retryTask = useFileTransferStore((state) => state.retryTask);
     const machineName = machine?.metadata?.displayName || machine?.metadata?.host || machineId || t('status.unknown');
     const isOnline = !!machine && isMachineOnline(machine);
     const isWide = Platform.OS === 'web' || width >= 768;
+    usePreventRemove(!isWide && isOnline && !!selectedFile, () => setSelectedFile(null));
 
-    const {
-        tree,
-        isLoading,
-        error,
-        expanded,
-        loadingPaths,
-        toggleNode,
-        refresh,
-    } = useDirectoryTree(source, isOnline ? '/' : null);
+    const { tree, isLoading, error, expanded, loadingPaths, toggleNode, refresh } = useDirectoryTree(
+        source,
+        isOnline ? '/' : null,
+    );
 
-    const openTransfers = React.useCallback((taskId?: string) => {
-        if (!machineId) return;
-        const query = taskId
-            ? `/transfers?machineId=${encodeURIComponent(machineId)}&taskId=${encodeURIComponent(taskId)}`
-            : `/transfers?machineId=${encodeURIComponent(machineId)}`;
-        router.push(query as any);
-    }, [machineId, router]);
+    const openTransfers = React.useCallback(
+        (taskId?: string) => {
+            if (!machineId) return;
+            const query = taskId
+                ? `/transfers?machineId=${encodeURIComponent(machineId)}&taskId=${encodeURIComponent(taskId)}`
+                : `/transfers?machineId=${encodeURIComponent(machineId)}`;
+            router.push(query as any);
+        },
+        [machineId, router],
+    );
 
     const selectedActionTask = React.useMemo(() => {
         if (!fileActions || !machineId) return null;
-        return tasks.find(task => task.machineId === machineId && task.remotePath === fileActions.node.path) ?? null;
+        return tasks.find((task) => task.machineId === machineId && task.remotePath === fileActions.node.path) ?? null;
     }, [fileActions, machineId, tasks]);
 
     const handleFileSelect = React.useCallback((path: string, fileName: string) => {
-        setSelectedFile((current) =>
-            current?.path === path ? null : { path, name: fileName },
-        );
+        setSelectedFile((current) => (current?.path === path ? null : { path, name: fileName }));
     }, []);
 
     const openFileActions = React.useCallback((node: LocalTreeNode, event: any) => {
@@ -129,7 +130,10 @@ export default function MachineFilesScreen() {
                 disabled: !machineId || !isOnline,
                 onPress: async () => {
                     if (!machineId || !isOnline) return;
-                    const canDownload = await ensureDownloadDirectoryBeforeStart(transferSettings, setDownloadDirectory);
+                    const canDownload = await ensureDownloadDirectoryBeforeStart(
+                        transferSettings,
+                        setDownloadDirectory,
+                    );
                     if (!canDownload) return;
                     const taskId = enqueueDownloadPaused({
                         machineId,
@@ -153,8 +157,14 @@ export default function MachineFilesScreen() {
             label: t('fileBrowser.fileInfoTitle'),
             onPress: () => {
                 const size = typeof node.size === 'number' ? `${node.size} B` : t('fileBrowser.unknown');
-                const modified = typeof node.modified === 'number' ? new Date(node.modified).toLocaleString() : t('fileBrowser.unknown');
-                Modal.alert(t('fileBrowser.fileInfoTitle'), t('fileBrowser.fileInfoMessage', { name: node.name, path: node.path, size, modified }));
+                const modified =
+                    typeof node.modified === 'number'
+                        ? new Date(node.modified).toLocaleString()
+                        : t('fileBrowser.unknown');
+                Modal.alert(
+                    t('fileBrowser.fileInfoTitle'),
+                    t('fileBrowser.fileInfoMessage', { name: node.name, path: node.path, size, modified }),
+                );
             },
         });
         items.push({
@@ -234,13 +244,22 @@ export default function MachineFilesScreen() {
     );
 
     const renderMissingState = () => (
-        <View accessibilityRole={isDataReady ? 'alert' : 'progressbar'} accessibilityLiveRegion="polite" style={styles.centerState}>
+        <View
+            accessibilityRole={isDataReady ? 'alert' : 'progressbar'}
+            accessibilityLiveRegion="polite"
+            style={styles.centerState}
+        >
             {!isDataReady ? <ActivityIndicator size="small" color={theme.colors.textSecondary} /> : null}
             <Text style={isDataReady ? styles.centerTitle : styles.centerText}>
                 {isDataReady ? t('machine.notFound') : t('fileBrowser.loadingDevice')}
             </Text>
             {isDataReady ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={t('common.back')} onPress={() => router.back()} style={styles.stateButton}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('common.back')}
+                    onPress={() => router.back()}
+                    style={styles.stateButton}
+                >
                     <Text style={styles.stateButtonText}>{t('common.back')}</Text>
                 </Pressable>
             ) : null}
@@ -299,17 +318,13 @@ export default function MachineFilesScreen() {
                     renderOfflineState()
                 ) : isWide ? (
                     <View style={styles.wideContent}>
-                        <View style={styles.treePane}>
-                            {renderTree(selectedFile?.path ?? null)}
-                        </View>
-                        <View style={styles.previewPane}>
-                            {renderPreview()}
-                        </View>
+                        <View style={styles.treePane}>{renderTree(selectedFile?.path ?? null)}</View>
+                        <View style={styles.previewPane}>{renderPreview()}</View>
                     </View>
-                ) : selectedFile ? (
-                    renderPreview()
                 ) : (
-                    renderTree(null)
+                    <MobileFileBrowser preview={selectedFile ? renderPreview() : null}>
+                        {renderTree(null)}
+                    </MobileFileBrowser>
                 )}
                 <ActionMenu
                     anchor={fileActions?.anchor ?? null}

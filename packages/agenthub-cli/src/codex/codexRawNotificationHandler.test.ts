@@ -69,3 +69,11 @@ describe('handleCodexRawNotification', () => {
         expect(handleCodexRawNotification({ method: 'unknown/method', params: {}, ...state })).toBe(false);
     });
 });
+
+it('delivers generated images only once complete with their turn and saved path', () => {
+    const state = harness();
+    const params = { turnId: 't', item: { id: 'img', type: 'imageGeneration', status: 'completed', savedPath: '/repo/draw.png' } };
+    handleCodexRawNotification({ method: 'item/started', params, ...state });
+    handleCodexRawNotification({ method: 'item/completed', params, ...state });
+    expect(state.events).toMatchObject([{ type: 'generated_image', turn_id: 't', savedPath: '/repo/draw.png' }]);
+});

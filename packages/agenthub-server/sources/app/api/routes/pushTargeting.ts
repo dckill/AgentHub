@@ -12,6 +12,16 @@ export function filterPushTargetsForActiveDevice(
     activeDeviceId: string | null | undefined,
     activeUiDeviceIds: ReadonlySet<string> = new Set(),
 ): PushTarget[] {
-    if (!activeDeviceId || !activeUiDeviceIds.has(activeDeviceId)) return targets;
-    return targets.filter((target) => target.deviceId === null || target.deviceId !== activeDeviceId);
+    const latest = new Map<string, PushTarget>();
+    for (const target of targets) {
+        if (!target.deviceId) continue;
+        const previous = latest.get(target.deviceId);
+        if (!previous || target.updatedAt > previous.updatedAt
+            || (target.updatedAt === previous.updatedAt && target.id > previous.id)) {
+            latest.set(target.deviceId, target);
+        }
+    }
+    const exclude = activeDeviceId && activeUiDeviceIds.has(activeDeviceId) ? activeDeviceId : null;
+    return targets.filter(target => !target.deviceId
+        || (target.deviceId !== exclude && latest.get(target.deviceId) === target));
 }

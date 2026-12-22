@@ -66,4 +66,22 @@ describe('DistributedFixedWindowRateLimiter', () => {
         expect(onRedisError).toHaveBeenCalledTimes(2);
         expect(limiter.fallbackSize).toBeLessThanOrEqual(2);
     });
+
+    it('falls back when Redis never settles instead of holding the request indefinitely', async () => {
+        vi.useFakeTimers();
+        try {
+            const { DistributedFixedWindowRateLimiter } = await import('./distributedRateLimits');
+            const onRedisError = vi.fn();
+            const limiter = new DistributedFixedWindowRateLimiter({
+                scope: 'socket-control', limit: 1, windowMs: 60_000, maxFallbackSubjects: 2, timeoutMs: 25,
+                redis: { eval: vi.fn(() => new Promise<never>(() => undefined)) }, onRedisError,
+            });
+            const result = limiter.consume('socket-a');
+            await vi.advanceTimersByTimeAsync(25);
+            await expect(result).resolves.toEqual({ allowed: true, retryAfterMs: 0 });
+            expect(onRedisError).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/deadline/i) }));
+        } finally {
+            vi.useRealTimers();
+        }
+    });
 });

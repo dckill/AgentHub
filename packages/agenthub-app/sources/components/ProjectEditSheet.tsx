@@ -2,7 +2,8 @@ import * as React from 'react';
 import { View, Text, TextInput, Pressable, Platform, KeyboardAvoidingView, Modal as RNModal } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { ProjectIconPicker } from '@/components/ProjectIconPicker';
-import { t } from '@/text';
+import { getCurrentLanguage, t } from '@/text';
+import { projectFolderLabels } from '@/text/projectFolderLabels';
 import { ProjectIcon } from '@/components/ProjectIcon';
 import { Typography } from '@/constants/Typography';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -17,145 +18,156 @@ interface ProjectEditSheetProps {
     onSave: (projectKey: string, name: string, icon: string) => void;
 }
 
-export const ProjectEditSheet = React.memo(({ visible, onClose, projectKey, initialName, initialIcon, onSave }: ProjectEditSheetProps) => {
-    const { theme } = useUnistyles();
-    const amberVisuals = getAmberRaisedButtonVisuals(theme);
-    const [name, setName] = React.useState(initialName);
-    const [icon, setIcon] = React.useState(initialIcon);
-    const nameInputRef = React.useRef<TextInput>(null);
+export const ProjectEditSheet = React.memo(
+    ({ visible, onClose, projectKey, initialName, initialIcon, onSave }: ProjectEditSheetProps) => {
+        const labels = projectFolderLabels[getCurrentLanguage()];
+        const { theme } = useUnistyles();
+        const amberVisuals = getAmberRaisedButtonVisuals(theme);
+        const [name, setName] = React.useState(initialName);
+        const [icon, setIcon] = React.useState(initialIcon);
+        const nameInputRef = React.useRef<TextInput>(null);
 
-    // Reset state when props change
-    React.useEffect(() => {
-        if (visible) {
-            setName(initialName);
-            setIcon(initialIcon);
-        }
-    }, [visible, initialName, initialIcon]);
+        // Reset state when props change
+        React.useEffect(() => {
+            if (visible) {
+                setName(initialName);
+                setIcon(initialIcon);
+            }
+        }, [visible, initialName, initialIcon]);
 
-    const handleSave = React.useCallback(() => {
-        const trimmedName = name.trim();
-        onSave(projectKey, trimmedName || initialName, icon);
-        onClose();
-    }, [name, icon, projectKey, initialName, onSave, onClose]);
+        const handleSave = React.useCallback(() => {
+            const trimmedName = name.trim();
+            onSave(projectKey, trimmedName || initialName, icon);
+            onClose();
+        }, [name, icon, projectKey, initialName, onSave, onClose]);
 
-    const handleIconSelect = React.useCallback((selected: string) => {
-        setIcon(selected);
-    }, []);
+        const handleIconSelect = React.useCallback((selected: string) => {
+            setIcon(selected);
+        }, []);
 
-    return (
-        <RNModal
-            animationType="fade"
-            onRequestClose={onClose}
-            transparent
-            visible={visible}
-        >
-            <View style={styles.backdrop}>
-                <Pressable
-                    accessibilityLabel={t('project.dismissEditorAccessibility')}
-                    accessibilityRole="button"
-                    style={styles.backdropDismiss}
-                    onPress={onClose}
-                />
-                <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                    style={styles.keyboardContainer}
-                >
-                    <View
-                        accessibilityLabel={t('project.editTitle')}
-                        accessibilityViewIsModal
-                        aria-modal
-                        role="dialog"
-                        style={styles.sheet}
+        return (
+            <RNModal animationType="fade" onRequestClose={onClose} transparent visible={visible}>
+                <View style={styles.backdrop}>
+                    <Pressable
+                        accessibilityLabel={t('project.dismissEditorAccessibility')}
+                        accessibilityRole="button"
+                        style={styles.backdropDismiss}
+                        onPress={onClose}
+                    />
+                    <KeyboardAvoidingView
+                        pointerEvents="box-none"
+                        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                        style={styles.keyboardContainer}
                     >
-                        <LinearGradient
-                            pointerEvents="none"
-                            colors={theme.dark
-                                ? ['rgba(255, 190, 74, 0.12)', 'rgba(31, 39, 44, 0.82)', 'rgba(16, 20, 22, 0.96)']
-                                : ['rgba(255, 248, 230, 0.94)', theme.colors.surfaceRaised, theme.colors.canvasElevated]}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={StyleSheet.absoluteFill}
-                        />
-                        <View style={styles.content}>
-                            {/* Header */}
-                            <View style={styles.header}>
-                                <View style={styles.headerCopy}>
-                                    <Text style={styles.title}>{t('project.editTitle')}</Text>
-                                    <Text style={styles.subtitle}>{t('project.editSubtitle')}</Text>
+                        <View
+                            accessibilityLabel={t('project.editTitle')}
+                            accessibilityViewIsModal
+                            aria-modal
+                            role="dialog"
+                            style={styles.sheet}
+                        >
+                            <LinearGradient
+                                pointerEvents="none"
+                                colors={
+                                    theme.dark
+                                        ? [
+                                              'rgba(255, 190, 74, 0.12)',
+                                              'rgba(31, 39, 44, 0.82)',
+                                              'rgba(16, 20, 22, 0.96)',
+                                          ]
+                                        : [
+                                              'rgba(255, 248, 230, 0.94)',
+                                              theme.colors.surfaceRaised,
+                                              theme.colors.canvasElevated,
+                                          ]
+                                }
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={StyleSheet.absoluteFill}
+                            />
+                            <View style={styles.content}>
+                                {/* Header */}
+                                <View style={styles.header}>
+                                    <View style={styles.headerCopy}>
+                                        <Text style={styles.title}>{t('project.editTitle')}</Text>
+                                        <Text style={styles.subtitle}>{t('project.editSubtitle')}</Text>
+                                    </View>
+                                    <Pressable
+                                        accessibilityLabel={t('common.cancel')}
+                                        accessibilityRole="button"
+                                        onPress={onClose}
+                                        hitSlop={12}
+                                        style={styles.closeButton}
+                                    >
+                                        <Text style={styles.closeButtonText}>{t('common.cancel')}</Text>
+                                    </Pressable>
                                 </View>
+
+                                {/* Current icon + name input */}
+                                <View style={styles.editRow}>
+                                    <View style={styles.iconPreview}>
+                                        <ProjectIcon icon={icon} size={60} />
+                                    </View>
+                                    <View style={styles.nameInputContainer}>
+                                        <Text style={styles.fieldLabel}>{t('project.nameLabel')}</Text>
+                                        <TextInput
+                                            accessibilityLabel={t('project.nameLabel')}
+                                            ref={nameInputRef}
+                                            style={styles.nameInput}
+                                            value={name}
+                                            onChangeText={setName}
+                                            placeholder={initialName}
+                                            placeholderTextColor={theme.colors.textSecondary}
+                                            maxLength={64}
+                                            returnKeyType="done"
+                                        />
+                                        <Text style={styles.fieldHint} numberOfLines={2}>
+                                            {t('project.nameHint')}
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                {/* Icon picker */}
+                                <View style={styles.pickerSection}>
+                                    <View style={styles.sectionHeader}>
+                                        <Text style={styles.pickerLabel}>{labels.title}</Text>
+                                        <Text style={styles.sectionHint}>{labels.hint}</Text>
+                                    </View>
+                                    <View style={styles.pickerBox}>
+                                        <ProjectIconPicker selectedIcon={icon} onSelect={handleIconSelect} />
+                                    </View>
+                                </View>
+
+                                {/* Save button */}
                                 <Pressable
-                                    accessibilityLabel={t('common.cancel')}
+                                    accessibilityLabel={t('common.save')}
                                     accessibilityRole="button"
-                                    onPress={onClose}
-                                    hitSlop={12}
-                                    style={styles.closeButton}
+                                    style={styles.saveButton}
+                                    onPress={handleSave}
                                 >
-                                    <Text style={styles.closeButtonText}>{t('common.cancel')}</Text>
+                                    <LinearGradient
+                                        pointerEvents="none"
+                                        colors={amberVisuals.colors}
+                                        start={{ x: 0.14, y: 0 }}
+                                        end={{ x: 0.92, y: 1 }}
+                                        style={StyleSheet.absoluteFill}
+                                    />
+                                    <View
+                                        style={[
+                                            styles.saveButtonHighlight,
+                                            { backgroundColor: amberVisuals.highlightColor },
+                                        ]}
+                                    />
+                                    <Text style={styles.saveButtonText}>{t('common.save')}</Text>
                                 </Pressable>
                             </View>
-
-                            {/* Current icon + name input */}
-                            <View style={styles.editRow}>
-                                <View style={styles.iconPreview}>
-                                    <ProjectIcon icon={icon} size={60} />
-                                </View>
-                                <View style={styles.nameInputContainer}>
-                                    <Text style={styles.fieldLabel}>{t('project.nameLabel')}</Text>
-                                    <TextInput
-                                        accessibilityLabel={t('project.nameLabel')}
-                                        ref={nameInputRef}
-                                        style={styles.nameInput}
-                                        value={name}
-                                        onChangeText={setName}
-                                        placeholder={initialName}
-                                        placeholderTextColor={theme.colors.textSecondary}
-                                        maxLength={64}
-                                        returnKeyType="done"
-                                        autoFocus
-                                    />
-                                    <Text style={styles.fieldHint} numberOfLines={2}>{t('project.nameHint')}</Text>
-                                </View>
-                            </View>
-
-                            {/* Icon picker */}
-                            <View style={styles.pickerSection}>
-                                <View style={styles.sectionHeader}>
-                                    <Text style={styles.pickerLabel}>{t('project.chooseIcon')}</Text>
-                                    <Text style={styles.sectionHint}>{t('project.iconHint')}</Text>
-                                </View>
-                                <View style={styles.pickerBox}>
-                                    <ProjectIconPicker
-                                        selectedIcon={icon}
-                                        onSelect={handleIconSelect}
-                                        iconSize={32}
-                                    />
-                                </View>
-                            </View>
-
-                            {/* Save button */}
-                            <Pressable
-                                accessibilityLabel={t('common.save')}
-                                accessibilityRole="button"
-                                style={styles.saveButton}
-                                onPress={handleSave}
-                            >
-                                <LinearGradient
-                                    pointerEvents="none"
-                                    colors={amberVisuals.colors}
-                                    start={{ x: 0.14, y: 0 }}
-                                    end={{ x: 0.92, y: 1 }}
-                                    style={StyleSheet.absoluteFill}
-                                />
-                                <View style={[styles.saveButtonHighlight, { backgroundColor: amberVisuals.highlightColor }]} />
-                                <Text style={styles.saveButtonText}>{t('common.save')}</Text>
-                            </Pressable>
                         </View>
-                    </View>
-                </KeyboardAvoidingView>
-            </View>
-        </RNModal>
-    );
-});
+                    </KeyboardAvoidingView>
+                </View>
+            </RNModal>
+        );
+    },
+);
 
 const styles = StyleSheet.create((theme) => ({
     backdrop: {
@@ -172,6 +184,7 @@ const styles = StyleSheet.create((theme) => ({
         bottom: 0,
     },
     keyboardContainer: {
+        height: '100%',
         width: '100%',
         alignItems: 'center',
         justifyContent: 'center',
@@ -195,7 +208,7 @@ const styles = StyleSheet.create((theme) => ({
     },
     content: {
         flex: 1,
-        padding: 20,
+        padding: 16,
     },
     header: {
         flexDirection: 'row',
@@ -243,7 +256,7 @@ const styles = StyleSheet.create((theme) => ({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
-        marginBottom: 20,
+        marginBottom: 12,
         backgroundColor: theme.colors.glass.background,
         borderRadius: 16,
         padding: 14,
@@ -292,7 +305,7 @@ const styles = StyleSheet.create((theme) => ({
     },
     pickerSection: {
         flex: 1,
-        minHeight: 180,
+        minHeight: 0,
         marginBottom: 16,
     },
     pickerLabel: {
@@ -327,7 +340,7 @@ const styles = StyleSheet.create((theme) => ({
         borderWidth: 1,
         borderColor: theme.colors.borderStrong,
         shadowColor: theme.colors.accentGlow,
-        shadowOpacity: theme.dark ? 0.34 : 0.20,
+        shadowOpacity: theme.dark ? 0.34 : 0.2,
         shadowRadius: 16,
         shadowOffset: { width: 0, height: 7 },
         elevation: 4,

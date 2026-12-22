@@ -11,3 +11,6 @@ export * from './cryptoKdf';
 export * from './v4Sync';
 export * from './rpc';
 export * from './secretKeyBackup';
+export * from './nativeRuntime';
+export * from './fileRpc';
+export * from './machineRecovery';

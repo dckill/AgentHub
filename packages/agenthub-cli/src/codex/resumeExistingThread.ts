@@ -39,6 +39,8 @@ export async function resumeExistingThread(opts: {
             mcpServers: opts.mcpServers,
         });
 
+        if (resumedThread.threadId !== opts.threadId) throw new Error('Resumed Codex thread ID mismatch');
+
         let title: string | null = null;
         if (opts.client.readThread) {
             try {
@@ -50,12 +52,15 @@ export async function resumeExistingThread(opts: {
                 // Title sync is best-effort; resuming the thread is the critical path.
             }
         }
-        opts.session.updateMetadata((currentMetadata) => title
-            ? metadataWithCodexThreadTitle(currentMetadata, resumedThread.threadId, title)
-            : {
-                ...currentMetadata,
-                codexThreadId: resumedThread.threadId,
-            });
+        opts.session.updateMetadata((currentMetadata) => {
+            const next = title
+                ? metadataWithCodexThreadTitle(currentMetadata, resumedThread.threadId, title)
+                : { ...currentMetadata, codexThreadId: resumedThread.threadId };
+            if (next.officialMirror?.provider === 'codex' && next.officialMirror.id === opts.threadId) {
+                delete next.officialMirror;
+            }
+            return next;
+        });
         if (opts.announce !== false) {
             opts.messageBuffer.addMessage(`Resumed thread ${trimIdent(resumedThread.threadId)}`, 'status');
             opts.session.sendSessionEvent({

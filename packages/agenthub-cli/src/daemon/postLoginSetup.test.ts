@@ -9,6 +9,8 @@ function createDependencies(
   overrides: Partial<PostLoginSetupDependencies> = {},
 ): PostLoginSetupDependencies {
   return {
+    task: vi.fn(() => ({ state: 'Ready', managed: true, enabled: true, disallowBattery: false,
+      stopOnBattery: false, limit: 'PT0S', catchUp: true, retries: 3, interval: 'PT1M', lastResult: 0 })),
     platform: 'linux',
     homeDir: '/home/tester',
     username: 'tester',
@@ -145,8 +147,8 @@ describe('setupDaemonAfterLogin', () => {
 
     const result = await setupDaemonAfterLogin(dependencies)
 
-    expect(runCommand).toHaveBeenCalledWith('schtasks', ['/query', '/tn', 'AgentHubDaemon'])
-    expect(runCommand).toHaveBeenCalledWith('schtasks', ['/run', '/tn', 'AgentHubDaemon'])
+    expect(dependencies.task).toHaveBeenCalledWith('inspect')
+    expect(dependencies.task).toHaveBeenCalledWith('start')
     expect(dependencies.installDaemonService).not.toHaveBeenCalled()
     expect(result.ready).toBe(true)
     expect(result.manualActions).toEqual([])
@@ -167,10 +169,8 @@ describe('setupDaemonAfterLogin', () => {
     const result = await setupDaemonAfterLogin(dependencies)
 
     expect(dependencies.installDaemonService).toHaveBeenCalledTimes(1)
-    expect(runCommand).toHaveBeenCalledWith('schtasks', ['/run', '/tn', 'AgentHubDaemon'])
-    expect(runCommand.mock.calls.filter(([command, args]) => (
-      command === 'schtasks' && args[0] === '/run'
-    ))).toHaveLength(2)
+    expect(dependencies.task).toHaveBeenCalledWith('start')
+    expect(vi.mocked(dependencies.task!).mock.calls.filter(([mode]) => mode === 'start')).toHaveLength(2)
     expect(result.steps).toContainEqual(expect.objectContaining({
       id: 'autostart',
       status: 'completed',
@@ -180,13 +180,12 @@ describe('setupDaemonAfterLogin', () => {
   })
 
   it('shows Windows elevation guidance when the scheduled task cannot be started', async () => {
-    const runCommand = vi.fn((command: string, args: string[]) => {
-      if (command === 'schtasks' && args[0] === '/run') throw new Error('Access is denied')
-      return ''
-    })
     const dependencies = createDependencies({
       platform: 'win32',
-      runCommand,
+      task: mode => {
+        if (mode === 'start') throw new Error('Access is denied')
+        return createDependencies().task!('inspect')
+      },
       isCurrentDaemonRunning: vi.fn().mockResolvedValue(false),
     })
 
@@ -308,4 +307,36 @@ describe('formatPostLoginSetupResult', () => {
     expect(output).toContain('agenthub daemon start')
     expect(output).toContain('agenthub daemon status')
   })
+})
+
+it('waits for actual RPC readiness without reinstalling a locally healthy service', async () => {
+  const transport = vi.fn().mockResolvedValueOnce('pending').mockResolvedValue('ready')
+  const deps = { ...createDependencies({ daemonReadyAttempts: 3 }), transport }
+  expect((await setupDaemonAfterLogin(deps)).ready).toBe(true)
+  expect(transport).toHaveBeenCalledTimes(2)
+  expect(deps.installDaemonService).not.toHaveBeenCalled()
+})
+
+it('distinguishes a rejected connection from a failed local start', async () => {
+  const deps = { ...createDependencies(), transport: async () => 'auth-rejected' }
+  const result = await setupDaemonAfterLogin(deps)
+  expect(result.ready).toBe(false)
+  expect(result.manualActions.map(a => a.command)).toContain('agenthub auth login')
+  expect(deps.installDaemonService).not.toHaveBeenCalled()
+})
+
+it('upgrades a battery-limited Windows task before waiting for a local daemon', async () => {
+  const previous = createDependencies().task!('inspect')!
+  const deps = createDependencies({ platform: 'win32', task: () => ({ ...previous, stopOnBattery: true }) })
+  expect((await setupDaemonAfterLogin(deps)).ready).toBe(true)
+  expect(deps.installDaemonService).toHaveBeenCalledTimes(1)
+  expect(deps.ensureDaemonRunning).not.toHaveBeenCalled()
+})
+
+it('preserves custom tasks and does not start a detached replacement', async () => {
+  const previous = createDependencies().task!('inspect')!
+  const deps = createDependencies({ platform: 'win32', task: () => ({ ...previous, managed: false }) })
+  expect((await setupDaemonAfterLogin(deps)).ready).toBe(false)
+  expect(deps.installDaemonService).not.toHaveBeenCalled()
+  expect(deps.ensureDaemonRunning).not.toHaveBeenCalled()
 })

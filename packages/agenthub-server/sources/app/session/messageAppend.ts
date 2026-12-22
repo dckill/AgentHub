@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { db } from '@/storage/db';
+import { inTx } from '@/storage/inTx';
 import { allocateSessionSeqBatch, allocateUserSeqBatch } from '@/storage/seq';
 import { AccountQuotaError, readAccountQuotas } from '@/app/api/utils/accountQuotas';
 
@@ -57,7 +58,7 @@ function dedupeMessages(messages: EncryptedMessageInput[]) {
     return uniqueMessages;
 }
 
-export async function appendEncryptedSessionMessages(userId: string, sessionId: string, messages: EncryptedMessageInput[]): Promise<AppendMessagesResult> {
+export async function appendEncryptedSessionMessages(userId: string, sessionId: string, messages: EncryptedMessageInput[], runnerEpoch?: number): Promise<AppendMessagesResult> {
     const uniqueMessages = dedupeMessages(messages);
     if (uniqueMessages.length === 0) {
         return { responseMessages: [], createdMessages: [] };
@@ -73,7 +74,7 @@ export async function appendEncryptedSessionMessages(userId: string, sessionId: 
 
     for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
-            return await db.$transaction(async (tx) => {
+            return await inTx(async (tx) => {
                 const localIds = uniqueMessages
                     .map((message) => message.localId)
                     .filter((localId): localId is string => !!localId);
@@ -111,43 +112,40 @@ export async function appendEncryptedSessionMessages(userId: string, sessionId: 
                     }
                 }
                 const sessionSeqs = await allocateSessionSeqBatch(sessionId, newMessages.length, tx);
+                // Sequence allocation has locked the session row for this transaction.
+                if (runnerEpoch !== undefined && newMessages.length && !await tx.session.findFirst({
+                    where: { id: sessionId, accountId: userId, runnerEpoch }, select: { id: true }
+                })) throw new Error('Session not found');
                 const updateSeqs = await allocateUserSeqBatch(userId, newMessages.length, tx);
 
                 const createdMessages: AppendedMessage[] = [];
-                for (let i = 0; i < newMessages.length; i += 1) {
-                    const message = newMessages[i];
-                    const createdMessage = await tx.sessionMessage.create({
-                        data: {
+                if (newMessages.length) {
+                    const rows = await tx.sessionMessage.createManyAndReturn({
+                        data: newMessages.map((message, index) => ({
                             sessionId,
-                            seq: sessionSeqs[i],
-                            content: {
-                                t: 'encrypted',
-                                c: message.content
-                            },
-                            localId: message.localId
-                        },
-                        select: {
-                            id: true,
-                            seq: true,
-                            content: true,
-                            localId: true,
-                            createdAt: true,
-                            updatedAt: true
-                        }
+                            seq: sessionSeqs[index],
+                            content: { t: 'encrypted' as const, c: message.content },
+                            localId: message.localId,
+                        })),
+                        select: { id: true, seq: true, content: true, localId: true, createdAt: true, updatedAt: true },
                     });
-                    await tx.accountSyncEvent.create({
-                        data: {
+                    // RETURNING order is not guaranteed. Pair each session seq with
+                    // its allocated account seq before broadcasting after commit.
+                    rows.sort((left, right) => left.seq - right.seq);
+                    if (rows.length !== newMessages.length || rows.some((row, i) => row.seq !== sessionSeqs[i])) {
+                        throw new Error('Unexpected session message sequence');
+                    }
+                    await tx.accountSyncEvent.createMany({
+                        data: rows.map((row, index) => ({
                             accountId: userId,
-                            seq: updateSeqs[i],
+                            seq: updateSeqs[index],
                             type: 'message-created',
-                            payload: {
-                                sessionId,
-                                messageId: createdMessage.id,
-                                sessionSeq: createdMessage.seq
-                            }
-                        }
+                            payload: { sessionId, messageId: row.id, sessionSeq: row.seq },
+                        })),
                     });
-                    createdMessages.push({ ...toAppendedMessage(createdMessage), updateSeq: updateSeqs[i] });
+                    rows.forEach((row, index) => {
+                        createdMessages.push({ ...toAppendedMessage(row), updateSeq: updateSeqs[index] });
+                    });
                 }
 
                 const responseMessages = [...existing.map(toAppendedMessage), ...createdMessages].sort((a, b) => a.seq - b.seq);

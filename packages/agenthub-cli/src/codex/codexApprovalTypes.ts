@@ -1,7 +1,7 @@
 import type { ReviewDecision } from './codexAppServerTypes';
 
 export type ApprovalHandler = (params: {
-    type: 'exec' | 'patch' | 'mcp';
+    type: 'exec' | 'patch' | 'mcp' | 'permissions';
     callId: string;
     command?: string[];
     cwd?: string;

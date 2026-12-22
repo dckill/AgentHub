@@ -5,6 +5,7 @@
 
 import fastify, { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { supportedAgentSchema } from '@artsum/agenthub-wire';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import { logger } from '@/ui/logger';
 import { Metadata } from '@/api/types';
@@ -28,6 +29,7 @@ function hasValidControlToken(authorization: unknown, expectedToken: string): bo
 export function startDaemonControlServer({
   controlToken,
   ownerNonce,
+  getTransport,
   getChildren,
   stopSession,
   spawnSession,
@@ -36,6 +38,7 @@ export function startDaemonControlServer({
 }: {
   controlToken: string;
   ownerNonce: string;
+  getTransport?: () => string;
   getChildren: () => TrackedSession[];
   stopSession: (sessionId: string) => StopSessionResult;
   spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
@@ -69,6 +72,7 @@ export function startDaemonControlServer({
             encryptionKey: z.string(),
             encryptionVariant: z.enum(['legacy', 'dataKey']),
             seq: z.number(),
+            runnerEpoch: z.number().int().nonnegative().optional(),
             metadataVersion: z.number(),
             agentStateVersion: z.number(),
           }).optional()
@@ -90,6 +94,7 @@ export function startDaemonControlServer({
           encryptionKey: decodeBase64(encryption.encryptionKey),
           encryptionVariant: encryption.encryptionVariant,
           seq: encryption.seq,
+          runnerEpoch: encryption.runnerEpoch,
           metadataVersion: encryption.metadataVersion,
           agentStateVersion: encryption.agentStateVersion,
         };
@@ -114,7 +119,8 @@ export function startDaemonControlServer({
           })
         }
       }
-    }, async () => {
+    }, async (_, reply) => {
+      if (getTransport) reply.header('x-agenthub-transport', getTransport());
       const children = getChildren();
       logger.debug(`[CONTROL SERVER] Listing ${children.length} sessions`);
       return { 
@@ -155,7 +161,7 @@ export function startDaemonControlServer({
         body: z.object({
           directory: z.string(),
           sessionId: z.string().optional(),
-          agent: z.enum(['claude', 'codex']).optional(),
+          agent: supportedAgentSchema.optional(),
           permissionMode: z.string().optional(),
           model: z.string().optional(),
           environmentVariables: z.record(z.string(), z.string()).refine(

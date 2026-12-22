@@ -36,7 +36,7 @@ vi.mock('@/ui/logger', () => ({
   logger: { debug: vi.fn() },
 }))
 
-import { handleAuthCommand } from './auth'
+import { handleAuthCommand, resolveAuthArgs } from './auth'
 
 describe('auth login post-login onboarding', () => {
   beforeEach(() => {
@@ -58,6 +58,13 @@ describe('auth login post-login onboarding', () => {
     mocks.formatPostLoginSetupResult.mockReturnValue('setup summary')
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  })
+
+  it('shows login help without touching the pairing or starting onboarding', async () => {
+    await handleAuthCommand(['login', '--force', '--help'])
+    expect(mocks.clearMachineId).not.toHaveBeenCalled()
+    expect(mocks.authAndSetupMachineIfNeeded).not.toHaveBeenCalled()
+    expect(mocks.setupDaemonAfterLogin).not.toHaveBeenCalled()
   })
 
   it('runs onboarding after a new mobile authentication', async () => {
@@ -116,5 +123,35 @@ describe('auth login post-login onboarding', () => {
     )
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('认证已成功'))
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('agenthub daemon install'))
+  })
+})
+
+it('keeps the stored token out of status output shared for troubleshooting', async () => {
+  const log = vi.spyOn(console,'log').mockImplementation(()=>{})
+  try {
+    mocks.readCredentials.mockResolvedValue({token:'private-credential-no-preview'})
+    mocks.readSettings.mockResolvedValue({machineId:'unchanged'})
+    await handleAuthCommand(['status'])
+    const output=log.mock.calls.flat().join(' ')
+    expect(output).toContain('unchanged')
+    expect(output).not.toContain('private-credential')
+  } finally {log.mockRestore()}
+})
+
+describe('top-level login dispatch', () => {
+  it('routes login and auth login identically and preserves options', () => {
+    for (const options of [[], ['--no-daemon-setup'], ['--force'], ['--help']]) {
+      const expected = ['login', ...options]
+      expect(resolveAuthArgs(expected)).toEqual(expected)
+      expect(resolveAuthArgs(['auth', ...expected])).toEqual(expected)
+    }
+  })
+
+  it('only recognizes a leading command and preserves other auth subcommands', () => {
+    expect(resolveAuthArgs(['auth', 'status'])).toEqual(['status'])
+    expect(resolveAuthArgs(['auth'])).toEqual([])
+    expect(resolveAuthArgs(['-p', 'login'])).toBeNull()
+    expect(resolveAuthArgs(['codex', 'login'])).toBeNull()
+    expect(resolveAuthArgs([])).toBeNull()
   })
 })

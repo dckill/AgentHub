@@ -1,3 +1,4 @@
+import { getComposerOverlayVisuals } from './composerVisuals';
 import * as React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
@@ -19,19 +20,15 @@ const stylesheet = StyleSheet.create((theme) => ({
     item: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 16,
+        marginHorizontal: 16,
         minHeight: ITEM_HEIGHT,
         paddingVertical: 8,
     },
     itemBorder: {
         borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: theme.colors.divider,
+        borderBottomColor: getComposerOverlayVisuals(theme).divider,
     },
-    commandName: {
-        fontSize: 14,
-        color: theme.colors.text,
-        ...Typography.default('semiBold'),
-    },
+    commandName: { maxWidth: '62%', fontSize: 14, color: theme.colors.text, ...Typography.default('semiBold') },
     commandDesc: {
         fontSize: 13,
         lineHeight: 18,
@@ -44,9 +41,15 @@ const stylesheet = StyleSheet.create((theme) => ({
         paddingBottom: 5,
     },
     groupHeaderText: {
+        alignSelf: 'flex-start',
+        paddingVertical: 3,
+        paddingHorizontal: 8,
+        borderRadius: 7,
+        overflow: 'hidden',
+        backgroundColor: getComposerOverlayVisuals(theme).badge,
         fontSize: 12,
         lineHeight: 16,
-        color: theme.colors.textSecondary,
+        color: getComposerOverlayVisuals(theme).accent,
         textTransform: 'uppercase',
         ...Typography.default('semiBold'),
     },
@@ -72,25 +75,18 @@ export const SlashCommandMenu = React.memo((props: SlashCommandMenuProps) => {
     }, [props.hideCompact, props.sessionId]);
 
     const groupedCommands = React.useMemo(() => {
-        return GROUP_ORDER
-            .map((category) => ({
-                category,
-                commands: commands.filter((command) => (command.category ?? 'builtin') === category),
-            }))
-            .filter((group) => group.commands.length > 0);
+        return GROUP_ORDER.map((category) => ({
+            category,
+            commands: commands.filter((command) => (command.category ?? 'builtin') === category),
+        })).filter((group) => group.commands.length > 0);
     }, [commands]);
 
     return (
-        <View
-            accessibilityRole="menu"
-            accessibilityLabel={t('slashCommands.help')}
-        >
+        <View accessibilityRole="menu" accessibilityLabel={t('slashCommands.help')}>
             {groupedCommands.map((group) => (
                 <React.Fragment key={group.category}>
                     <View style={styles.groupHeader}>
-                        <Text style={styles.groupHeaderText}>
-                            {getGroupTitle(group.category)}
-                        </Text>
+                        <Text style={styles.groupHeaderText}>{getGroupTitle(group.category)}</Text>
                     </View>
                     {group.commands.map((cmd, index) => (
                         <Pressable
@@ -102,9 +98,7 @@ export const SlashCommandMenu = React.memo((props: SlashCommandMenuProps) => {
                             }}
                             style={({ pressed }) => ({
                                 minHeight: ITEM_HEIGHT,
-                                backgroundColor: pressed
-                                    ? theme.colors.surfacePressed
-                                    : 'transparent',
+                                backgroundColor: pressed ? getComposerOverlayVisuals(theme).pressed : 'transparent',
                             })}
                         >
                             <View style={[styles.item, index < group.commands.length - 1 && styles.itemBorder]}>

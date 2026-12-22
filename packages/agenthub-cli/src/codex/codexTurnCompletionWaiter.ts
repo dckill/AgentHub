@@ -4,7 +4,7 @@ export type TurnCompletionResult = {
 };
 
 export function createCodexTurnCompletionWaiter(params: {
-    timeoutMs: number;
+    timeoutMs?: number;
     onTimeout: () => void;
 }): {
     completion: Promise<TurnCompletionResult>;
@@ -12,7 +12,7 @@ export function createCodexTurnCompletionWaiter(params: {
     clear: () => void;
 } {
     let resolveCompletion!: (result: TurnCompletionResult) => void;
-    let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout> | null = params.timeoutMs === undefined ? null : setTimeout(() => {
         timer = null;
         params.onTimeout();
     }, Math.max(0, params.timeoutMs));

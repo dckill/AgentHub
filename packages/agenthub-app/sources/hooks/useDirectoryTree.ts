@@ -101,8 +101,18 @@ export function useDirectoryTree(sourceDescriptor: DirectoryTreeSourceDescriptor
         [descriptor, rootPath],
     );
 
+    const [reload, refresh] = React.useReducer((value: number) => value + 1, 0);
+    const epoch = React.useRef(0);
+    const pending = React.useRef(new Set<string>());
+
     // Load initial tree
     React.useEffect(() => {
+        epoch.current++;
+        pending.current.clear();
+        setLoadingPaths(new Set());
+        setExpanded(new Set());
+        setTree([]);
+        setError(null);
         if (!effectiveRootPath) {
             setTree([]);
             setIsLoading(false);
@@ -156,119 +166,57 @@ export function useDirectoryTree(sourceDescriptor: DirectoryTreeSourceDescriptor
         };
 
         load();
-        return () => { cancelled = true; };
-    }, [descriptor.kind, effectiveRootPath, source]);
+        return () => { cancelled = true; epoch.current++; };
+    }, [descriptorId, descriptor.kind, effectiveRootPath, source, reload]);
 
     const toggleNode = React.useCallback(async (path: string) => {
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        const started = epoch.current;
+        const isCurrent = () => started === epoch.current && generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
-        setExpanded((prev) => {
-            const next = new Set(prev);
-            if (next.has(path)) {
-                next.delete(path);
-            } else {
-                next.add(path);
-            }
+        const node = findNodeByPath(tree, path);
+        if (!node || node.type !== 'directory') return;
+        setExpanded(previous => {
+            const next = new Set(previous);
+            if (next.has(path)) next.delete(path);
+            else next.add(path);
             return next;
         });
-
-        // If expanding and children not yet loaded, fetch them
-        // Use a ref-like approach to get current state inside callback
-        setTree((currentTree) => {
-            if (!isCurrent()) return currentTree;
-            const node = findNodeByPath(currentTree, path);
-
-            if (node && !node.childrenLoaded) {
-                setLoadingPaths((prev) => new Set(prev).add(path));
-
-                (async () => {
-                    try {
-                        const available = await runSessionActionRequest({
-                            isCurrent,
-                            request: () => source.isMethodAvailable('listDirectory'),
-                        });
-                        if (available === null) return;
-                        if (!available) {
-                            if (isCurrent()) setError(getUnavailableDirectoryRpcMessage(descriptor.kind));
-                            return;
-                        }
-                        const result = await runSessionActionRequest({
-                            isCurrent,
-                            request: () => source.listDirectory(path),
-                        });
-                        if (result !== null && isCurrent() && result.success && result.entries) {
-                            const children: LocalTreeNode[] = result.entries.map((entry) => ({
-                                name: entry.name,
-                                path: `${path}/${entry.name}`,
-                                type: entry.type === 'directory' ? 'directory' : 'file',
-                                size: entry.size,
-                                modified: entry.modified,
-                                childrenLoaded: entry.type !== 'directory',
-                                children: [],
-                            }));
-                            setTree((prev) => insertChildren(prev, path, children));
-                        }
-                    } finally {
-                        setLoadingPaths((prev) => {
-                            const next = new Set(prev);
-                            next.delete(path);
-                            return next;
-                        });
-                    }
-                })();
-            }
-
-            return currentTree; // Don't modify tree here, just reading
-        });
-    }, [descriptor.kind, source]);
-
-    const refresh = React.useCallback(() => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        if (!isCurrent()) return;
-        setExpanded(new Set());
-        setTree([]);
-        if (!effectiveRootPath) {
-            setIsLoading(false);
-            return;
-        }
-        setIsLoading(true);
-
-        const load = async () => {
+        if (expanded.has(path) || node.childrenLoaded || pending.current.has(path)) return;
+        pending.current.add(path);
+        setLoadingPaths(new Set(pending.current));
+        try {
+            const available = await source.isMethodAvailable('listDirectory');
             if (!isCurrent()) return;
-            setError(null);
-            try {
-                const available = await runSessionActionRequest({
-                    isCurrent,
-                    request: () => source.isMethodAvailable('getDirectoryTree'),
-                });
-                if (available === null) return;
-                if (!available) {
-                    if (isCurrent()) {
-                        setError(getUnavailableDirectoryRpcMessage(descriptor.kind));
-                        setTree([]);
-                    }
-                    return;
-                }
-                const result = await runSessionActionRequest({
-                    isCurrent,
-                    request: () => source.getDirectoryTree(effectiveRootPath, 1),
-                });
-                if (result === null || !isCurrent()) return;
-                if (result.success && result.tree) {
-                    setTree(sortLocalTree((result.tree.children ?? []).map(toLocalTreeNode)));
-                } else {
-                    setError(result.error ?? 'Failed to load directory');
-                }
-            } catch (e) {
-                if (isCurrent()) setError(e instanceof Error ? e.message : 'Unknown error');
-            } finally {
-                if (isCurrent()) setIsLoading(false);
+            if (!available) throw new Error(getUnavailableDirectoryRpcMessage(descriptor.kind));
+            const result = await source.listDirectory(path);
+            if (!isCurrent()) return;
+            if (!result.success || !result.entries) throw new Error(result.error || 'Directory unavailable');
+            const children: LocalTreeNode[] = result.entries.map(entry => ({
+                name: entry.name,
+                path: path.replace(/[/\\]$/, '') + '/' + entry.name,
+                type: entry.type === 'directory' ? 'directory' : 'file',
+                size: entry.size,
+                modified: entry.modified,
+                childrenLoaded: entry.type !== 'directory',
+                children: [],
+            }));
+            setTree(previous => insertChildren(previous, path, children));
+        } catch (reason) {
+            if (!isCurrent()) return;
+            setError(reason instanceof Error ? reason.message : 'Directory unavailable');
+            setExpanded(previous => {
+                const next = new Set(previous);
+                next.delete(path);
+                return next;
+            });
+        } finally {
+            if (isCurrent()) {
+                pending.current.delete(path);
+                setLoadingPaths(new Set(pending.current));
             }
-        };
-        load();
-    }, [descriptor.kind, effectiveRootPath, source]);
+        }
+    }, [descriptor.kind, source, tree, expanded]);
 
     const collapseAll = React.useCallback(() => {
         setExpanded(new Set());

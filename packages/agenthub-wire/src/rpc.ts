@@ -1,8 +1,232 @@
+import { fileListingSchema, fileRpcEncoding } from './fileRpc';
+import { NativeActionRequestSchema, NativeActionResponseSchema } from './nativeRuntime';
 import { z } from 'zod';
+
+export const supportedAgentSchema = z.enum(['claude', 'codex']);
+export type SupportedAgent = z.infer<typeof supportedAgentSchema>;
+
+export const RPC_ENVELOPE_VERSION = 2 as const;
+export const RPC_DEFAULT_TTL_MS = 90_000;
+export const RPC_MAX_VALIDITY_MS = 120_000;
+export const RPC_CLOCK_SKEW_MS = 30_000;
+// Launch may wait 8s for archive, 10s for metadata and 75s for a runner.
+// The client also covers room lookup and transport. Request admission TTL
+// remains independent: a late request may not start new work.
+export const RPC_LAUNCH_ACK_MS = 100_000;
+export const RPC_LAUNCH_CLIENT_MS = RPC_LAUNCH_ACK_MS + 20_000;
+export function isRunnerLaunchRpc(method: string): boolean {
+  return method === 'spawn-agenthub-session' || method === 'resume-agenthub-session' || method === 'desktop-session-claim';
+}
+
+export const RPC_WIRE_MARKER = 'agenthub-rpc' as const;
+export const RPC_TRANSPORT_RESULT_UNKNOWN = 'agenthub-rpc:result-unknown' as const;
+
+const rpcEnvelopeFields = {
+  version: z.literal(RPC_ENVELOPE_VERSION),
+  scope: z.string().min(1).max(512),
+  method: z.string().min(1).max(256),
+  requestId: z.string().uuid(),
+  issuedAt: z.number().int().nonnegative(),
+  expiresAt: z.number().int().positive(),
+  payload: z.unknown(),
+  control: z.object({
+    epoch: z.number().int().nonnegative().safe(),
+    deviceId: z.string().trim().min(1).max(256),
+  }).strict().optional(),
+} as const;
+
+function validateRpcEnvelopeWindow(
+  value: { issuedAt: number; expiresAt: number },
+  context: z.RefinementCtx,
+): void {
+  if (value.expiresAt <= value.issuedAt) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['expiresAt'],
+      message: 'RPC envelope expiresAt must be after issuedAt',
+    });
+  }
+  if (value.expiresAt - value.issuedAt > RPC_MAX_VALIDITY_MS) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['expiresAt'],
+      message: 'RPC envelope validity window exceeds the maximum',
+    });
+  }
+}
+
+export const RpcRequestEnvelopeSchema = z.object({
+  ...rpcEnvelopeFields,
+  kind: z.literal('request'),
+}).strict().superRefine(validateRpcEnvelopeWindow);
+
+export const RpcResponseEnvelopeSchema = z.object({
+  ...rpcEnvelopeFields,
+  kind: z.literal('response'),
+}).strict().superRefine(validateRpcEnvelopeWindow);
+
+export type RpcRequestEnvelope<T = unknown> = Omit<z.infer<typeof RpcRequestEnvelopeSchema>, 'payload'> & {
+  payload: T;
+};
+export type RpcResponseEnvelope<T = unknown> = Omit<z.infer<typeof RpcResponseEnvelopeSchema>, 'payload'> & {
+  payload: T;
+};
+
+export type RpcEnvelopeInput<T> = {
+  scope: string;
+  method: string;
+  requestId: string;
+  issuedAt: number;
+  expiresAt: number;
+  payload: T;
+  control?: { epoch: number; deviceId: string };
+};
+
+export type RpcEnvelopeParseOptions = {
+  now?: number;
+  clockSkewMs?: number;
+};
+
+export type RpcResponseEnvelopeParseOptions = RpcEnvelopeParseOptions & {
+  expectedScope?: string;
+  expectedMethod?: string;
+  expectedRequestId?: string;
+};
+
+function assertRpcEnvelopeFresh(
+  envelope: { issuedAt: number; expiresAt: number },
+  options: RpcEnvelopeParseOptions,
+): void {
+  const now = options.now ?? Date.now();
+  const clockSkewMs = options.clockSkewMs ?? RPC_CLOCK_SKEW_MS;
+  if (envelope.issuedAt > now + clockSkewMs) {
+    throw new Error('RPC envelope was issued too far in the future');
+  }
+  if (envelope.expiresAt < now) {
+    throw new Error('RPC envelope has expired');
+  }
+}
+
+export function createRpcRequestEnvelope<T>(input: RpcEnvelopeInput<T>): RpcRequestEnvelope<T> {
+  return RpcRequestEnvelopeSchema.parse({
+    ...input,
+    version: RPC_ENVELOPE_VERSION,
+    kind: 'request',
+  }) as RpcRequestEnvelope<T>;
+}
+
+export function createRpcResponseEnvelope<T>(input: RpcEnvelopeInput<T>): RpcResponseEnvelope<T> {
+  return RpcResponseEnvelopeSchema.parse({
+    ...input,
+    version: RPC_ENVELOPE_VERSION,
+    kind: 'response',
+  }) as RpcResponseEnvelope<T>;
+}
+
+export type RpcRequestWireTuple<T = unknown> = [
+  typeof RPC_WIRE_MARKER,
+  typeof RPC_ENVELOPE_VERSION,
+  RpcRequestEnvelope<T>,
+];
+
+export type RpcResponseWireTuple<T = unknown> = [
+  typeof RPC_WIRE_MARKER,
+  typeof RPC_ENVELOPE_VERSION,
+  RpcResponseEnvelope<T>,
+];
+
+export const RpcRequestWireTupleSchema = z.tuple([
+  z.literal(RPC_WIRE_MARKER),
+  z.literal(RPC_ENVELOPE_VERSION),
+  RpcRequestEnvelopeSchema,
+]);
+
+export const RpcResponseWireTupleSchema = z.tuple([
+  z.literal(RPC_WIRE_MARKER),
+  z.literal(RPC_ENVELOPE_VERSION),
+  RpcResponseEnvelopeSchema,
+]);
+
+export function serializeRpcRequestEnvelope<T>(
+  input: RpcEnvelopeInput<T> | RpcRequestEnvelope<T>,
+): RpcRequestWireTuple<T> {
+  return RpcRequestWireTupleSchema.parse([
+    RPC_WIRE_MARKER,
+    RPC_ENVELOPE_VERSION,
+    createRpcRequestEnvelope(input),
+  ]) as RpcRequestWireTuple<T>;
+}
+
+export function serializeRpcResponseEnvelope<T>(
+  input: RpcEnvelopeInput<T> | RpcResponseEnvelope<T>,
+): RpcResponseWireTuple<T> {
+  return RpcResponseWireTupleSchema.parse([
+    RPC_WIRE_MARKER,
+    RPC_ENVELOPE_VERSION,
+    createRpcResponseEnvelope(input),
+  ]) as RpcResponseWireTuple<T>;
+}
+
+export function parseRpcRequestEnvelope<T = unknown>(
+  value: unknown,
+  options: RpcEnvelopeParseOptions = {},
+): RpcRequestEnvelope<T> {
+  const envelope = RpcRequestEnvelopeSchema.parse(value) as RpcRequestEnvelope<T>;
+  assertRpcEnvelopeFresh(envelope, options);
+  return envelope;
+}
+
+export function parseRpcResponseEnvelope<T = unknown>(
+  value: unknown,
+  options: RpcResponseEnvelopeParseOptions = {},
+): RpcResponseEnvelope<T> {
+  const envelope = RpcResponseEnvelopeSchema.parse(value) as RpcResponseEnvelope<T>;
+  assertRpcEnvelopeFresh(envelope, options);
+  if (options.expectedScope !== undefined && envelope.scope !== options.expectedScope) {
+    throw new Error('RPC response scope does not match the request');
+  }
+  if (options.expectedMethod !== undefined && envelope.method !== options.expectedMethod) {
+    throw new Error('RPC response method does not match the request');
+  }
+  if (options.expectedRequestId !== undefined && envelope.requestId !== options.expectedRequestId) {
+    throw new Error('RPC response requestId does not match the request');
+  }
+  return envelope;
+}
+
+export function parseRpcRequestEnvelopeWire<T = unknown>(
+  value: unknown,
+  options: RpcEnvelopeParseOptions = {},
+): RpcRequestEnvelope<T> {
+  const tuple = RpcRequestWireTupleSchema.parse(value) as RpcRequestWireTuple<T>;
+  return parseRpcRequestEnvelope(tuple[2], options);
+}
+
+export function parseRpcResponseEnvelopeWire<T = unknown>(
+  value: unknown,
+  options: RpcResponseEnvelopeParseOptions = {},
+): RpcResponseEnvelope<T> {
+  const tuple = RpcResponseWireTupleSchema.parse(value) as RpcResponseWireTuple<T>;
+  return parseRpcResponseEnvelope(tuple[2], options);
+}
+
+export function getRpcRoute(scope: string, method: string): string {
+  const validatedScope = z.string().min(1).max(512).parse(scope);
+  const validatedMethod = z.string().min(1).max(256).parse(method);
+  return `${validatedScope}:rpc-v2:${validatedMethod}`;
+}
 
 export const RpcFailureSchema = z.object({
   __rpcError: z.object({
-    code: z.enum(['INVALID_REQUEST', 'INVALID_RESPONSE', 'METHOD_NOT_FOUND', 'INTERNAL_ERROR']),
+    code: z.enum([
+      'INVALID_REQUEST',
+      'INVALID_RESPONSE',
+      'METHOD_NOT_FOUND',
+      'INTERNAL_ERROR',
+      'RESULT_UNKNOWN',
+      'CONTROL_DENIED',
+      'EXPIRED',
+    ]),
     message: z.string(),
   }),
 });
@@ -64,7 +288,14 @@ const forkResultSchema = (idField: 'newClaudeSessionId' | 'newCodexThreadId') =>
 const rewindPointBaseSchema = z.object({ text: z.string(), timestamp: z.number() });
 const claudeRewindPointSchema = rewindPointBaseSchema.extend({ uuid: z.string() });
 const codexRewindPointSchema = rewindPointBaseSchema.extend({ itemId: z.string() });
+const desktopIdentity = z.object({
+  provider: z.enum(['codex', 'claude']),
+  id: z.string().min(1).max(256),
+  cwd: z.string().min(1).max(8192),
+});
+
 const officialThreadSchema = z.object({
+  desktopPreview: z.literal(1).optional(),
   id: z.string(),
   machineId: z.string(),
   cwd: z.string(),
@@ -72,6 +303,9 @@ const officialThreadSchema = z.object({
   updatedAt: z.number(),
   createdAt: z.number().optional(),
   archived: z.boolean(),
+  nativeMatch: z.boolean().optional(),
+  nativeParent: z.string().optional(),
+  nativeSource: z.string().optional(),
   gitBranch: z.string().nullable().optional(),
   preview: z.string().optional(),
   provider: z.enum(['codex', 'claude']).optional(),
@@ -119,6 +353,158 @@ export const RpcTreeNodeSchema: z.ZodType<{
   children: z.array(RpcTreeNodeSchema).optional(),
 }));
 
+const MAX_DIRECTORY_RESPONSE_ENTRIES = 10_000;
+const MAX_DIRECTORY_TREE_DEPTH = 32;
+
+type DirectoryTreeSnapshot = Record<string, unknown>;
+
+function invalidDirectoryTreeResponse(): never {
+  throw new Error('Invalid directory tree response');
+}
+
+function getPlainObjectDescriptors(
+  value: object,
+  knownFields: readonly string[],
+): Record<string, PropertyDescriptor> {
+  try {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      return invalidDirectoryTreeResponse();
+    }
+    if (prototype !== null && knownFields.some((key) => Object.prototype.hasOwnProperty.call(prototype, key))) {
+      return invalidDirectoryTreeResponse();
+    }
+    return Object.getOwnPropertyDescriptors(value);
+  } catch {
+    return invalidDirectoryTreeResponse();
+  }
+}
+
+function getPlainArrayDescriptors(value: unknown): Record<string, PropertyDescriptor> {
+  if (!Array.isArray(value)) {
+    return invalidDirectoryTreeResponse();
+  }
+  try {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      return invalidDirectoryTreeResponse();
+    }
+    return Object.getOwnPropertyDescriptors(value);
+  } catch {
+    return invalidDirectoryTreeResponse();
+  }
+}
+
+function readSnapshotProperty(
+  source: object,
+  descriptors: Record<string, PropertyDescriptor>,
+  key: string,
+): { present: boolean; value: unknown } {
+  const descriptor = descriptors[key];
+  if (descriptor === undefined) {
+    return { present: false, value: undefined };
+  }
+  if ('value' in descriptor) {
+    return { present: true, value: descriptor.value };
+  }
+  // Invoke an accessor at most once solely to preserve the old wire read
+  // semantics for observability, then reject it before it can affect parsing.
+  try {
+    Reflect.get(source, key);
+  } catch {
+    // The accessor is invalid whether it throws or not.
+  }
+  return invalidDirectoryTreeResponse();
+}
+
+/**
+ * Converts an untrusted directory-tree response into bounded, plain data
+ * before Zod parses it. The snapshot rejects accessors, non-plain prototypes,
+ * cycles, and any reflective/read operation that throws. A transparent Proxy
+ * cannot be identified portably in cross-runtime JavaScript, so it is accepted
+ * only when its observed plain-data snapshot is safe; Zod never receives it.
+ */
+function snapshotDirectoryTreeResponse(value: unknown): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+
+  const responseDescriptors = getPlainObjectDescriptors(value, ['success', 'error', 'tree']);
+  const response: DirectoryTreeSnapshot = {};
+  for (const key of ['success', 'error', 'tree']) {
+    const property = readSnapshotProperty(value, responseDescriptors, key);
+    if (property.present) {
+      response[key] = property.value;
+    }
+  }
+  if (response.tree === undefined) {
+    return response;
+  }
+  if (response.tree === null || typeof response.tree !== 'object') {
+    return response;
+  }
+
+  const visited = new WeakSet<object>();
+  const pending: Array<{ source: object; target: DirectoryTreeSnapshot; depth: number }> = [];
+  const root = response.tree as object;
+  const rootSnapshot: DirectoryTreeSnapshot = {};
+  response.tree = rootSnapshot;
+  pending.push({ source: root, target: rootSnapshot, depth: 0 });
+  let nodeCount = 0;
+
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined) {
+      break;
+    }
+    if (visited.has(current.source)) {
+      throw new Error('Directory tree response contains a cycle');
+    }
+    visited.add(current.source);
+    nodeCount += 1;
+    if (nodeCount > MAX_DIRECTORY_RESPONSE_ENTRIES) {
+      throw new Error(`Directory tree response exceeds ${MAX_DIRECTORY_RESPONSE_ENTRIES} nodes`);
+    }
+    if (current.depth > MAX_DIRECTORY_TREE_DEPTH) {
+      throw new Error(`Directory tree response exceeds maximum depth ${MAX_DIRECTORY_TREE_DEPTH}`);
+    }
+
+    const nodeDescriptors = getPlainObjectDescriptors(current.source, ['name', 'path', 'type', 'size', 'modified', 'children']);
+    for (const key of ['name', 'path', 'type', 'size', 'modified']) {
+      const property = readSnapshotProperty(current.source, nodeDescriptors, key);
+      if (property.present) {
+        current.target[key] = property.value;
+      }
+    }
+    const childrenProperty = readSnapshotProperty(current.source, nodeDescriptors, 'children');
+    if (!childrenProperty.present) {
+      continue;
+    }
+    const childrenDescriptors = getPlainArrayDescriptors(childrenProperty.value);
+    const lengthProperty = childrenDescriptors.length;
+    if (lengthProperty === undefined || !('value' in lengthProperty) || typeof lengthProperty.value !== 'number') {
+      invalidDirectoryTreeResponse();
+    }
+    const childrenLength = lengthProperty.value;
+    if (!Number.isSafeInteger(childrenLength) || childrenLength < 0
+      || nodeCount + pending.length + childrenLength > MAX_DIRECTORY_RESPONSE_ENTRIES) {
+      throw new Error(`Directory tree response exceeds ${MAX_DIRECTORY_RESPONSE_ENTRIES} nodes`);
+    }
+    const childrenSnapshot: DirectoryTreeSnapshot[] = new Array(childrenLength);
+    current.target.children = childrenSnapshot;
+    for (let index = childrenLength - 1; index >= 0; index -= 1) {
+      const child = readSnapshotProperty(childrenProperty.value as object, childrenDescriptors, String(index));
+      if (!child.present || child.value === null || typeof child.value !== 'object') {
+        invalidDirectoryTreeResponse();
+      }
+      const childSnapshot: DirectoryTreeSnapshot = {};
+      childrenSnapshot[index] = childSnapshot;
+      pending.push({ source: child.value, target: childSnapshot, depth: current.depth + 1 });
+    }
+  }
+
+  return response;
+}
+
 const commonRpcMethodSchemas = {
   'spawn-agenthub-session': {
     request: z.object({
@@ -126,7 +512,7 @@ const commonRpcMethodSchemas = {
       directory: z.string(),
       approvedNewDirectoryCreation: z.boolean().optional(),
       token: z.string().optional(),
-      agent: z.enum(['claude', 'codex']).optional(),
+      agent: supportedAgentSchema.optional(),
       permissionMode: z.string().optional(),
       model: z.string().optional(),
       environmentVariables: z.record(z.string(), z.string()).optional(),
@@ -142,6 +528,7 @@ const commonRpcMethodSchemas = {
   },
   'resume-agenthub-session': {
     request: z.object({
+      runnerEpoch: z.number().int().nonnegative().optional(),
       sessionId: z.string(),
       model: z.string().optional(),
       permissionMode: z.string().optional(),
@@ -155,7 +542,7 @@ const commonRpcMethodSchemas = {
   'claude-list-rewind-points': {
     request: z.object({ directory: z.string(), claudeSessionId: z.string() }),
     response: z.union([
-      z.object({ type: z.literal('success'), points: z.array(claudeRewindPointSchema) }),
+      z.object({ type: z.literal('success'), points: z.array(claudeRewindPointSchema), comparison: z.object({ matched: z.number(), agents: z.number(), sampled: z.number() }).optional() }),
       z.object({ type: z.literal('error'), errorMessage: z.string() }),
     ]),
   },
@@ -170,12 +557,12 @@ const commonRpcMethodSchemas = {
   'codex-list-rewind-points': {
     request: z.object({ directory: z.string().optional(), codexThreadId: z.string() }),
     response: z.union([
-      z.object({ type: z.literal('success'), points: z.array(codexRewindPointSchema) }),
+      z.object({ type: z.literal('success'), points: z.array(codexRewindPointSchema), supportsCompleteTurn: z.boolean().optional() }),
       z.object({ type: z.literal('error'), errorMessage: z.string() }),
     ]),
   },
   'codex-duplicate-thread': {
-    request: z.object({ directory: z.string(), codexThreadId: z.string(), cutAfterItemId: z.string() }),
+    request: z.object({ directory: z.string(), codexThreadId: z.string(), cutAfterItemId: z.string(), includeAnswer: z.boolean().optional(), operationId: z.string().uuid().optional() }),
     response: forkResultSchema('newCodexThreadId'),
   },
   'codex-list-models': {
@@ -190,13 +577,32 @@ const commonRpcMethodSchemas = {
       cliVersion: z.string().optional(),
     }),
   },
+  'desktop-session-preview': {
+    request: desktopIdentity,
+    response: z.object({
+      revision: z.string().min(1).max(160),
+      messages: z.array(z.object({ role: z.enum(['user', 'assistant']), text: z.string().max(4000) })).max(40),
+      truncated: z.boolean(),
+      busy: z.boolean(),
+    }),
+  },
+  'desktop-session-claim': {
+    request: desktopIdentity.extend({ revision: z.string().min(1).max(160) }),
+    response: spawnSessionResultSchema,
+  },
   'codex-list-official-threads': {
     request: z.object({
+      cursor: z.string().min(1).max(128).optional(),
+      paged: z.boolean().optional(),
       paths: z.array(z.string()).optional(),
       providers: z.array(z.enum(['codex', 'claude'])).optional(),
       limit: z.number().int().positive().optional(),
     }),
-    response: z.object({ type: z.literal('success'), threads: z.array(officialThreadSchema) }),
+    response: z.object({
+      type: z.literal('success'), threads: z.array(officialThreadSchema),
+      nextCursor: z.string().optional(),
+      failedProviders: z.array(z.enum(['codex', 'claude'])).optional(),
+    }),
   },
   'codex-list-official-thread-states': {
     request: z.object({ threadIds: z.array(z.string()) }),
@@ -241,6 +647,7 @@ const commonRpcMethodSchemas = {
     request: z.object({ to: z.enum(['remote', 'local']) }),
     response: z.union([z.boolean(), z.null()]),
   },
+  'native-action': { request: NativeActionRequestSchema, response: NativeActionResponseSchema },
   'goal-action': {
     request: z.object({
       action: z.enum(['clear', 'stop', 'edit']),
@@ -326,6 +733,7 @@ const commonRpcMethodSchemas = {
   },
   exec: {
     request: z.object({
+      acceptEncoding: fileRpcEncoding.optional(),
       executable: z.string().min(1).max(4_096),
       args: z.array(z.string().max(65_536)).max(512),
       cwd: z.string().max(16_384).optional(),
@@ -347,15 +755,16 @@ const commonRpcMethodSchemas = {
   },
   readFile: {
     request: z.object({
+      acceptEncoding: fileRpcEncoding.optional(),
       path: z.string(),
-      maxSize: z.number().int().nonnegative().optional(),
-      offset: z.number().int().nonnegative().optional(),
-      length: z.number().int().positive().optional(),
+      maxSize: z.number().int().nonnegative().max(2 * 1024 * 1024).optional(),
+      offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+      length: z.number().int().positive().max(2 * 1024 * 1024).optional(),
     }),
     response: optionalError.extend({
       content: z.string().optional(),
       totalSize: z.number().int().nonnegative().optional(),
-      offset: z.number().int().nonnegative().optional(),
+      offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
       bytesRead: z.number().int().nonnegative().optional(),
       truncated: z.boolean().optional(),
     }),
@@ -363,8 +772,8 @@ const commonRpcMethodSchemas = {
   writeFile: {
     request: z.object({
       path: z.string(),
-      content: z.string(),
-      expectedHash: z.string().nullable().optional(),
+      content: z.string().max(4 * Math.ceil(2 * 1024 * 1024 / 3)),
+      expectedHash: z.string().regex(/^[a-f0-9]{64}$/).nullable().optional(),
     }),
     response: optionalError.extend({ hash: z.string().optional() }),
   },
@@ -373,19 +782,19 @@ const commonRpcMethodSchemas = {
     response: optionalError,
   },
   listDirectory: {
-    request: z.object({ path: z.string() }),
-    response: optionalError.extend({ entries: z.array(RpcDirectoryEntrySchema).optional() }),
+    request: z.object({ acceptEncoding: fileRpcEncoding.optional(), path: z.string() }),
+    response: optionalError.extend({ entries: z.array(RpcDirectoryEntrySchema).max(MAX_DIRECTORY_RESPONSE_ENTRIES).optional() }),
   },
   createDirectory: {
     request: z.object({ path: z.string() }),
     response: optionalError,
   },
   getDirectoryTree: {
-    request: z.object({ path: z.string(), maxDepth: z.number().int().nonnegative() }),
+    request: z.object({ acceptEncoding: fileRpcEncoding.optional(), path: z.string(), maxDepth: z.number().int().nonnegative().max(32) }),
     response: optionalError.extend({ tree: RpcTreeNodeSchema.optional() }),
   },
   ripgrep: {
-    request: z.object({ args: z.array(z.string()), cwd: z.string().optional() }),
+    request: z.object({ acceptEncoding: fileRpcEncoding.optional(), listing: fileListingSchema.optional(), args: z.array(z.string()), cwd: z.string().optional() }),
     response: optionalError.extend({
       exitCode: z.number().int().optional(),
       stdout: z.string().optional(),
@@ -398,6 +807,49 @@ export type RpcMethodName = keyof typeof commonRpcMethodSchemas;
 export type RpcRequestFor<M extends RpcMethodName> = z.infer<(typeof commonRpcMethodSchemas)[M]['request']>;
 export type RpcResponseFor<M extends RpcMethodName> = z.infer<(typeof commonRpcMethodSchemas)[M]['response']>;
 export const rpcMethodNames = Object.freeze(Object.keys(commonRpcMethodSchemas) as RpcMethodName[]);
+
+export const legacyRpcReadCompatibleMethodNames = Object.freeze([
+  'readFile',
+  'listDirectory',
+  'getDirectoryTree',
+  'get-system-metrics',
+] as const satisfies readonly RpcMethodName[]);
+
+const legacyRpcReadCompatibleMethods = new Set<string>(legacyRpcReadCompatibleMethodNames);
+
+export function isLegacyRpcReadCompatibleMethod(method: string): boolean {
+  return legacyRpcReadCompatibleMethods.has(method);
+}
+
+const rpcReadOnlyMethods = new Set<string>([
+  ...legacyRpcReadCompatibleMethodNames,
+  'desktop-session-preview',
+]);
+
+const sessionControlRpcMethods = new Set<string>([
+  'abort',
+  'permission',
+  'permission-mode',
+  'switch',
+  'goal-action',
+  'native-action',
+  'killSession',
+  'bash',
+  'exec',
+  'writeFile',
+  'deleteFile',
+  'createDirectory',
+]);
+
+/** Methods whose session-scoped execution requires the caller's current control lease. */
+export function isSessionControlRpcMethod(method: string): boolean {
+  return sessionControlRpcMethods.has(method);
+}
+
+/** Unknown extension methods are treated as side-effecting and require durable replay protection. */
+export function isRpcMethodReplayProtected(method: string): boolean {
+  return !rpcReadOnlyMethods.has(method);
+}
 
 export type RpcReadFileRequest = z.infer<(typeof commonRpcMethodSchemas)['readFile']['request']>;
 export type RpcReadFileResponse = z.infer<(typeof commonRpcMethodSchemas)['readFile']['response']>;
@@ -450,5 +902,8 @@ export function parseRpcRequest(method: string, value: unknown): unknown {
 }
 
 export function parseRpcResponse(method: string, value: unknown): unknown {
+  if (method === 'getDirectoryTree') {
+    return getRpcMethodSchema(method)?.response.parse(snapshotDirectoryTreeResponse(value)) ?? value;
+  }
   return getRpcMethodSchema(method)?.response.parse(value) ?? value;
 }

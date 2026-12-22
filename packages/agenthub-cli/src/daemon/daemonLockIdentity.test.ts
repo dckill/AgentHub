@@ -65,3 +65,53 @@ describe('daemon lock owner identity', () => {
     }
   });
 });
+
+describe('daemon lock handover', () => {
+  it('does not release the replacement lock twice through an old handle', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'agenthub-double-release-'));
+    process.env.AGENTHUB_HOME_DIR = home;
+    vi.resetModules();
+    const persistence = await import('@/persistence');
+    const { configuration } = await import('@/configuration');
+    const old = await persistence.acquireDaemonLock(1, 1);
+    expect(old).not.toBeNull();
+    await persistence.releaseDaemonLock(old!);
+    const current = await persistence.acquireDaemonLock(1, 1);
+    try {
+      expect(current).not.toBeNull();
+      await persistence.releaseDaemonLock(old!);
+      expect(existsSync(configuration.daemonLockFile)).toBe(true);
+    } finally {
+      if (current) await persistence.releaseDaemonLock(current);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it.each(['replaced', 'unknown', 'renamed'] as const)('keeps a live lock when the process probe is %s', async scenario => {
+    const home = mkdtempSync(join(tmpdir(), 'agenthub-live-lock-'));
+    process.env.AGENTHUB_HOME_DIR = home;
+    vi.resetModules();
+    const probe = await import('./processIdentity');
+    const identity = (await probe.readProcessIdentity(process.pid))!;
+    const { configuration } = await import('@/configuration');
+    const persistence = await import('@/persistence');
+    const original = { ownerNonce: 'original', processIdentity: identity };
+    const replacement = { ownerNonce: 'winner', processIdentity: identity };
+    writeFileSync(configuration.daemonLockFile, JSON.stringify(original), { mode: 0o600 });
+    const mock = vi.spyOn(probe, 'readProcessIdentity').mockImplementationOnce(async () => {
+      if (scenario === 'unknown') return null;
+      if (scenario === 'renamed') return { ...identity, executablePath: identity.executablePath + ' (deleted)' };
+      writeFileSync(configuration.daemonLockFile, JSON.stringify(replacement));
+      return { ...identity, startMarker: 'recycled' };
+    });
+    const lock = await persistence.acquireDaemonLock(1, 1, { ownerNonce: 'late', processIdentity: identity });
+    try {
+      expect(lock).toBeNull();
+      expect(JSON.parse(readFileSync(configuration.daemonLockFile, 'utf8'))).toEqual(scenario === 'replaced' ? replacement : original);
+    } finally {
+      mock.mockRestore();
+      if (lock) await persistence.releaseDaemonLock(lock);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});

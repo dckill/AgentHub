@@ -13,9 +13,17 @@ export async function claudeLocalLauncher(session: Session): Promise<LauncherRes
     const scanner = await createSessionScanner({
         sessionId: session.sessionId,
         workingDirectory: session.path,
+        env: session.claudeEnvVars,
         onMessage: (message) => { 
             // Block SDK summary messages - we generate our own
             if (message.type !== 'summary') {
+                if (message.type === 'assistant' && !message.isSidechain) {
+                    const model = message.message?.model;
+                    if (model && model !== '<synthetic>' && model !== 'system'
+                        && session.client.getMetadata()?.currentModelCode?.replace(/\[1m\]$/i, '') !== model) {
+                        void session.client.updateMetadata(current => ({ ...current, currentModelCode: model }));
+                    }
+                }
                 session.client.sendClaudeSessionMessage(message)
             }
         }

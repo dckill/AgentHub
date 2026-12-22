@@ -128,6 +128,7 @@ describe('Docker workspace build scope', () => {
             '@artsum/agenthub-wire',
             '@electric-sql/pglite',
             '@fastify/cors',
+            '@prisma/adapter-pg',
             '@prisma/client',
             '@socket.io/redis-streams-adapter',
             'fastify',
@@ -155,6 +156,8 @@ describe('Docker workspace build scope', () => {
         expect(serverDockerfile).toContain('node ./packages/agenthub-server/scripts/patchRuntimeDependencies.mjs');
         expect(serverDockerfile).toContain('install --prod --offline --frozen-lockfile');
         expect(serverDockerfile).toContain('FROM runtime-base AS migration');
+        expect(serverDockerfile).toContain('COPY packages/agenthub-server/prisma.config.ts packages/agenthub-server/prisma.config.ts');
+        expect(serverDockerfile).toContain('/repo/packages/agenthub-server/prisma.config.ts /repo/packages/agenthub-server/prisma.config.ts');
         expect(serverDockerfile).toContain('CMD ["/repo/packages/agenthub-server/node_modules/.bin/prisma", "migrate", "deploy", "--schema=/repo/packages/agenthub-server/prisma/schema.prisma"]');
 
         const runtime = serverDockerfile.split(' AS runner')[1] ?? '';

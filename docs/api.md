@@ -34,6 +34,7 @@
 | `POST` | `/v1/sessions` | 创建会话。 |
 | `GET` | `/v1/sessions/:sessionId/messages` | 获取会话消息。 |
 | `POST` | `/v1/sessions/:sessionId/archive` | 归档会话。 |
+| `POST` | `/v1/sessions/:sessionId/prune-empty` | 完整同步后，客户端检查归档状态、原始线程标识和本地草稿。提交 `metadataVersion`、`agentStateVersion`、`runnerEpoch`。服务端仅在版本匹配、停止活动和更新均超过 24 小时、无消息及关联数据时删除，返回 `{ deleted: boolean }`。 |
 | `DELETE` | `/v1/sessions/:sessionId` | 删除会话。 |
 | `GET` | `/v3/sessions/:sessionId/messages` | V3 消息读取接口。 |
 | `POST` | `/v3/sessions/:sessionId/messages` | V3 消息写入接口。 |
@@ -46,6 +47,8 @@
 | `POST` | `/v1/machines` | 注册或更新机器。 |
 | `GET` | `/v1/machines` | 获取账号机器列表。 |
 | `GET` | `/v1/machines/:id` | 获取单台机器。 |
+| `GET` | `/v1/machines/:id/recovery` | 获取当前账号在线设备的加密恢复预览。重新注册后候选信息在服务进程内最多保留 15 分钟，不可用时返回 `{ preview: null }`。 |
+| `POST` | `/v1/machines/:id/recovery` | 客户端验证预览后提交 `registrationId`、`metadataVersion`、`daemonStateVersion` 和 `keepMetadata`。注册或版本失效时返回 409。 |
 | `DELETE` | `/v1/machines/:id` | 删除/停用机器。 |
 
 ## 托管凭据
@@ -83,6 +86,17 @@
 | `GET` | `/v1/access-keys/:sessionId/:machineId` | 读取 access key。 |
 | `POST` | `/v1/access-keys/:sessionId/:machineId` | 创建或更新 access key；创建时不传 `expectedVersion`，更新时传 `expectedVersion`。 |
 | `POST` | `/v1/version` | 上报或检查客户端版本。 |
+
+## 加密外部分享
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| `POST` | `/v1/external-shares` | 创建 `selected-text` 密文分享；有效期 5 分钟至 7 天，单条密文最大 64 KiB。 |
+| `GET` | `/v1/external-shares` | 列出当前账号最近 100 条分享元数据，不返回密文。 |
+| `DELETE` | `/v1/external-shares/:id` | 撤销当前账号创建的分享。 |
+| `GET` | `/v1/public-shares/:id` | 无需 Bearer token 读取仍有效的密文；解密 key 位于客户端 URL fragment。 |
+
+详细加密与撤销边界见 [加密外部分享](./external-sharing.md)。
 
 ## 开发调试
 

@@ -25,6 +25,7 @@ export type RecordEncryption = {
 export type SessionEncryption = RecordEncryption;
 
 export type RawSession = {
+    runnerEpoch?: number;
     id: string;
     seq: number;
     createdAt: number;
@@ -39,6 +40,7 @@ export type RawSession = {
 };
 
 export type DecryptedSession = {
+    runnerEpoch?: number;
     id: string;
     seq: number;
     createdAt: number;
@@ -143,6 +145,7 @@ function decryptField(
 function decryptSession(raw: RawSession, creds: Credentials): DecryptedSession {
     const encryption = resolveSessionEncryption(raw, creds);
     return {
+        runnerEpoch: raw.runnerEpoch,
         id: raw.id,
         seq: raw.seq,
         createdAt: raw.createdAt,

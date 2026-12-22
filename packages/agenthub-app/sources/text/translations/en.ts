@@ -78,9 +78,11 @@ export const en: TranslationStructure = {
         backAgainToExit: 'Press back again to exit AgentHub',
         unknownError: 'Unknown error',
         attachmentUploadFailedTitle: 'Attachment upload failed',
-        attachmentUploadFailedMessage: 'The image could not be uploaded securely. Your content was kept; check your connection and try again.',
+        attachmentUploadFailedMessage:
+            'The image could not be uploaded securely. Your content was kept; check your connection and try again.',
         attachmentUploadPartialTitle: 'Some attachments failed',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `${count} image${count === 1 ? '' : 's'} could not be uploaded. The remaining attachments and message were sent.`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `${count} image${count === 1 ? '' : 's'} could not be uploaded. The remaining attachments and message were sent.`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `Attachment: ${name}`,
         sessionControlObserver: 'Read-only: another device controls this session',
         sessionControlController: 'This device controls the session',
@@ -98,7 +100,6 @@ export const en: TranslationStructure = {
         status: 'Status',
     },
 
-
     status: {
         connected: 'connected',
         connecting: 'connecting',
@@ -108,6 +109,27 @@ export const en: TranslationStructure = {
         offline: 'offline',
         lastSeen: ({ time }: { time: string }) => `last seen ${time}`,
         permissionRequired: 'permission required',
+        promptRetained: 'Session created. Your message is saved here. Retry to send it.',
+        searchSessions: 'Search sessions or projects',
+        noMatches: 'No matching sessions',
+        pin: 'Pin in project',
+        unpin: 'Unpin',
+        family: 'Related sessions',
+        parent: 'Parent',
+        sibling: 'Sibling',
+        child: 'Child',
+        sharedWorkspace: 'Shared working directory',
+        workspaceWarning:
+            'Another agent is working here. Continue in the same directory or cancel to choose a worktree.',
+        blockedSend: 'Delivery paused',
+        retrySend: 'Waiting to retry',
+        queuedSend: 'Pending messages',
+        discardSend: 'Remove this message and its attachments from the send queue?',
+        actionSaved: 'Action saved',
+        confirmOnline: 'Confirm in session details when connected.',
+        sessionChanged: 'Session changed. Review the latest messages first.',
+        needsAnswer: 'Awaiting your reply',
+        loadEarlier: 'Load earlier messages',
         activeNow: 'Active now',
         unknown: 'unknown',
     },
@@ -149,7 +171,8 @@ export const en: TranslationStructure = {
         credentials: 'Credentials',
         github: 'GitHub',
         machines: 'Machines',
-        showOfflineMachines: ({ count }: { count: number }) => count === 1 ? 'Show 1 offline machine' : `Show ${count} offline machines`,
+        showOfflineMachines: ({ count }: { count: number }) =>
+            count === 1 ? 'Show 1 offline machine' : `Show ${count} offline machines`,
         hideOfflineMachines: 'Hide offline machines',
         features: 'Features',
         account: 'Account',
@@ -161,8 +184,9 @@ export const en: TranslationStructure = {
         developer: 'Developer',
         developerTools: 'Developer Tools',
         about: 'About',
-        aboutFooter: 'AgentHub is a Codex and Claude Code workspace client. It is fully end-to-end encrypted and your account is stored only on your device. Not affiliated with Anthropic.',
-        whatsNew: 'What\'s New',
+        aboutFooter:
+            'AgentHub is a Codex and Claude Code workspace client. It is fully end-to-end encrypted and your account is stored only on your device. Not affiliated with Anthropic.',
+        whatsNew: "What's New",
         whatsNewSubtitle: 'See the latest updates and improvements',
         reportIssue: 'Report an Issue',
         privacyPolicy: 'Privacy Policy',
@@ -185,8 +209,7 @@ export const en: TranslationStructure = {
         updateCheckFailed: 'Unable to check for updates. Please try again later.',
         // Dynamic settings messages
         accountConnected: ({ service }: { service: string }) => `${service} account connected`,
-        machineStatus: ({ name, status }: { name: string; status: 'online' | 'offline' }) =>
-            `${name} is ${status}`,
+        machineStatus: ({ name, status }: { name: string; status: 'online' | 'offline' }) => `${name} is ${status}`,
         featureToggled: ({ feature, enabled }: { feature: string; enabled: boolean }) =>
             `${feature} ${enabled ? 'enabled' : 'disabled'}`,
     },
@@ -208,7 +231,8 @@ export const en: TranslationStructure = {
         display: 'Display',
         displayDescription: 'Control layout and spacing',
         collapseAgentWork: 'Automatically Collapse Agent Work',
-        collapseAgentWorkDescription: 'After a final reply, collapse tools, file updates, and progress into a compact summary',
+        collapseAgentWorkDescription:
+            'Group tool calls in one expandable card per turn. Keep replies and tasks visible.',
         inlineToolCalls: 'Inline Tool Calls',
         inlineToolCallsDescription: 'Display tool calls directly in chat messages',
         expandTodoLists: 'Expand Todo Lists',
@@ -220,7 +244,8 @@ export const en: TranslationStructure = {
         wrapLinesInDiffs: 'Wrap Lines in Diffs',
         wrapLinesInDiffsDescription: 'Wrap long lines instead of horizontal scrolling in diff views',
         diffStyle: 'Diff View',
-        diffStyleDescription: 'Show diffs as a single column (unified) or side-by-side (split). Split view is web-only.',
+        diffStyleDescription:
+            'Show diffs as a single column (unified) or side-by-side (split). Split view is web-only.',
         diffStyleOptions: {
             unified: 'Unified',
             split: 'Split',
@@ -256,12 +281,14 @@ export const en: TranslationStructure = {
         chatWorkspaceTitle: 'AgentHub workspace',
         chatWorkspaceSubtitle: 'Amber Crystal chat preview',
         chatUserPrompt: 'Check the authentication in the sign-in flow',
-        chatAgentReview: 'I’ll inspect the current implementation, focusing on session.verify() and credential refresh in the middleware.',
+        chatAgentReview:
+            'I’ll inspect the current implementation, focusing on session.verify() and credential refresh in the middleware.',
         chatEdit: 'Edit',
         chatPlanMode: 'Switched to plan mode',
         chatAnalysisComplete: 'Analysis complete',
         chatRecommendation: 'The middleware token refresh needs a controlled retry and a logged failure reason.',
-        favoriteDevices: ({ count }: { count: number }) => count === 1 ? '1 favorite device' : `${count} favorite devices`,
+        favoriteDevices: ({ count }: { count: number }) =>
+            count === 1 ? '1 favorite device' : `${count} favorite devices`,
         developmentWorkstation: 'Development workstation',
         buildServer: 'Build server',
         fileDirectory: 'Folder',
@@ -275,13 +302,14 @@ export const en: TranslationStructure = {
         sessionApiDocs: 'Update API documentation',
         sessionCors: 'Fix production CORS configuration',
         settingsSection: 'Appearance & account',
-        credentialsSaved: ({ count }: { count: number }) => count === 1 ? '1 saved' : `${count} saved`,
+        credentialsSaved: ({ count }: { count: number }) => (count === 1 ? '1 saved' : `${count} saved`),
     },
 
     settingsFeatures: {
         // Features settings screen
         experiments: 'Experiments',
-        experimentsDescription: 'Enable experimental features that are still in development. These features may be unstable or change without notice.',
+        experimentsDescription:
+            'Enable experimental features that are still in development. These features may be unstable or change without notice.',
         experimentalFeatures: 'Experimental Features',
         experimentalFeaturesEnabled: 'Experimental features enabled',
         experimentalFeaturesDisabled: 'Using stable features only',
@@ -298,7 +326,8 @@ export const en: TranslationStructure = {
         hideInactiveSessions: 'Hide ended sessions',
         hideInactiveSessionsSubtitle: 'Hide ended AgentHub sessions from project lists',
         privacy: 'Privacy',
-        privacyDescription: 'Completely disables all analytics and telemetry. No data will be sent to any tracking service.',
+        privacyDescription:
+            'Completely disables all analytics and telemetry. No data will be sent to any tracking service.',
         disableAnalytics: 'Disable Analytics',
         analyticsDisabled: 'All tracking and telemetry disabled',
         analyticsEnabled: 'Anonymous usage analytics active',
@@ -335,18 +364,13 @@ export const en: TranslationStructure = {
         sessionDeletedDescription: 'This session has been permanently removed',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field} must be between ${min} and ${max}`,
-        retryIn: ({ seconds }: { seconds: number }) =>
-            `Retry in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (Error ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) =>
-            `Failed to disconnect ${service}`,
-        connectServiceFailed: ({ service }: { service: string }) =>
-            `Failed to connect ${service}. Please try again.`,
+        retryIn: ({ seconds }: { seconds: number }) => `Retry in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (Error ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `Failed to disconnect ${service}`,
+        connectServiceFailed: ({ service }: { service: string }) => `Failed to connect ${service}. Please try again.`,
         searchFailed: 'Search failed. Please try again.',
     },
 
@@ -374,7 +398,8 @@ export const en: TranslationStructure = {
         machineOfflineShort: 'Machine is offline',
         failedToCreateWorktree: 'Failed to create worktree',
         createDirectory: 'Create Directory?',
-        createDirectoryMessage: ({ path }: { path: string }) => `The directory ${path} does not exist. Would you like to create it?`,
+        createDirectoryMessage: ({ path }: { path: string }) =>
+            `The directory ${path} does not exist. Would you like to create it?`,
         failedToStartSession: 'Failed to start session',
         creatingSession: 'Creating session...',
         creatingSessionDescription: 'Starting the remote agent and syncing the latest status.',
@@ -488,7 +513,6 @@ export const en: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: 'Session History',
@@ -507,8 +531,14 @@ export const en: TranslationStructure = {
         noCommandOutput: '[Command completed with no output]',
         sandboxed: '(sandboxed)',
         newSessionPlaceholder: 'What would you like to work on?',
+        existingDraftTitle: 'Existing draft',
+        existingDraftHint: 'Finish your existing draft first.',
+        historyDraftIntro: 'Prior conversation for reference only. Wait for new instructions.',
+        historyDraftHint: 'Review recent messages in a new draft before sending.',
+        startFromHistory: 'Start from history',
         importOfficialTitle: 'Taking over the computer session',
-        importOfficialDescription: 'Importing the conversation, restoring context, and syncing the current state. This session is unavailable until the import finishes.',
+        importOfficialDescription:
+            'Importing the conversation, restoring context, and syncing the current state. This session is unavailable until the import finishes.',
         forkSession: 'Fork complete session',
         duplicateSession: 'Fork from a message',
         duplicateMessageHint: 'Long press to create a branch from this message',
@@ -540,7 +570,8 @@ export const en: TranslationStructure = {
         failedToConnectToServer: 'Failed to connect to server',
         currentlyUsingCustomServer: 'Currently using custom server',
         customServerUrlLabel: 'Custom Server URL',
-        advancedFeatureFooter: "This is an advanced feature. Only change the server if you know what you're doing. You will need to log out and log in again after changing servers."
+        advancedFeatureFooter:
+            "This is an advanced feature. Only change the server if you know what you're doing. You will need to log out and log in again after changing servers.",
     },
 
     sessionInfo: {
@@ -574,12 +605,15 @@ export const en: TranslationStructure = {
         resumeSessionSubtitle: 'Resume this session on the same machine',
         resumeSessionSameMachineOnly: 'This session can only be resumed on the same machine it started on.',
         resumeSessionMachineOffline: 'This machine is offline. Resume is only available while it is online.',
-        resumeSessionNeedsAgentHubAgent: 'Resume is unavailable on this device. Run `agenthub-agent auth login` to enable AgentHub control.',
+        resumeSessionNeedsAgentHubAgent:
+            'Resume is unavailable on this device. Run `agenthub-agent auth login` to enable AgentHub control.',
         resumeSessionMissingMachine: 'This session is missing its machine metadata, so it cannot be resumed.',
         resumeSessionMissingBackendId: 'This session does not have a resumable Claude or Codex identifier.',
-        resumeSessionUnexpectedDirectoryPrompt: 'Resume cannot create directories. Start the session manually from its original path.',
+        resumeSessionUnexpectedDirectoryPrompt:
+            'Resume cannot create directories. Start the session manually from its original path.',
         killSessionSubtitle: 'Immediately terminate the session',
-        archiveSessionSubtitle: 'Stop it and remove it from the current workspace. You can still find it in archived sessions.',
+        archiveSessionSubtitle:
+            'Stop it and remove it from the current workspace. You can still find it in archived sessions.',
         lifecycleStopping: 'Stopping local runner…',
         lifecycleRunnerStopped: 'Local runner stopped',
         lifecycleStopTimedOut: 'Local runner stop timed out',
@@ -600,13 +634,19 @@ export const en: TranslationStructure = {
         thinkingSince: 'Thinking Since',
         cliVersion: 'CLI Version',
         cliVersionOutdated: 'CLI Update Required',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `Version ${currentVersion} installed. Update to ${requiredVersion} or later`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `Version ${currentVersion} installed. Update to ${requiredVersion} or later`,
         updateCliInstructions: 'Please run npm install -g @artsum/agenthub@latest, then use the `agenthub` command.',
         deleteSession: 'Permanently delete session',
         deleteSessionSubtitle: 'Delete this session and all messages. This cannot be undone.',
         deleteSessionConfirm: 'Permanently delete session?',
-        deleteSessionWarning: 'This action cannot be undone. All messages and data associated with this session will be permanently deleted.',
+        deleteSessionWarning:
+            'This action cannot be undone. All messages and data associated with this session will be permanently deleted.',
         failedToDeleteSession: 'Failed to permanently delete session',
         sessionDeleted: 'Session deleted successfully',
         worktreeCleanupTitle: 'Delete Worktree?',
@@ -620,18 +660,19 @@ export const en: TranslationStructure = {
             `Start a new session to merge branch "${branch}" into the current branch? Claude will handle any merge conflicts.`,
         mergeWorktreeFailed: 'Failed to start merge session',
         mergeWorktreeArchiveTitle: 'Move out and clean up?',
-        mergeWorktreeArchiveMessage: 'The merge session has started. Move this session out of the workspace and delete the worktree files?',
+        mergeWorktreeArchiveMessage:
+            'The merge session has started. Move this session out of the workspace and delete the worktree files?',
         mergeWorktreeArchiveConfirm: 'Move out and delete files',
         mergeWorktreeArchiveCancel: 'Keep Session',
         removeWorktree: 'Delete Worktree',
         removeWorktreeSubtitle: 'Remove this worktree from the repository',
         removeWorktreeFailed: 'Failed to delete worktree',
-
     },
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `Context: ${used} of ${total} tokens (${percent}%)`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `Context: ${used} of ${total} tokens (${percent}%)`,
             limitFiveHour: '5-hour limit',
             limitSevenDay: '7-day limit',
             limitRemaining: ({ percent }: { percent: number }) => `${percent}% left`,
@@ -730,7 +771,8 @@ export const en: TranslationStructure = {
         context: {
             remaining: ({ percent }: { percent: number }) => `${percent}% left`,
             compactConfirmTitle: 'Compact context?',
-            compactConfirmMessage: 'This will summarize the current conversation history to free context. The session will continue after compaction.',
+            compactConfirmMessage:
+                'This will summarize the current conversation history to free context. The session will continue after compaction.',
             compactConfirmAction: 'Compact',
         },
         suggestion: {
@@ -751,7 +793,8 @@ export const en: TranslationStructure = {
     homeOverview: {
         eyebrow: 'Workspace pulse',
         title: 'Your remote workspace',
-        subtitle: 'Continue recent work, check device health, or start a focused session without turning your phone into a desktop IDE.',
+        subtitle:
+            'Continue recent work, check device health, or start a focused session without turning your phone into a desktop IDE.',
         loading: 'Loading your workspace…',
         deviceHealth: 'Device health',
         deviceHealthDescription: 'Availability across the devices connected to this account.',
@@ -821,7 +864,8 @@ export const en: TranslationStructure = {
         hideComputerSession: 'Move out of workspace',
         newSession: 'New session in this project',
         endActiveSessions: 'End active sessions',
-        endActiveSessionsConfirm: ({ count }: { count: number }) => `End ${count} active ${plural({ count, singular: 'session', plural: 'sessions' })} in this project?`,
+        endActiveSessionsConfirm: ({ count }: { count: number }) =>
+            `End ${count} active ${plural({ count, singular: 'session', plural: 'sessions' })} in this project?`,
         noActiveSessions: 'No active sessions in this project',
         hideProject: 'Hide project',
         hideProjectConfirm: ({ activeCount, officialCount }: { activeCount: number; officialCount: number }) =>
@@ -829,7 +873,8 @@ export const en: TranslationStructure = {
         hideProjectAlsoIgnoreOfficialThreads: 'Hide computer sessions too',
         hideProjectAlsoIgnoreOfficialThreadsConfirm: ({ count }: { count: number }) =>
             `This project still has ${count} computer ${plural({ count, singular: 'session', plural: 'sessions' })}. Hide them all now so the project can be hidden immediately?`,
-        hideProjectApplied: 'Project is marked hidden and will disappear after active and computer sessions are cleared',
+        hideProjectApplied:
+            'Project is marked hidden and will disappear after active and computer sessions are cleared',
         hideProjectBlockedByOfficialThreads: ({ count }: { count: number }) =>
             `Project is marked hidden, but ${count} computer ${plural({ count, singular: 'session is', plural: 'sessions are' })} still keeping it visible. Hide those computer sessions to hide it now.`,
         resetCustomization: 'Reset project customization',
@@ -848,15 +893,15 @@ export const en: TranslationStructure = {
 
     toolGroup: {
         editedFile: 'Edited file',
-        editedFiles: ({ count }: { count: number }) => count === 1 ? 'Edited 1 file' : `Edited ${count} files`,
-        readFiles: ({ count }: { count: number }) => count === 1 ? 'Read 1 file' : `Read ${count} files`,
-        ranCommands: ({ count }: { count: number }) => count === 1 ? 'Ran 1 command' : `Ran ${count} commands`,
-        searched: ({ count }: { count: number }) => count === 1 ? 'Searched 1 time' : `Searched ${count} times`,
-        fetchedUrls: ({ count }: { count: number }) => count === 1 ? 'Fetched 1 URL' : `Fetched ${count} URLs`,
-        ranTasks: ({ count }: { count: number }) => count === 1 ? 'Ran 1 task' : `Ran ${count} tasks`,
-        usedTools: ({ count }: { count: number }) => count === 1 ? 'Used 1 tool' : `Used ${count} tools`,
+        editedFiles: ({ count }: { count: number }) => (count === 1 ? 'Edited 1 file' : `Edited ${count} files`),
+        readFiles: ({ count }: { count: number }) => (count === 1 ? 'Read 1 file' : `Read ${count} files`),
+        ranCommands: ({ count }: { count: number }) => (count === 1 ? 'Ran 1 command' : `Ran ${count} commands`),
+        searched: ({ count }: { count: number }) => (count === 1 ? 'Searched 1 time' : `Searched ${count} times`),
+        fetchedUrls: ({ count }: { count: number }) => (count === 1 ? 'Fetched 1 URL' : `Fetched ${count} URLs`),
+        ranTasks: ({ count }: { count: number }) => (count === 1 ? 'Ran 1 task' : `Ran ${count} tasks`),
+        usedTools: ({ count }: { count: number }) => (count === 1 ? 'Used 1 tool' : `Used ${count} tools`),
         workedFor: ({ duration }: { duration: string }) => `Worked ${duration}`,
-        errors: ({ count }: { count: number }) => count === 1 ? '1 error' : `${count} errors`,
+        errors: ({ count }: { count: number }) => (count === 1 ? '1 error' : `${count} errors`),
     },
 
     tools: {
@@ -876,10 +921,12 @@ export const en: TranslationStructure = {
         },
         taskView: {
             initializing: 'Initializing agent...',
-            moreTools: ({ count }: { count: number }) => `+${count} more ${plural({ count, singular: 'tool', plural: 'tools' })}`,
+            moreTools: ({ count }: { count: number }) =>
+                `+${count} more ${plural({ count, singular: 'tool', plural: 'tools' })}`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `${completed}/${total} done · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `${completed}/${total} done · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `Todo ${completed}/${total}`,
             statusCompleted: 'Done',
             statusInProgress: 'In progress',
@@ -925,7 +972,8 @@ export const en: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `Search(pattern: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `Search(path: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `Fetch URL(url: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `Edit Notebook(file: ${path}, mode: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `Edit Notebook(file: ${path}, mode: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `Todo List(count: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Web Search(query: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(pattern: ${pattern})`,
@@ -936,14 +984,22 @@ export const en: TranslationStructure = {
             modifyingFiles: ({ count }: { count: number }) => `Modifying ${count} files`,
             modifyingMultipleFiles: ({ file, count }: { file: string; count: number }) => `${file} and ${count} more`,
             showingDiff: 'Showing changes',
-        }
+        },
     },
 
     sideChat: {
-        panelTitle: 'Side chats', allFiles: 'All files', newChat: 'New side chat', startButton: 'Start side chat', creating: 'Creating…',
+        panelTitle: 'Side chats',
+        allFiles: 'All files',
+        newChat: 'New side chat',
+        startButton: 'Start side chat',
+        creating: 'Creating…',
         unavailable: 'This session cannot be forked while its machine is offline or provider metadata is unavailable.',
-        emptyTitle: 'No side chats yet', emptySubtitle: 'Start an isolated conversation that keeps the parent context without writing back into its transcript.',
-        close: 'Close side chat', expand: 'Open side chat full screen', defaultTitle: ({ index }: { index: number }) => `Side chat ${index}`,
+        emptyTitle: 'No side chats yet',
+        emptySubtitle:
+            'Start an isolated conversation that keeps the parent context without writing back into its transcript.',
+        close: 'Close side chat',
+        expand: 'Open side chat full screen',
+        defaultTitle: ({ index }: { index: number }) => `Side chat ${index}`,
     },
     files: {
         addPanel: 'Add workbench panel',
@@ -954,7 +1010,8 @@ export const en: TranslationStructure = {
         searchPlaceholder: 'Search files...',
         searchPlaceholderCompact: 'Search',
         detachedHead: 'detached HEAD',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `${staged} staged • ${unstaged} unstaged`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `${staged} staged • ${unstaged} unstaged`,
         branchDetails: 'Branch Details',
         gitGraph: 'Git Graph',
         allChanges: 'All',
@@ -975,6 +1032,8 @@ export const en: TranslationStructure = {
         binaryFile: 'Binary File',
         cannotDisplayBinary: 'Cannot display binary file content',
         diff: 'Diff',
+        expandContext: 'More context',
+        ignoreWhitespace: 'Ignore whitespace',
         file: 'File',
         source: 'Source',
         preview: 'Preview',
@@ -982,7 +1041,8 @@ export const en: TranslationStructure = {
         noChanges: 'No changes to display',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `Showing ${loaded} of ${total}`,
         largeFileTitle: 'Large file',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} is about ${size}. Loading the full file may take a while.`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} is about ${size}. Loading the full file may take a while.`,
         largeFileConfirm: 'Load full file',
         largeFileCancel: 'Not now',
         largeFileSkipped: 'File not loaded',
@@ -1001,8 +1061,7 @@ export const en: TranslationStructure = {
     gitActions: {
         // Discard
         discard: 'Discard',
-        discardFile: ({ fileName }: { fileName: string }) =>
-            `Discard changes to ${fileName}? This cannot be undone.`,
+        discardFile: ({ fileName }: { fileName: string }) => `Discard changes to ${fileName}? This cannot be undone.`,
         discardFileConfirm: 'Discard',
         discardAll: 'Discard All',
         discardAllMessage: 'This will revert all changes and remove untracked files. This cannot be undone.',
@@ -1037,7 +1096,8 @@ export const en: TranslationStructure = {
         hash: 'Hash',
         parents: 'Parents',
         refs: 'Refs',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `Open commit details for ${subject}, ${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `Open commit details for ${subject}, ${hash}`,
         gitLogEmpty: 'No commits yet',
         gitGraphEmpty: 'No branch graph available',
         // Success messages
@@ -1071,7 +1131,8 @@ export const en: TranslationStructure = {
         tapToDisconnect: 'Tap to disconnect',
         server: 'Server',
         backup: 'Backup',
-        backupDescription: 'Your secret key is the only way to recover your account. Save it in a secure place like a password manager.',
+        backupDescription:
+            'Your secret key is the only way to recover your account. Save it in a secure place like a password manager.',
         secretKey: 'Secret Key',
         tapToReveal: 'Tap to reveal',
         tapToHide: 'Tap to hide',
@@ -1079,12 +1140,14 @@ export const en: TranslationStructure = {
         secretKeyCopied: 'Secret key copied to clipboard. Store it in a safe place!',
         secretKeyCopiedTemporarily: 'Recovery key copied. It will be cleared from the clipboard after 30 seconds.',
         secretKeyMobileOnly: 'For security, recovery keys can only be revealed or copied in the iOS or Android app.',
-        secretKeyDeviceAuthRequired: 'Set up Face ID, fingerprint, or device authentication before accessing the recovery key.',
+        secretKeyDeviceAuthRequired:
+            'Set up Face ID, fingerprint, or device authentication before accessing the recovery key.',
         secretKeyAuthenticate: 'Authenticate to access recovery key',
         secretKeyAuthFailed: 'Device authentication failed. The recovery key remains hidden.',
         secretKeyCopyFailed: 'Failed to copy secret key',
         privacy: 'Privacy',
-        privacyDescription: 'Help improve the app by sharing anonymous usage data. No personal information is collected.',
+        privacyDescription:
+            'Help improve the app by sharing anonymous usage data. No personal information is collected.',
         analytics: 'Analytics',
         analyticsDisabled: 'No data is shared',
         analyticsEnabled: 'Anonymous usage data is shared',
@@ -1106,7 +1169,8 @@ export const en: TranslationStructure = {
         pushPermSubUnsupported: 'Push notification permissions are only managed on mobile devices.',
         pushPermSubGranted: 'This device can receive push notifications.',
         pushPermSubCanAskAgain: 'The system prompt can still be shown again from the app.',
-        pushPermSubIOSDenied: 'The system will not show the permission prompt again. Open system settings to enable notifications.',
+        pushPermSubIOSDenied:
+            'The system will not show the permission prompt again. Open system settings to enable notifications.',
         pushRequestPermission: 'Request Permission Again',
         pushRequestPermSubtitleUnsupported: 'Push notification permissions are only available on iPhone and Android.',
         pushRequestPermSubtitleCanAsk: 'Shows the system permission prompt again.',
@@ -1115,7 +1179,8 @@ export const en: TranslationStructure = {
         pushReregisterSubtitle: 'Fetches the current Expo token and registers it again.',
         pushCurrentToken: ({ token }: { token: string }) => `Current token ${token}`,
         pushTokensTitle: ({ count }: { count: number }) => `Registered Tokens (${count})`,
-        pushTokensFooter: 'Current-device metadata comes from this phone. Older tokens use their token fingerprint plus server timestamps.',
+        pushTokensFooter:
+            'Current-device metadata comes from this phone. Older tokens use their token fingerprint plus server timestamps.',
         pushNoTokens: 'No registered push tokens',
         pushNoTokensSubtitle: 'Once this device is registered, it will appear here.',
         pushThisDevice: 'This device',
@@ -1126,7 +1191,8 @@ export const en: TranslationStructure = {
         pushTokenLabel: ({ token }: { token: string }) => `Token: ${token}`,
         pushSuccessEnabled: 'Push notifications are enabled for this device.',
         pushOpenSettings: 'Open Settings',
-        pushOpenedSettingsMsg: 'The system will not show the permission prompt again, so AgentHub opened Settings instead.',
+        pushOpenedSettingsMsg:
+            'The system will not show the permission prompt again, so AgentHub opened Settings instead.',
         pushPermNotGranted: 'Push notification permission was not granted.',
         pushNotEnabledYet: 'Push notifications are not enabled for this device yet.',
         pushTokenRefreshed: 'This device push token was refreshed.',
@@ -1177,20 +1243,23 @@ export const en: TranslationStructure = {
         version: ({ version }: { version: number }) => `Version ${version}`,
         noEntriesAvailable: 'No changelog entries available.',
         loadError: 'Could not load the changelog.',
-        versionCount: ({ count }: { count: number }) => count === 1 ? '1 version' : `${count} versions`,
-        changeCount: ({ count }: { count: number }) => count === 1 ? '1 update' : `${count} updates`,
+        versionCount: ({ count }: { count: number }) => (count === 1 ? '1 version' : `${count} versions`),
+        changeCount: ({ count }: { count: number }) => (count === 1 ? '1 update' : `${count} updates`),
         latestVersion: ({ version }: { version: number }) => `Latest ${version}`,
     },
 
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: 'Web Browser Required',
-        webBrowserRequiredDescription: 'Terminal connection links can only be opened in a web browser for security reasons. Please use the QR code scanner or open this link on a computer.',
+        webBrowserRequiredDescription:
+            'Terminal connection links can only be opened in a web browser for security reasons. Please use the QR code scanner or open this link on a computer.',
         processingConnection: 'Processing connection...',
         invalidConnectionLink: 'Invalid Connection Link',
-        invalidConnectionLinkDescription: 'The connection link is missing or invalid. Please check the URL and try again.',
+        invalidConnectionLinkDescription:
+            'The connection link is missing or invalid. Please check the URL and try again.',
         connectTerminal: 'Connect Terminal',
-        terminalRequestDescription: 'A terminal is requesting to connect to your AgentHub account. This will allow the terminal to send and receive messages securely.',
+        terminalRequestDescription:
+            'A terminal is requesting to connect to your AgentHub account. This will allow the terminal to send and receive messages securely.',
         connectionDetails: 'Connection Details',
         publicKey: 'Public Key',
         encryption: 'Encryption',
@@ -1199,8 +1268,10 @@ export const en: TranslationStructure = {
         connecting: 'Connecting...',
         reject: 'Reject',
         security: 'Security',
-        securityFooter: 'This connection link was processed securely in your browser and was never sent to any server. Your private data will remain secure and only you can decrypt the messages.',
-        securityFooterDevice: 'This connection was processed securely on your device and was never sent to any server. Your private data will remain secure and only you can decrypt the messages.',
+        securityFooter:
+            'This connection link was processed securely in your browser and was never sent to any server. Your private data will remain secure and only you can decrypt the messages.',
+        securityFooterDevice:
+            'This connection was processed securely on your device and was never sent to any server. Your private data will remain secure and only you can decrypt the messages.',
         clientSideProcessing: 'Client-Side Processing',
         linkProcessedLocally: 'Link processed locally in browser',
         linkProcessedOnDevice: 'Link processed locally on device',
@@ -1218,15 +1289,14 @@ export const en: TranslationStructure = {
         developerModeDisabled: 'Developer mode disabled',
         disconnectGithub: 'Disconnect GitHub',
         disconnectGithubConfirm: 'Are you sure you want to disconnect your GitHub account?',
-        disconnectService: ({ service }: { service: string }) =>
-            `Disconnect ${service}`,
+        disconnectService: ({ service }: { service: string }) => `Disconnect ${service}`,
         disconnectServiceConfirm: ({ service }: { service: string }) =>
             `Are you sure you want to disconnect ${service} from your account?`,
         disconnect: 'Disconnect',
         failedToConnectTerminal: 'Failed to connect terminal',
         cameraPermissionsRequiredToConnectTerminal: 'Camera permissions are required to connect terminal',
         failedToLinkDevice: 'Failed to link device',
-        cameraPermissionsRequiredToScanQr: 'Camera permissions are required to scan QR codes'
+        cameraPermissionsRequiredToScanQr: 'Camera permissions are required to scan QR codes',
     },
 
     navigation: {
@@ -1251,12 +1321,12 @@ export const en: TranslationStructure = {
         enjoyingApp: 'Enjoying the app?',
         feedbackPrompt: "We'd love to hear your feedback!",
         yesILoveIt: 'Yes, I love it!',
-        notReally: 'Not really'
+        notReally: 'Not really',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label} copied to clipboard`
+        copiedToClipboard: ({ label }: { label: string }) => `${label} copied to clipboard`,
     },
 
     machine: {
@@ -1278,7 +1348,8 @@ export const en: TranslationStructure = {
         startSessionOnThisMachineSubtitle: 'Open the new session screen with this machine selected.',
         startSessionOfflineSubtitle: 'Bring this machine online before starting a session.',
         offlineUnableToSpawn: 'Launcher disabled while machine is offline',
-        offlineHelp: '• Make sure your computer is online\n• Run `agenthub daemon status` to diagnose\n• Are you running the latest CLI version? Upgrade with `npm install -g @artsum/agenthub@latest`',
+        offlineHelp:
+            '• Make sure your computer is online\n• Run `agenthub daemon status` to diagnose\n• Are you running the latest CLI version? Upgrade with `npm install -g @artsum/agenthub@latest`',
         daemon: 'Daemon',
         status: 'Status',
         stopDaemon: 'Stop Daemon',
@@ -1306,12 +1377,15 @@ export const en: TranslationStructure = {
         back: 'Back',
         dangerZone: 'Danger Zone',
         delete: 'Delete Machine',
-        deleteFooter: 'Removes this machine from your account. Session history is preserved, but you will no longer be able to launch new sessions on it.',
+        deleteFooter:
+            'Removes this machine from your account. Session history is preserved, but you will no longer be able to launch new sessions on it.',
         deleteConfirmTitle: 'Delete this machine?',
-        deleteConfirmMessage: 'This removes the machine from your account. Session history is preserved, but you can no longer launch new sessions on it until you reconnect the daemon.',
+        deleteConfirmMessage:
+            'This removes the machine from your account. Session history is preserved, but you can no longer launch new sessions on it until you reconnect the daemon.',
         deleteFailed: 'Failed to delete machine.',
         stopDaemonTitle: 'Stop Daemon?',
-        stopDaemonMessage: 'You will not be able to spawn new sessions on this machine until you restart the daemon on your computer again. Your current sessions will stay alive.',
+        stopDaemonMessage:
+            'You will not be able to spawn new sessions on this machine until you restart the daemon on your computer again. Your current sessions will stay alive.',
         daemonStopped: 'Daemon Stopped',
         stopDaemonFailed: 'Failed to stop daemon. It may not be running.',
         renameTitle: 'Rename Machine',
@@ -1332,7 +1406,8 @@ export const en: TranslationStructure = {
         groupName: 'Group name',
         renameGroup: 'Rename Group',
         deleteGroup: 'Delete Group',
-        deleteGroupConfirm: ({ name }: { name: string }) => `Remove the group "${name}"? Devices will be moved to Ungrouped.`,
+        deleteGroupConfirm: ({ name }: { name: string }) =>
+            `Remove the group "${name}"? Devices will be moved to Ungrouped.`,
         moveToGroup: 'Move to Group',
         groupAlreadyExists: 'A group with this name already exists.',
         emptyGroup: 'Empty Group',
@@ -1360,7 +1435,7 @@ export const en: TranslationStructure = {
         permissions: {
             yesForSession: "Yes, and don't ask for a session",
             stopAndExplain: 'Stop, and explain what to do',
-        }
+        },
     },
 
     claude: {
@@ -1370,7 +1445,7 @@ export const en: TranslationStructure = {
             yesAllowEverything: 'Yes, allow everything during this session',
             yesForTool: "Yes, don't ask again for this tool",
             noTellClaude: 'No, and provide feedback',
-        }
+        },
     },
 
     textSelection: {
@@ -1401,7 +1476,8 @@ export const en: TranslationStructure = {
         unavailableDescription: 'A trusted HTTPS share origin must be configured first.',
         createFailed: 'Could not create the secure link. Try again.',
         linkCopied: 'The secure link was copied to the clipboard.',
-        linkReadyCopyFailed: 'The link was created, but this device could not share or copy it. Revoke it from Shared links and try again.',
+        linkReadyCopyFailed:
+            'The link was created, but this device could not share or copy it. Revoke it from Shared links and try again.',
         empty: 'No shared links yet',
         active: 'Active',
         expired: 'Expired',
@@ -1417,7 +1493,6 @@ export const en: TranslationStructure = {
         missingKey: 'This link is missing its decryption key. Open the original shared link again.',
         invalidKey: 'This link could not be decrypted. Check that the complete link was copied.',
     },
-
 
     markdown: {
         // Markdown copy functionality
@@ -1480,13 +1555,16 @@ export const en: TranslationStructure = {
         cacheReuse: 'Cache reuse',
         tokenMix: 'Token mix',
         tokenMixSubtitle: ({ total }: { total: string }) => `${total} tokens by type`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `${active} active of ${buckets} buckets`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `${active} active of ${buckets} buckets`,
         axisTokens: 'Y axis: tokens',
         axisTime: 'X axis: time',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `${reports} records · input ${input} · output ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `${reports} records · input ${input} · output ${output}`,
         modelGuideButton: 'Show model usage guide',
         modelSubtitle: ({ count }: { count: number }) => `${count} ranked models`,
-        modelGuide: 'Each row is one recorded model under an agent. The percentage is its share of the selected range; the colored strip shows that model’s input, cache, output, and reasoning token mix.',
+        modelGuide:
+            'Each row is one recorded model under an agent. The percentage is its share of the selected range; the colored strip shows that model’s input, cache, output, and reasoning token mix.',
         noModelData: 'No model dimension recorded yet',
         unrecordedModel: 'Unrecorded model',
         modelShare: ({ share }: { share: string }) => `${share} of period`,
@@ -1596,7 +1674,8 @@ export const en: TranslationStructure = {
         invalidUrl: 'Invalid URL',
         enterValidUrl: 'Please enter a valid URL',
         remoteLogServer: 'Remote Log Server',
-        remoteLogDescription: "Sends ALL console output as unencrypted plaintext over HTTP to this URL. Use your Mac's local IP (e.g. http://192.168.1.5:8787). Run \"yarn app-logs\" on your Mac to receive. Clear to disable.",
+        remoteLogDescription:
+            'Sends ALL console output as unencrypted plaintext over HTTP to this URL. Use your Mac\'s local IP (e.g. http://192.168.1.5:8787). Run "yarn app-logs" on your Mac to receive. Clear to disable.',
         remoteLoggingDisabled: 'Remote logging disabled. Restart app for changes to take effect.',
         logServerUpdated: 'Log server URL updated. Restart app for changes to take effect.',
         off: 'Off',
@@ -1611,7 +1690,8 @@ export const en: TranslationStructure = {
         noTransfers: 'No transfers yet',
         noTransfersSubtitle: 'Remote downloads from the file browser will appear here.',
         viewAllTransfers: 'View all transfers',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `${active} active · ${failed} failed · ${paused} paused`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `${active} active · ${failed} failed · ${paused} paused`,
         failedTasks: 'Failed tasks',
         downloadingTasks: 'Downloading',
         pausedTasks: 'Paused tasks',
@@ -1624,11 +1704,22 @@ export const en: TranslationStructure = {
         view: 'View',
         fileInfoTitle: 'File information',
         unknown: 'Unknown',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `Name: ${name}\nPath: ${path}\nSize: ${size}\nModified: ${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `Name: ${name}\nPath: ${path}\nSize: ${size}\nModified: ${modified}`,
         copyPath: 'Copy path',
         deleteRemoteFile: 'Delete remote file',
         deleteTitle: 'Delete remote file?',
-        deleteMessage: ({ path }: { path: string }) => `This file will be deleted from the device:\n${path}\n\nThis action cannot be undone.`,
+        deleteMessage: ({ path }: { path: string }) =>
+            `This file will be deleted from the device:\n${path}\n\nThis action cannot be undone.`,
         deleteFailed: 'Failed to delete the remote file.',
         deviceOffline: 'Device offline',
         deviceOfflineMessage: 'The remote AgentHub daemon must be online to browse files.',
@@ -1657,11 +1748,13 @@ export const en: TranslationStructure = {
         statusCompleted: 'Completed',
         statusFailed: 'Failed',
         statusCancelled: 'Cancelled',
-        streamRetry: ({ attempt, total }: { attempt: number; total: number }) => `Connection interrupted. Retrying ${attempt}/${total}`,
+        streamRetry: ({ attempt, total }: { attempt: number; total: number }) =>
+            `Connection interrupted. Retrying ${attempt}/${total}`,
         systemAuthorizedDirectory: 'System-authorized directory',
         appPrivateDirectory: 'App-private download directory',
         setupDirectoryTitle: 'Set download directory',
-        setupDirectoryMessage: 'No system-authorized download directory is configured. Downloading now saves to the app-private directory, which Android file managers usually cannot open. Choose a default download directory first.',
+        setupDirectoryMessage:
+            'No system-authorized download directory is configured. Downloading now saves to the app-private directory, which Android file managers usually cannot open. Choose a default download directory first.',
         setupDirectoryCancel: 'Not now',
         setupDirectoryConfirm: 'Choose directory',
         notCompleted: 'Not completed',
@@ -1672,7 +1765,8 @@ export const en: TranslationStructure = {
         unknownError: 'Unknown error',
         directoryUnavailable: 'The directory is not available yet.',
         cannotOpenDirectory: 'Unable to open directory',
-        privateDirectoryUnsupported: 'Android file managers usually cannot browse the app-private download directory. Open the downloaded file directly, or choose a system-authorized directory from the top-right menu before downloading.',
+        privateDirectoryUnsupported:
+            'Android file managers usually cannot browse the app-private download directory. Open the downloaded file directly, or choose a system-authorized directory from the top-right menu before downloading.',
         noDirectoryHandler: 'No file manager on this device can open the directory.',
         pauseDownload: 'Pause download',
         resumeDownload: 'Resume download',
@@ -1698,21 +1792,26 @@ export const en: TranslationStructure = {
         updatedAt: 'Updated',
         openDirectory: 'Open directory',
         close: 'Close',
-        authorizedDirectoryDescription: 'This is an Android system-authorized directory. Completed downloads will be saved here.',
-        privateDirectoryDescription: 'The app-private download directory is used by default and needs no extra storage permission. You can choose a system-authorized directory from this menu.',
+        authorizedDirectoryDescription:
+            'This is an Android system-authorized directory. Completed downloads will be saved here.',
+        privateDirectoryDescription:
+            'The app-private download directory is used by default and needs no extra storage permission. You can choose a system-authorized directory from this menu.',
         defaultLocation: 'Default download location',
         unavailableLocalDirectory: 'This platform does not provide a local file directory.',
         unsupportedDirectoryTitle: 'Choosing a download directory is not supported on this platform',
         unsupportedDirectoryMessage: 'The app-private download directory will be used.',
         locationUpdated: 'Default download location updated',
-        locationUpdatedMessage: ({ label }: { label: string }) => `${label}\nCompleted downloads will be saved to this system-authorized directory.`,
+        locationUpdatedMessage: ({ label }: { label: string }) =>
+            `${label}\nCompleted downloads will be saved to this system-authorized directory.`,
         cannotSetDirectory: 'Unable to set download directory',
         restorePrivateTitle: 'Restore the app-private download directory?',
-        restorePrivateMessage: 'Future downloads will be saved in the app-private directory. Existing downloaded files will not be moved.',
+        restorePrivateMessage:
+            'Future downloads will be saved in the app-private directory. Existing downloaded files will not be moved.',
         restore: 'Restore',
         nothingToClear: 'There are no completed tasks to clear.',
         clearCompletedTitle: 'Clear completed tasks?',
-        clearCompletedMessage: ({ count }: { count: number }) => `Remove ${count} completed transfer record${count === 1 ? '' : 's'} from this list? Downloaded files will not be deleted.`,
+        clearCompletedMessage: ({ count }: { count: number }) =>
+            `Remove ${count} completed transfer record${count === 1 ? '' : 's'} from this list? Downloaded files will not be deleted.`,
         clear: 'Clear',
         deleteLocalFailed: 'Failed to delete the local file',
         showDefaultLocation: 'Location',
@@ -1728,7 +1827,6 @@ export const en: TranslationStructure = {
         keepDownload: 'Keep download',
     },
 
-
     directoryTree: {
         title: 'Explorer',
         loadFailed: 'Could not load files. Check your connection and try again.',
@@ -1741,15 +1839,15 @@ export const en: TranslationStructure = {
         noFilesFound: 'No files found',
         backToTree: 'Back',
         rootLabel: 'Project root',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `File is too large, showing ${loaded} of ${total}`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `File is too large, showing ${loaded} of ${total}`,
     },
 
     fileReferencePicker: {
         title: 'Select Files & Folders',
         searchPlaceholder: 'Search files...',
         done: 'Done',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? 'Done' : `Done (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? 'Done' : `Done (${count})`),
         emptyState: 'No files found',
         loading: 'Loading files...',
     },
@@ -1758,7 +1856,6 @@ export const en: TranslationStructure = {
         projectFiles: 'Reference project files',
         localFiles: 'Reference local files',
     },
-
 } as const;
 
 export type TranslationsEn = typeof en;

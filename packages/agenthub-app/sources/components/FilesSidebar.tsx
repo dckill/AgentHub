@@ -2,12 +2,7 @@ import * as React from 'react';
 import { View, Text, ScrollView, Pressable, TextInput, Platform } from 'react-native';
 import Octicons from '@expo/vector-icons/Octicons';
 import { useRouter } from 'expo-router';
-import Animated, {
-    useAnimatedStyle,
-    useSharedValue,
-    withTiming,
-    Easing,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming, Easing } from 'react-native-reanimated';
 import { storage, useSessionGitStatus, useSessionGitStatusFiles } from '@/sync/storage';
 import { getGitStatusFiles, GitFileStatus } from '@/sync/gitStatusFiles';
 import { FileIcon } from '@/components/FileIcon';
@@ -100,12 +95,7 @@ function compressTree(node: DirNode) {
     // Merge this node's name with its single dir child — only when that child
     // itself has no further compression to do (recursion above already compressed it).
     // We keep repeating while the compression condition holds.
-    while (
-        node !== undefined &&
-        node.kind === 'dir' &&
-        node.children.length === 1 &&
-        node.children[0].kind === 'dir'
-    ) {
+    while (node !== undefined && node.kind === 'dir' && node.children.length === 1 && node.children[0].kind === 'dir') {
         const only = node.children[0] as DirNode;
         node.name = node.name ? `${node.name}${PATH_SEPARATOR}${only.name}` : only.name;
         node.path = only.path;
@@ -155,28 +145,37 @@ export const FilesSidebar = React.memo<FilesSidebarProps>(({ sessionId, selected
     React.useEffect(() => {
         let cancelled = false;
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => !cancelled
-            && generation !== null
-            && sync.getAccountGeneration() === generation;
+        const isCurrent = () => !cancelled && generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
         (async () => {
-            const result = await getGitStatusFiles(sessionId);
+            const result = await getGitStatusFiles(sessionId, (paths) => {
+                if (isCurrent() && !storage.getState().sessionGitStatusFiles[sessionId]) {
+                    storage.getState().applyGitStatusFiles(sessionId, paths);
+                }
+            });
             if (isCurrent() && result) {
                 storage.getState().applyGitStatusFiles(sessionId, result);
             }
         })();
-        return () => { cancelled = true; };
+        return () => {
+            cancelled = true;
+        };
     }, [sessionId, gitStatus?.lastUpdatedAt]);
 
-    const handleFilePress = React.useCallback((file: GitFileStatus) => {
-        if (file.status === 'deleted') return;
-        if (onFilePress) {
-            onFilePress(file);
-            return;
-        }
-        const encodedPath = encodeSessionFileRoutePath(file.fullPath);
-        router.push(`/session/${sessionId}/file?path=${encodedPath}`);
-    }, [router, sessionId, onFilePress]);
+    const handleFilePress = React.useCallback(
+        (file: GitFileStatus) => {
+            if (file.status === 'deleted') return;
+            if (onFilePress) {
+                onFilePress(file);
+                return;
+            }
+            const encodedPath = encodeSessionFileRoutePath(file.fullPath);
+            router.push(
+                `/session/${sessionId}/file?path=${encodedPath}&source=${file.isStaged ? 'staged' : 'unstaged'}&status=${file.status}`,
+            );
+        },
+        [router, sessionId, onFilePress],
+    );
 
     const allFiles = React.useMemo(() => {
         const staged = gitStatusFiles?.stagedFiles ?? [];
@@ -215,7 +214,9 @@ export const FilesSidebar = React.memo<FilesSidebarProps>(({ sessionId, selected
     return (
         <View style={styles.container}>
             <View style={[styles.header, { paddingHorizontal: s(16), paddingTop: s(14), paddingBottom: s(8) }]}>
-                <Text style={[styles.headerTitle, { fontSize: s(14) }]} numberOfLines={1}>{t('files.changes')}</Text>
+                <Text style={[styles.headerTitle, { fontSize: s(14) }]} numberOfLines={1}>
+                    {t('files.changes')}
+                </Text>
                 {hasFiles ? (
                     <Pressable
                         onPress={toggleAll}
@@ -232,7 +233,18 @@ export const FilesSidebar = React.memo<FilesSidebarProps>(({ sessionId, selected
             </View>
 
             {hasFiles ? (
-                <View style={[styles.searchWrap, { marginHorizontal: s(12), marginBottom: s(6), paddingHorizontal: s(10), borderRadius: s(8), gap: s(6) }]}>
+                <View
+                    style={[
+                        styles.searchWrap,
+                        {
+                            marginHorizontal: s(12),
+                            marginBottom: s(6),
+                            paddingHorizontal: s(10),
+                            borderRadius: s(8),
+                            gap: s(6),
+                        },
+                    ]}
+                >
                     <Octicons name="search" size={s(14)} color={theme.colors.textSecondary} style={styles.searchIcon} />
                     <TextInput
                         value={query}
@@ -248,7 +260,11 @@ export const FilesSidebar = React.memo<FilesSidebarProps>(({ sessionId, selected
                 </View>
             ) : null}
 
-            <ScrollView style={styles.list} showsVerticalScrollIndicator={false} contentContainerStyle={[styles.listContent, { paddingBottom: s(16) }]}>
+            <ScrollView
+                style={styles.list}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[styles.listContent, { paddingBottom: s(16) }]}
+            >
                 {!hasFiles ? (
                     <View style={styles.emptyState}>
                         <View style={styles.emptyIconWrap}>
@@ -293,7 +309,14 @@ interface TreeNodeRowProps {
 const CHEVRON_DURATION = 160;
 const EASING = Easing.out(Easing.cubic);
 
-const TreeNodeRow = React.memo(function TreeNodeRow({ node, depth, selectedPath, collapsed, onToggleDir, onFilePress }: TreeNodeRowProps) {
+const TreeNodeRow = React.memo(function TreeNodeRow({
+    node,
+    depth,
+    selectedPath,
+    collapsed,
+    onToggleDir,
+    onFilePress,
+}: TreeNodeRowProps) {
     const { theme } = useUnistyles();
     const { s } = useFileListScale();
     const leftPad = s(8) + depth * s(INDENT_PX);
@@ -304,7 +327,18 @@ const TreeNodeRow = React.memo(function TreeNodeRow({ node, depth, selectedPath,
             <View>
                 <Pressable
                     onPress={() => onToggleDir(node.path)}
-                    style={({ pressed }) => [styles.row, { paddingLeft: leftPad, paddingRight: s(12), paddingVertical: s(6), borderRadius: s(7), gap: s(8), minHeight: s(40) }, pressed && styles.rowPressed]}
+                    style={({ pressed }) => [
+                        styles.row,
+                        {
+                            paddingLeft: leftPad,
+                            paddingRight: s(12),
+                            paddingVertical: s(6),
+                            borderRadius: s(7),
+                            gap: s(8),
+                            minHeight: s(40),
+                        },
+                        pressed && styles.rowPressed,
+                    ]}
                     accessibilityRole="button"
                     accessibilityLabel={node.name}
                     accessibilityState={{ expanded: !isCollapsed }}
@@ -313,20 +347,22 @@ const TreeNodeRow = React.memo(function TreeNodeRow({ node, depth, selectedPath,
                         <AnimatedChevron collapsed={isCollapsed} color={theme.colors.textSecondary} size={s(13)} />
                     </View>
                     <FolderIcon expanded={!isCollapsed} size={s(20)} />
-                    <Text style={[styles.dirName, { fontSize: s(14), lineHeight: s(20) }]} numberOfLines={1}>{node.name}</Text>
+                    <Text style={[styles.dirName, { fontSize: s(14), lineHeight: s(20) }]} numberOfLines={1}>
+                        {node.name}
+                    </Text>
                 </Pressable>
                 {!isCollapsed
                     ? node.children.map((child) => (
-                        <TreeNodeRow
-                            key={child.path}
-                            node={child}
-                            depth={depth + 1}
-                            selectedPath={selectedPath}
-                            collapsed={collapsed}
-                            onToggleDir={onToggleDir}
-                            onFilePress={onFilePress}
-                        />
-                    ))
+                          <TreeNodeRow
+                              key={child.path}
+                              node={child}
+                              depth={depth + 1}
+                              selectedPath={selectedPath}
+                              collapsed={collapsed}
+                              onToggleDir={onToggleDir}
+                              onFilePress={onFilePress}
+                          />
+                      ))
                     : null}
             </View>
         );
@@ -340,7 +376,14 @@ const TreeNodeRow = React.memo(function TreeNodeRow({ node, depth, selectedPath,
             disabled={isDeleted}
             style={({ pressed }) => [
                 styles.row,
-                { paddingLeft: leftPad, paddingRight: s(12), paddingVertical: s(6), borderRadius: s(7), gap: s(8), minHeight: s(40) },
+                {
+                    paddingLeft: leftPad,
+                    paddingRight: s(12),
+                    paddingVertical: s(6),
+                    borderRadius: s(7),
+                    gap: s(8),
+                    minHeight: s(40),
+                },
                 pressed && !isDeleted && styles.rowPressed,
                 isSelected && !isDeleted && styles.rowSelected,
                 isDeleted && styles.rowDeleted,
@@ -362,7 +405,15 @@ const TreeNodeRow = React.memo(function TreeNodeRow({ node, depth, selectedPath,
     );
 });
 
-const AnimatedChevron = React.memo(function AnimatedChevron({ collapsed, color, size = 12 }: { collapsed: boolean; color: string; size?: number }) {
+const AnimatedChevron = React.memo(function AnimatedChevron({
+    collapsed,
+    color,
+    size = 12,
+}: {
+    collapsed: boolean;
+    color: string;
+    size?: number;
+}) {
     const rotation = useSharedValue(collapsed ? 0 : 90);
     React.useEffect(() => {
         rotation.value = withTiming(collapsed ? 0 : 90, { duration: CHEVRON_DURATION, easing: EASING });

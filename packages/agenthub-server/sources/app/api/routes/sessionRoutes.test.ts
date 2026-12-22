@@ -56,6 +56,26 @@ describe('sessionRoutes', () => {
         db.$transaction.mockImplementation(async (callback: any) => callback(db));
     });
 
+    it.each(['P2002', 'P2034'])('reads the winning tagged session after %s without rebroadcasting', async code => {
+        const { Prisma } = await import('@prisma/client');
+        const { eventRouter } = await import('@/app/events/eventRouter');
+        db.session.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+            id: 'winner', metadata: 'original', createdAt: new Date(1), updatedAt: new Date(2), lastActiveAt: new Date(2),
+        });
+        db.session.create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('conflict', { code, clientVersion: 'test' }));
+        const app = await createApp();
+        const response = await app.inject({
+            method: 'POST', url: '/v1/sessions', headers: { 'x-user-id': 'u1' },
+            payload: { tag: 'shared', metadata: 'other' },
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().session).toMatchObject({ id: 'winner', metadata: 'original' });
+        expect(db.session.findFirst).toHaveBeenLastCalledWith({ where: { accountId: 'u1', tag: 'shared' } });
+        expect(eventRouter.emitUpdate).not.toHaveBeenCalled();
+        db.session.create.mockReset();
+        await app.close();
+    });
+
     it('returns persisted thinking state in the session list', async () => {
         db.session.findMany.mockResolvedValue([{
             id: 's1',
@@ -216,7 +236,7 @@ describe('sessionRoutes', () => {
         expect(response.statusCode).toBe(200);
         expect(db.session.updateMany).toHaveBeenCalledWith({
             where: { id: 's1', accountId: 'u1' },
-            data: { active: false, lastActiveAt: expect.any(Date), thinking: false, thinkingAt: expect.any(Date) },
+            data: { runnerEpoch: { increment: 1 }, active: false, lastActiveAt: expect.any(Date), thinking: false, thinkingAt: expect.any(Date) },
         });
         expect(activityCache.clearSessionUpdates).toHaveBeenCalledWith('s1');
         await app.close();
@@ -240,6 +260,7 @@ describe('sessionRoutes', () => {
         expect(db.session.updateMany).toHaveBeenCalledWith({
             where: { id: 's1', accountId: 'u1', metadataVersion: 7 },
             data: {
+                runnerEpoch: { increment: 1 },
                 active: false,
                 lastActiveAt: expect.any(Date),
                 thinking: false,
@@ -251,4 +272,15 @@ describe('sessionRoutes', () => {
         expect(activityCache.clearSessionUpdates).toHaveBeenCalledWith('s1');
         await app.close();
     });
+});
+
+it('restores heartbeat validation when an archive transaction fails', async () => {
+    vi.clearAllMocks();
+    db.session.updateMany.mockRejectedValueOnce(new Error('write unavailable'));
+    const app = await createApp();
+    try {
+        const response = await app.inject({ method: 'POST', url: '/v1/sessions/s1/archive', headers: { 'x-user-id': 'u1' } });
+        expect(response.statusCode).toBe(500);
+        expect(activityCache.resumeSessionUpdates).toHaveBeenCalledWith('s1');
+    } finally { await app.close(); }
 });

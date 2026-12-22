@@ -94,3 +94,10 @@ describe('prepareSendMessage', () => {
         expect(getSession).not.toHaveBeenCalled();
     });
 });
+
+it('rejects an unresolved control conflict after reconciliation', async () => {
+    await expect(prepareSendMessage({
+        initialControl: { mode: 'unknown' as const }, ensureControl: async control => control,
+        getEncryption: () => ({}), getSession: () => ({}), initialFailureCount: 0,
+    })).resolves.toEqual({ kind: 'control-denied' });
+});

@@ -119,12 +119,25 @@ export async function exchangeCodeForTokens(
 /**
  * Parse authorization code from callback URL
  */
-export function parseCallbackUrl(url: string): { code?: string; state?: string; error?: string } {
+export function isCallbackUrl(url: string, redirectUri: string): boolean {
+    try {
+        const actual = new URL(url);
+        const expected = new URL(redirectUri);
+        return actual.protocol === expected.protocol && actual.host === expected.host
+            && !actual.username && !actual.password && actual.pathname === expected.pathname;
+    } catch {
+        return false;
+    }
+}
+
+export function parseCallbackUrl(url: string, redirectUri = CLAUDE_OAUTH_CONFIG.REDIRECT_URI): { code?: string; state?: string; error?: string } {
     try {
         const urlObj = new URL(url);
 
         // Check if this is our callback URL
-        if (!url.includes('localhost') || !urlObj.pathname.includes('/callback')) {
+        if (!isCallbackUrl(url, redirectUri)
+            || ['code', 'state', 'error'].some(key => urlObj.searchParams.getAll(key).length > 1)
+            || (urlObj.searchParams.has('code') && urlObj.searchParams.has('error'))) {
             return {};
         }
 

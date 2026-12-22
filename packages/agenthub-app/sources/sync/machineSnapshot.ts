@@ -9,7 +9,15 @@ type MachineSnapshotInput = {
 };
 
 function mergeWithNewerLocalPresence(existing: Machine | undefined, incoming: Machine): Machine {
-    if (!existing || existing.activeAt <= incoming.activeAt) return incoming;
+    if (!existing) return incoming;
+    // Do not erase a previously readable field on a transient decryption miss.
+    if (!incoming.metadata && existing.metadata && existing.metadataVersion === incoming.metadataVersion) {
+        incoming = { ...incoming, metadata: existing.metadata };
+    }
+    if (!incoming.daemonState && existing.daemonState && existing.daemonStateVersion === incoming.daemonStateVersion) {
+        incoming = { ...incoming, daemonState: existing.daemonState };
+    }
+    if (existing.activeAt <= incoming.activeAt) return incoming;
     return {
         ...incoming,
         seq: Math.max(existing.seq, incoming.seq),
@@ -27,7 +35,10 @@ export function reconcileMachineSnapshot(input: MachineSnapshotInput): Machine[]
     const decryptedById = new Map(input.decryptedMachines.map((machine) => [machine.id, machine]));
     const failedIds = new Set(input.failedMachineIds);
     const reconciled: Machine[] = [];
-    for (const machineId of input.rawMachineIds) {
+    const idsAtStart = new Set(input.existingMachineIdsAtStart ?? Object.keys(input.existingMachines));
+    const rawIds = new Set(input.rawMachineIds);
+    for (const machineId of rawIds) {
+        if (idsAtStart.has(machineId) && !input.existingMachines[machineId]) continue;
         const existing = input.existingMachines[machineId];
         if (failedIds.has(machineId) && existing) {
             reconciled.push(existing);
@@ -38,9 +49,8 @@ export function reconcileMachineSnapshot(input: MachineSnapshotInput): Machine[]
         else if (existing) reconciled.push(existing);
     }
 
-    const idsAtStart = new Set(input.existingMachineIdsAtStart ?? Object.keys(input.existingMachines));
     for (const existing of Object.values(input.existingMachines)) {
-        if (!idsAtStart.has(existing.id) && !decryptedById.has(existing.id)) reconciled.push(existing);
+        if ((failedIds.size > 0 || !idsAtStart.has(existing.id)) && !rawIds.has(existing.id)) reconciled.push(existing);
     }
     return reconciled;
 }

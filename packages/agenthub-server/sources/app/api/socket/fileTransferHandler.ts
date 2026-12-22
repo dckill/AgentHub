@@ -4,8 +4,9 @@ import type { RemoteSocket } from "socket.io";
 import type { DefaultEventsMap } from "socket.io/dist/typed-events";
 
 const RPC_ROOM_PREFIX = 'rpc:';
-const FILE_TRANSFER_START_TIMEOUT_MS = 15_000;
-const FILE_TRANSFER_CHUNK_TIMEOUT_MS = 15_000;
+// Leave room for lookup and return transit inside the App's 10s control deadline.
+const FILE_TRANSFER_START_TIMEOUT_MS = 7_000;
+const FILE_TRANSFER_CHUNK_TIMEOUT_MS = 13_000;
 const FILE_TRANSFER_LOOKUP_TIMEOUT_MS = 2_000;
 
 type RoomSocket = RemoteSocket<DefaultEventsMap, any>;
@@ -53,6 +54,7 @@ export function fileTransferHandler(userId: string, socket: Socket, io: Server) 
             }
 
             const target = await findMachineTransferSocket(io, userId, machineId);
+            if (socket.disconnected) return;
             if (!target) {
                 callback?.({ ok: false, error: 'Machine is not available for file transfer' });
                 return;
@@ -163,7 +165,10 @@ export function fileTransferHandler(userId: string, socket: Socket, io: Server) 
                         metadata,
                         bytes: bytes ?? new Uint8Array(),
                     });
-                const ack = firstAckResponse(response) ?? { ok: true };
+                const received = firstAckResponse(response) as { ok?: boolean; stale?: boolean } | undefined;
+                const ack = !received || received.stale
+                    ? { ok: false, error: 'File transfer receiver is no longer available' }
+                    : received;
                 const duration = Date.now() - startedAt;
                 if (!(ack as any)?.ok || duration > 1000 || (metadata as any).done) {
                     log({ module: 'websocket', level: (ack as any)?.ok === false ? 'warn' : 'info' }, `File transfer chunk forwarded user=${userId} machine=${machineId} transfer=${transferId} attempt=${attemptId} offset=${(metadata as any).offset} bytes=${(metadata as any).bytesRead} done=${!!(metadata as any).done} targetRoom=${expectedTargetRoom} durationMs=${duration} ok=${(ack as any)?.ok !== false} error=${(ack as any)?.error || ''}`);

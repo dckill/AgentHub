@@ -45,17 +45,78 @@ const closeBrackets = Object.values(bracketPairs);
 const tokenizeCode = (code: string, language: string | null): Token[] => {
     const tokens: Token[] = [];
 
-    if (!language) {
+    // Preserve all source text and line numbers without running every pattern
+    // or allocating a native Text node per token for dense generated files.
+    if (!language || code.length > 96 * 1024 || code.split('\n').some((line) => line.length > 2048)) {
         return [{ text: code, type: 'default' }];
     }
 
     const lang = language.toLowerCase();
 
     const keywordSets = {
-        controlFlow: ['if', 'else', 'elif', 'for', 'while', 'do', 'switch', 'case', 'break', 'continue', 'return', 'yield', 'try', 'catch', 'finally', 'throw', 'with'],
-        keywords: ['function', 'const', 'let', 'var', 'def', 'class', 'interface', 'enum', 'struct', 'union', 'namespace', 'module'],
-        types: ['int', 'string', 'bool', 'float', 'double', 'char', 'void', 'any', 'unknown', 'never', 'object', 'array', 'number', 'boolean'],
-        modifiers: ['public', 'private', 'protected', 'static', 'final', 'abstract', 'virtual', 'override', 'async', 'await', 'export', 'default'],
+        controlFlow: [
+            'if',
+            'else',
+            'elif',
+            'for',
+            'while',
+            'do',
+            'switch',
+            'case',
+            'break',
+            'continue',
+            'return',
+            'yield',
+            'try',
+            'catch',
+            'finally',
+            'throw',
+            'with',
+        ],
+        keywords: [
+            'function',
+            'const',
+            'let',
+            'var',
+            'def',
+            'class',
+            'interface',
+            'enum',
+            'struct',
+            'union',
+            'namespace',
+            'module',
+        ],
+        types: [
+            'int',
+            'string',
+            'bool',
+            'float',
+            'double',
+            'char',
+            'void',
+            'any',
+            'unknown',
+            'never',
+            'object',
+            'array',
+            'number',
+            'boolean',
+        ],
+        modifiers: [
+            'public',
+            'private',
+            'protected',
+            'static',
+            'final',
+            'abstract',
+            'virtual',
+            'override',
+            'async',
+            'await',
+            'export',
+            'default',
+        ],
         boolean: ['true', 'false', 'null', 'undefined', 'None', 'True', 'False', 'nil'],
         imports: ['import', 'from', 'export', 'require', 'include', 'using', 'package'],
     };
@@ -143,7 +204,7 @@ const tokenizeCode = (code: string, language: string | null): Token[] => {
 
         const lineTokens: Array<{ start: number; end: number; type: string; text: string; captureGroup?: number }> = [];
 
-        patterns.forEach(pattern => {
+        patterns.forEach((pattern) => {
             let match;
             pattern.regex.lastIndex = 0;
             while ((match = pattern.regex.exec(line)) !== null) {
@@ -155,7 +216,7 @@ const tokenizeCode = (code: string, language: string | null): Token[] => {
                     end: tokenStart + tokenText.length,
                     type: pattern.type,
                     text: tokenText,
-                    captureGroup: pattern.captureGroup
+                    captureGroup: pattern.captureGroup,
                 });
             }
         });
@@ -164,7 +225,7 @@ const tokenizeCode = (code: string, language: string | null): Token[] => {
 
         const filteredTokens: typeof lineTokens = [];
         let lastEnd = 0;
-        lineTokens.forEach(token => {
+        lineTokens.forEach((token) => {
             if (token.start >= lastEnd) {
                 filteredTokens.push(token);
                 lastEnd = token.end;
@@ -172,7 +233,7 @@ const tokenizeCode = (code: string, language: string | null): Token[] => {
         });
 
         let currentIndex = 0;
-        filteredTokens.forEach(token => {
+        filteredTokens.forEach((token) => {
             if (token.start > currentIndex) {
                 const beforeText = line.slice(currentIndex, token.start);
                 if (beforeText) {
@@ -186,7 +247,7 @@ const tokenizeCode = (code: string, language: string | null): Token[] => {
                 tokens.push({
                     text: token.text,
                     type: token.type,
-                    nestLevel: nestLevel
+                    nestLevel: nestLevel,
                 });
             } else {
                 tokens.push({ text: token.text, type: token.type });
@@ -247,10 +308,7 @@ function getLineNumberWidth(lines: HighlightedLine[], multiplier: number): numbe
     const maxLineNumber = lines.length > 0 ? lines[lines.length - 1].lineNumber : 1;
     const digitCount = String(maxLineNumber).length;
     const fontSize = Math.max(1, Math.round(14 * multiplier));
-    return Math.max(
-        Math.round(38 * multiplier),
-        Math.ceil(digitCount * fontSize * 0.62) + Math.round(20 * multiplier),
-    );
+    return Math.max(Math.round(38 * multiplier), Math.ceil(digitCount * fontSize * 0.62) + Math.round(20 * multiplier));
 }
 
 export const SimpleSyntaxHighlighter: React.FC<SimpleSyntaxHighlighterProps> = ({
@@ -267,109 +325,173 @@ export const SimpleSyntaxHighlighter: React.FC<SimpleSyntaxHighlighterProps> = (
     const { theme } = useUnistyles();
     const colors = getSyntaxHighlighterColors(theme, surface);
     const blockVisuals = getCodeBlockVisuals(theme);
-    const tokens = React.useMemo(() => tokenizeCode(code, language), [code, language]);
-    const lines = React.useMemo(() => groupTokensByLine(tokens), [tokens]);
+    const lines = React.useMemo(() => groupTokensByLine(tokenizeCode(code, language)), [code, language]);
 
-    const getColorForType = React.useCallback((type: string, nestLevel?: number): string => {
-        switch (type) {
-            case 'keyword': return colors.keyword;
-            case 'controlFlow': return colors.controlFlow;
-            case 'type': return colors.type;
-            case 'modifier': return colors.modifier;
-            case 'string': return colors.string;
-            case 'number': return colors.number;
-            case 'boolean': return colors.boolean;
-            case 'regex': return colors.regex;
-            case 'function': return colors.function;
-            case 'method': return colors.method;
-            case 'property': return colors.property;
-            case 'comment': return colors.comment;
-            case 'docstring': return colors.docstring;
-            case 'operator': return colors.operator;
-            case 'assignment': return colors.assignment;
-            case 'comparison': return colors.comparison;
-            case 'logical': return colors.logical;
-            case 'decorator': return colors.decorator;
-            case 'import': return colors.import;
-            case 'variable': return colors.variable;
-            case 'parameter': return colors.parameter;
-            case 'punctuation': return colors.punctuation;
-            case 'bracket':
-                switch ((nestLevel || 1) % 5) {
-                    case 1: return colors.bracket1;
-                    case 2: return colors.bracket2;
-                    case 3: return colors.bracket3;
-                    case 4: return colors.bracket4;
-                    case 0: return colors.bracket5;
-                    default: return colors.bracket1;
-                }
-            default: return colors.default;
-        }
-    }, [colors]);
+    const getColorForType = React.useCallback(
+        (type: string, nestLevel?: number): string => {
+            switch (type) {
+                case 'keyword':
+                    return colors.keyword;
+                case 'controlFlow':
+                    return colors.controlFlow;
+                case 'type':
+                    return colors.type;
+                case 'modifier':
+                    return colors.modifier;
+                case 'string':
+                    return colors.string;
+                case 'number':
+                    return colors.number;
+                case 'boolean':
+                    return colors.boolean;
+                case 'regex':
+                    return colors.regex;
+                case 'function':
+                    return colors.function;
+                case 'method':
+                    return colors.method;
+                case 'property':
+                    return colors.property;
+                case 'comment':
+                    return colors.comment;
+                case 'docstring':
+                    return colors.docstring;
+                case 'operator':
+                    return colors.operator;
+                case 'assignment':
+                    return colors.assignment;
+                case 'comparison':
+                    return colors.comparison;
+                case 'logical':
+                    return colors.logical;
+                case 'decorator':
+                    return colors.decorator;
+                case 'import':
+                    return colors.import;
+                case 'variable':
+                    return colors.variable;
+                case 'parameter':
+                    return colors.parameter;
+                case 'punctuation':
+                    return colors.punctuation;
+                case 'bracket':
+                    switch ((nestLevel || 1) % 5) {
+                        case 1:
+                            return colors.bracket1;
+                        case 2:
+                            return colors.bracket2;
+                        case 3:
+                            return colors.bracket3;
+                        case 4:
+                            return colors.bracket4;
+                        case 0:
+                            return colors.bracket5;
+                        default:
+                            return colors.bracket1;
+                    }
+                default:
+                    return colors.default;
+            }
+        },
+        [colors],
+    );
 
     const codeStyle = getCodeStyle(scaleMultiplier);
     const lineNumberWidth = React.useMemo(() => getLineNumberWidth(lines, scaleMultiplier), [lines, scaleMultiplier]);
     const mode = resolveSyntaxHighlighterMode(wrapLines ? virtualized : false);
 
-    const renderItem = React.useCallback(({ item }: { item: HighlightedLine }) => {
-        const fontWeight = item.tokens.some(t => ['keyword', 'controlFlow', 'type', 'function'].includes(t.type)) ? '600' : undefined;
-        const minHeight = Math.max(1, codeStyle.lineHeight);
+    const renderItem = React.useCallback(
+        ({ item }: { item: HighlightedLine }) => {
+            const fontWeight = item.tokens.some((t) => ['keyword', 'controlFlow', 'type', 'function'].includes(t.type))
+                ? '600'
+                : undefined;
+            const minHeight = Math.max(1, codeStyle.lineHeight);
 
-        return (
-            <View style={[
-                { flexDirection: 'row', minHeight },
-                !wrapLines && { alignSelf: 'flex-start', minWidth: '100%' },
-            ]}>
-                {showLineNumbers && (
-                    <View style={{
-                        width: lineNumberWidth,
-                        alignItems: 'flex-end',
-                        paddingRight: Math.max(1, Math.round(10 * scaleMultiplier)),
-                        backgroundColor: blockVisuals.gutterBackgroundColor,
-                        borderRightWidth: 1,
-                        borderRightColor: blockVisuals.gutterBorderColor,
-                    }}>
-                        <Text style={{
-                            ...codeStyle,
-                            color: theme.colors.diff.lineNumberText,
-                        }}>
-                            {item.lineNumber}
-                        </Text>
-                    </View>
-                )}
-                <Text
-                    selectable={selectable}
-                    style={[{
-                        ...codeStyle,
-                        fontWeight: fontWeight as any,
-                        paddingLeft: showLineNumbers ? Math.max(1, Math.round(12 * scaleMultiplier)) : 0,
-                        paddingRight: showLineNumbers ? Math.max(1, Math.round(16 * scaleMultiplier)) : 0,
-                    }, wrapLines ? {
-                        flex: 1,
-                        minWidth: 0,
-                    } : {
-                        flexGrow: 0,
-                        flexShrink: 0,
-                        ...(Platform.OS === 'web' ? ({ whiteSpace: 'pre' } as any) : null),
-                    }]}
+            return (
+                <View
+                    style={[
+                        { flexDirection: 'row', minHeight },
+                        !wrapLines && { alignSelf: 'flex-start', minWidth: '100%' },
+                    ]}
                 >
-                    {item.tokens.length === 0 ? ' ' : item.tokens.map((token, index) => (
-                        <Text
-                            key={index}
-                            selectable={selectable}
+                    {showLineNumbers && (
+                        <View
                             style={{
-                                color: getColorForType(token.type, token.nestLevel),
-                                fontFamily: codeStyle.fontFamily,
-                                fontWeight: ['keyword', 'controlFlow', 'type', 'function'].includes(token.type) ? '600' : '400',
+                                width: lineNumberWidth,
+                                alignItems: 'flex-end',
+                                paddingRight: Math.max(1, Math.round(10 * scaleMultiplier)),
+                                backgroundColor: blockVisuals.gutterBackgroundColor,
+                                borderRightWidth: 1,
+                                borderRightColor: blockVisuals.gutterBorderColor,
+                                ...(Platform.OS === 'web' ? { userSelect: 'none' as const } : {}),
                             }}
                         >
-                            {token.text}
-                        </Text>
-                    ))}
-                </Text>
-            </View>
-        );
-    }, [selectable, showLineNumbers, theme, codeStyle, getColorForType, scaleMultiplier, lineNumberWidth, blockVisuals]);
+                            <Text
+                                selectable={false}
+                                style={{
+                                    ...codeStyle,
+                                    color: theme.colors.diff.lineNumberText,
+                                }}
+                            >
+                                {item.lineNumber}
+                            </Text>
+                        </View>
+                    )}
+                    <Text
+                        selectable={selectable}
+                        style={[
+                            {
+                                ...codeStyle,
+                                fontWeight: fontWeight as any,
+                                paddingLeft: showLineNumbers ? Math.max(1, Math.round(12 * scaleMultiplier)) : 0,
+                                paddingRight: showLineNumbers ? Math.max(1, Math.round(16 * scaleMultiplier)) : 0,
+                            },
+                            wrapLines
+                                ? {
+                                      flex: 1,
+                                      minWidth: 0,
+                                  }
+                                : {
+                                      flexGrow: 0,
+                                      flexShrink: 0,
+                                      ...(Platform.OS === 'web' ? ({ whiteSpace: 'pre' } as any) : null),
+                                  },
+                        ]}
+                    >
+                        {item.tokens.length === 0
+                            ? ' '
+                            : item.tokens.map((token, index) => (
+                                  <Text
+                                      key={index}
+                                      selectable={selectable}
+                                      style={{
+                                          color: getColorForType(token.type, token.nestLevel),
+                                          fontFamily: codeStyle.fontFamily,
+                                          fontWeight: ['keyword', 'controlFlow', 'type', 'function'].includes(
+                                              token.type,
+                                          )
+                                              ? '600'
+                                              : '400',
+                                      }}
+                                  >
+                                      {token.text}
+                                  </Text>
+                              ))}
+                    </Text>
+                </View>
+            );
+        },
+        [
+            selectable,
+            showLineNumbers,
+            theme,
+            codeStyle,
+            getColorForType,
+            scaleMultiplier,
+            lineNumberWidth,
+            blockVisuals,
+        ],
+    );
 
     if (mode === 'inline') {
         return (
@@ -380,9 +502,7 @@ export const SimpleSyntaxHighlighter: React.FC<SimpleSyntaxHighlighterProps> = (
                 tabIndex={Platform.OS === 'web' && accessibilityLabel ? 0 : undefined}
             >
                 {lines.map((line) => (
-                    <React.Fragment key={line.lineNumber}>
-                        {renderItem({ item: line })}
-                    </React.Fragment>
+                    <React.Fragment key={line.lineNumber}>{renderItem({ item: line })}</React.Fragment>
                 ))}
             </View>
         );

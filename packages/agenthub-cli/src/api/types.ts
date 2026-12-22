@@ -1,3 +1,4 @@
+import type { SessionMetadataWrite, SessionControlEvent, SessionControlResponse } from '@artsum/agenthub-wire';
 import { z } from 'zod'
 import { MessageMetaSchema, type MessageMeta } from '@artsum/agenthub-wire';
 import { CliUpdateStatusSchema } from '@artsum/agenthub-wire';
@@ -54,7 +55,7 @@ export interface ServerToClientEvents {
   'rpc-registered': (data: { method: string }) => void
   'rpc-unregistered': (data: { method: string }) => void
   'rpc-error': (data: { type: string, error: string }) => void
-  ephemeral: (data: { type: 'activity', id: string, active: boolean, activeAt: number, thinking: boolean }) => void
+  ephemeral: (data: { type: 'activity', id: string, active: boolean, activeAt: number, thinking: boolean } | SessionControlEvent) => void
   auth: (data: { success: boolean, user: string }) => void
   error: (data: { message: string }) => void
 }
@@ -64,18 +65,20 @@ export interface ServerToClientEvents {
  * Socket events from client to server
  */
 export interface ClientToServerEvents {
+  'session-control-get': (data: { sessionId: string }, callback: (response: SessionControlResponse) => void) => void
   message: (data: { sid: string, message: any }) => void
   'session-alive': (data: {
     sid: string;
     time: number;
     thinking: boolean;
+    runnerEpoch?: number;
     mode?: 'local' | 'remote';
   }) => void
   'session-end': (
-    data: { sid: string, time: number },
+    data: { sid: string, time: number, runnerEpoch?: number },
     callback?: (response: { result: 'success' | 'error' }) => void,
   ) => void,
-  'update-metadata': (data: { sid: string, expectedVersion: number, metadata: string }, cb: (answer: {
+  'update-metadata': (data: SessionMetadataWrite, cb: (answer: {
     result: 'error'
   } | {
     result: 'version-mismatch'
@@ -128,6 +131,7 @@ export interface ClientToServerEvents {
 export type Session = {
   id: string,
   seq: number,
+  runnerEpoch?: number,
   encryptionKey: Uint8Array;
   encryptionVariant: 'legacy' | 'dataKey';
   metadata: Metadata,
@@ -208,6 +212,7 @@ export const CreateSessionResponseSchema = z.object({
     id: z.string(),
     tag: z.string(),
     seq: z.number(),
+    runnerEpoch: z.number().int().nonnegative().optional(),
     createdAt: z.number(),
     updatedAt: z.number(),
     metadata: z.string(),

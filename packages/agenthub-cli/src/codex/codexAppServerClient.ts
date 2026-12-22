@@ -13,6 +13,7 @@
  * app-server wrapper or approval callbacks. See docs/plans/codex-app-server-migration.md.
  */
 
+import type { CodexRuntime, Launch } from '../native/codexRuntime';
 import type { ChildProcess } from 'node:child_process';
 import { spawn as crossSpawn } from 'cross-spawn';
 import { createInterface, type Interface as ReadlineInterface } from 'node:readline';
@@ -25,10 +26,6 @@ import type {
     SteerConversationResponse,
     ReviewDecision,
     EventMsg,
-    ApprovalPolicy,
-    SandboxMode,
-    InputItem,
-    ReasoningEffort,
     ThreadGoalSetResponse,
     ThreadGoalClearResponse,
     ForkConversationResponse,
@@ -45,9 +42,12 @@ import packageJson from '../../package.json';
 import { rememberBoundedTurnId } from './boundedTurnSet';
 import { resolveCodexPendingTurnLifecycle } from './codexPendingTurnResolutionLifecycle';
 import { resolveCodexPendingTurn } from './codexPendingTurnCompletion';
-import { buildTurnStartParams } from './turnStartParams';
+import { extractCodexTurnId } from './codexNotificationRouting';
+import { parseCodexLegacyNotification } from './codexLegacyNotification';
+import { buildTurnStartParams, type TurnStartOptions } from './turnStartParams';
 import type { CodexRawFileChanges } from './codexRawItemRouting';
 import {
+    type ThreadRequestOptions,
     buildForkThreadParams,
     buildResumeThreadParams,
     buildStartThreadParams,
@@ -96,9 +96,12 @@ import {
     applyCodexResumedThread,
     applyCodexStartedThread,
 } from './codexThreadLifecycle';
+import { codexDirectory } from '../native/catalog';
 import { initializeCodexAppServer } from './codexInitializeHandshake';
 import { spawnCodexAppServerProcess } from './codexProcessSpawn';
-import { isAppServerAvailable, isGoalActionsAvailable } from './codexRuntimeCapabilities';
+import { readCodexCliVersion } from './codexRuntimeCapabilities';
+import { getCodexCapabilities } from './codexCapabilities';
+import { nativeHistory } from './nativeHistory';
 import type { ApprovalHandler } from './codexApprovalTypes';
 export type { ApprovalHandler } from './codexApprovalTypes';
 
@@ -109,9 +112,26 @@ export class CodexAppServerClient {
     private pending = new Map<number, PendingCodexRequest>();
     private processEpoch = 0;
     private connected = false;
+    private opening?: { controller: AbortController; promise: Promise<void> };
+    private closing?: Promise<void>;
+    supportsRollback = false;
     private sandboxConfig?: SandboxConfig;
     private sandboxCleanup: (() => Promise<void>) | null = null;
     public sandboxEnabled = false;
+
+    runtime?: CodexRuntime;
+
+    private openRuntime() {
+        const threadId = this._threadId;
+        const epoch = this.processEpoch;
+        if (!threadId || !this.runtime) return;
+        void this.runtime.open(threadId, (method, params) => {
+            if (!this.connected || threadId !== this._threadId || epoch !== this.processEpoch) {
+                throw new Error('Codex runtime changed');
+            }
+            return this.request(method,params,8000);
+        }).catch(error => logger.debug('[Codex] Runtime discovery unavailable',error));
+    }
 
     // Session state
     private _threadId: string | null = null;
@@ -124,7 +144,16 @@ export class CodexAppServerClient {
         resolve: (result: TurnCompletionResult) => void;
         turnId: string | null;
     } | null = null;
-    private pendingApprovalResponses = new Map<number, () => void>();
+    private automaticTurn?: Promise<void>;
+    async waitForAutomaticTurns() {
+        while (this.automaticTurn) await this.automaticTurn;
+    }
+
+    private pendingApprovalResponses = new Map<number | string, () => void>();
+    private approvalCalls = new Map<number | string, string>();
+    onRequestResolved?: (callId: string) => void;
+    private checkingTerminal?: { timer: NodeJS.Timeout };
+    private automaticWatchdog?: NodeJS.Timeout;
 
     // Tracks in-flight interruptTurn() RPCs so sendTurnAndWait can wait for them
     // before starting a new turn (prevents stale turn/interrupt from aborting the next turn).
@@ -138,6 +167,8 @@ export class CodexAppServerClient {
 
     // Handlers set by the consumer (runCodex.ts)
     private eventHandler: ((msg: EventMsg) => void) | null = null;
+    formHandler?: (callId: string, params: Record<string, unknown>) => Promise<unknown>;
+    userInputHandler?: (callId: string, questions: unknown) => Promise<unknown>;
     private approvalHandler: ApprovalHandler | null = null;
     private fatalErrorHandler: ((error: Error) => void) | null = null;
     private processFailureReportedEpoch: number | null = null;
@@ -163,8 +194,10 @@ export class CodexAppServerClient {
         return this._turnId;
     }
 
+    private goalActionsAvailable = false;
+
     supportsGoalActions(): boolean {
-        return isGoalActionsAvailable();
+        return this.goalActionsAvailable;
     }
 
     setEventHandler(handler: (msg: EventMsg) => void): void {
@@ -194,6 +227,7 @@ export class CodexAppServerClient {
             processFailureReportedEpoch: this.processFailureReportedEpoch,
             error,
             markReported: () => {
+                this.runtime?.reset();
                 this.processFailureReportedEpoch = epoch;
                 this.connected = false;
             },
@@ -238,10 +272,24 @@ export class CodexAppServerClient {
 
     // ─── Lifecycle ──────────────────────────────────────────────
 
-    async connect(): Promise<void> {
-        if (this.connected) return;
+    connect(): Promise<void> {
+        if (this.opening) return this.opening.promise;
+        if (this.connected && !this.closing) return Promise.resolve();
+        const controller = new AbortController();
+        const promise = this.openProcess(controller.signal).finally(() => {
+            if (this.opening?.controller === controller) this.opening = undefined;
+        });
+        this.opening = { controller, promise };
+        return promise;
+    }
 
-        if (!isAppServerAvailable()) {
+    private async openProcess(signal: AbortSignal): Promise<void> {
+        if (this.closing) await this.closing;
+        signal.throwIfAborted();
+        const capabilities = getCodexCapabilities((await readCodexCliVersion()) ?? '');
+        signal.throwIfAborted();
+        this.goalActionsAvailable = capabilities.goalActions;
+        if (!capabilities.appServer) {
             throw new Error(
                 'Codex CLI is not installed\n\n' +
                 'Please install Codex CLI using one of these methods:\n\n' +
@@ -256,14 +304,20 @@ export class CodexAppServerClient {
         this.sandboxEnabled = false;
 
         if (this.sandboxConfig?.enabled && process.platform !== 'win32') {
+            let cleanup: (() => Promise<void>) | null = null;
             try {
-                this.sandboxCleanup = await initializeSandbox(this.sandboxConfig, this.runtimeOptions.cwd ?? process.cwd());
+                cleanup = await initializeSandbox(this.sandboxConfig, this.runtimeOptions.cwd ?? process.cwd());
+                signal.throwIfAborted();
                 const wrapped = await wrapForMcpTransport('codex', ['app-server', '--listen', 'stdio://']);
+                signal.throwIfAborted();
+                this.sandboxCleanup = cleanup;
                 command = wrapped.command;
                 args = wrapped.args;
                 this.sandboxEnabled = true;
                 logger.info(`[CodexAppServer] Sandbox enabled`);
             } catch (error) {
+                await cleanup?.();
+                signal.throwIfAborted();
                 logger.warn('[CodexAppServer] Failed to initialize sandbox; continuing without.', error);
                 this.sandboxCleanup = null;
             }
@@ -320,19 +374,36 @@ export class CodexAppServerClient {
         try {
             await initializeCodexAppServer({
                 version: packageJson.version,
-                request: (method, params) => this.request(method, params),
-                notify: (method) => this.notify(method),
+                request: async (method, params) => {
+                    const result = await this.request(method, params) as { userAgent?: string };
+                    signal.throwIfAborted();
+                    this.supportsRollback = /\/0\.144\.1(?:\s|$)/.test(result?.userAgent ?? '');
+                    return result;
+                },
+                notify: (method) => { signal.throwIfAborted(); this.notify(method); },
                 setConnected: () => { this.connected = true; },
                 logConnected: () => logger.debug('[CodexAppServer] Connected and initialized'),
             });
         } catch (error) {
-            await this.disconnectInternal();
+            if (!signal.aborted && this.process === proc) await this.disconnectInternal();
             throw error;
         }
     }
 
-    private async disconnectInternal(opts?: { preserveThreadState?: boolean }): Promise<void> {
-        if (!this.connected && !this.process) return;
+    private disconnectInternal(opts?: { preserveThreadState?: boolean }): Promise<void> {
+        this.opening?.controller.abort();
+        this.opening = undefined;
+        if (this.closing) return this.closing;
+        const closing = this.finishDisconnect(opts).finally(() => {
+            if (this.closing === closing) this.closing = undefined;
+        });
+        this.closing = closing;
+        return closing;
+    }
+
+    private async finishDisconnect(opts?: { preserveThreadState?: boolean }): Promise<void> {
+        if (!this.connected && !this.process && !this.sandboxCleanup) return;
+        this.runtime?.reset();
 
         const proc = this.process;
         const pid = proc?.pid;
@@ -374,6 +445,10 @@ export class CodexAppServerClient {
         await this.disconnectInternal();
     }
 
+    async listDirectory() {
+        return codexDirectory((method, params) => this.request(method, params, 4000));
+    }
+
     async listModels(opts: { includeHidden?: boolean } = {}): Promise<CodexModel[]> {
         return fetchAllCodexModels({
             includeHidden: opts.includeHidden ?? false,
@@ -383,13 +458,7 @@ export class CodexAppServerClient {
 
     // ─── Thread management ──────────────────────────────────────
 
-    async startThread(opts: {
-        model?: string;
-        cwd?: string;
-        approvalPolicy?: ApprovalPolicy;
-        sandbox?: SandboxMode;
-        mcpServers?: Record<string, unknown>;
-    }): Promise<{ threadId: string; model: string }> {
+    async startThread(opts: ThreadRequestOptions): Promise<{ threadId: string; model: string }> {
         const params = buildStartThreadParams(opts, process.cwd());
 
         const result = await this.request('thread/start', params) as NewConversationResponse;
@@ -400,18 +469,12 @@ export class CodexAppServerClient {
             setTurnId: (turnId) => { this._turnId = turnId; },
             setDefaults: (defaults) => { this.threadDefaults = defaults; },
         });
+        this.openRuntime();
         logger.debug('[CodexAppServer] Thread started:', this._threadId);
         return projected;
     }
 
-    async resumeThread(opts?: {
-        threadId?: string;
-        model?: string;
-        cwd?: string;
-        approvalPolicy?: ApprovalPolicy;
-        sandbox?: SandboxMode;
-        mcpServers?: Record<string, unknown>;
-    }): Promise<{ threadId: string; model: string }> {
+    async resumeThread(opts?: ThreadRequestOptions & { threadId?: string }): Promise<{ threadId: string; model: string }> {
         const threadId = opts?.threadId ?? this._threadId;
         if (!threadId) {
             throw new Error('No thread available to resume.');
@@ -421,6 +484,7 @@ export class CodexAppServerClient {
         const params = buildResumeThreadParams(threadId, opts ?? {}, defaults, process.cwd());
 
         const result = await this.request('thread/resume', params) as ResumeConversationResponse;
+        if (result.thread?.id !== threadId) throw new Error('Resumed Codex thread ID mismatch');
         const projected = applyCodexResumedThread({
             result,
             options: opts ?? {},
@@ -429,22 +493,16 @@ export class CodexAppServerClient {
             setTurnId: (turnId) => { this._turnId = turnId; },
             setDefaults: (nextDefaults) => { this.threadDefaults = nextDefaults; },
         });
+        this.openRuntime();
         logger.debug('[CodexAppServer] Thread resumed:', this._threadId);
         return projected;
     }
 
-    async forkThread(opts: {
-        threadId: string;
-        model?: string;
-        cwd?: string;
-        approvalPolicy?: ApprovalPolicy;
-        sandbox?: SandboxMode;
-        mcpServers?: Record<string, unknown>;
-    }): Promise<{ threadId: string; model: string; thread: Thread }> {
+    async forkThread(opts: ThreadRequestOptions & { threadId: string; lastTurnId?: string }): Promise<{ threadId: string; model: string; thread: Thread }> {
         const defaults = this.threadDefaults ?? {};
         const params = buildForkThreadParams(opts.threadId, opts, defaults, process.cwd());
 
-        const result = await this.request('thread/fork', params) as ForkConversationResponse;
+        const result = await this.request('thread/fork', opts.lastTurnId ? {...params, lastTurnId: opts.lastTurnId} : params) as ForkConversationResponse;
         const projected = applyCodexForkedThread({
             result,
             options: opts,
@@ -453,6 +511,7 @@ export class CodexAppServerClient {
             setTurnId: (turnId) => { this._turnId = turnId; },
             setDefaults: (nextDefaults) => { this.threadDefaults = nextDefaults; },
         });
+        this.openRuntime();
         logger.debug('[CodexAppServer] Thread forked:', opts.threadId, '->', this._threadId);
         return projected;
     }
@@ -460,7 +519,17 @@ export class CodexAppServerClient {
     async readThread(opts: {
         threadId: string;
         includeTurns?: boolean;
+        targetTurnId?: string;
+        throughTurnId?: string;
     }): Promise<ReadConversationResponse> {
+        if (opts.includeTurns !== false) {
+            const epoch = this.processEpoch;
+            const thread = await nativeHistory((method, params) => {
+                if (epoch !== this.processEpoch) throw new Error('Codex history interrupted');
+                return this.request(method, params);
+            }, opts.threadId, opts.targetTurnId, opts.throughTurnId);
+            return { thread };
+        }
         return readCodexThread({
             ...opts,
             request: (method, params) => this.request(method, params),
@@ -514,7 +583,8 @@ export class CodexAppServerClient {
             disconnectedTurnIds: this.disconnectedTurnIds,
             completedTurnIds: this.completedTurnIds,
             readThread: async (id) => {
-                const response = await this.readThread({ threadId: id, includeTurns: true });
+                const targetTurnId = this.disconnectedTurnIds.size === 1 ? [...this.disconnectedTurnIds][0] : undefined;
+                const response = await this.readThread({ threadId: id, includeTurns: true, targetTurnId });
                 return { thread: response.thread };
             },
             emitEvent: (event) => this.eventHandler?.(event),
@@ -564,11 +634,32 @@ export class CodexAppServerClient {
             cancelApprovals: () => this.cancelPendingApprovals(),
             clearPending: () => {
                 this.pendingTurnCompletion = null;
+                clearTimeout(this.automaticWatchdog);
+                clearTimeout(this.checkingTerminal?.timer);
+                this.checkingTerminal = undefined;
             },
         });
     }
 
     private markPendingTurnStarted(turnId?: string | null): void {
+        if (!this.pendingTurnCompletion && turnId && this.runtime && this._threadId) {
+            // Native queue and goal continuation can start a turn without a
+            // turn/start request. Give it the same interrupt and terminal fence.
+            this.automaticTurn = new Promise<void>(done => {
+                this.pendingTurnCompletion = {turnId,resolve:()=>{
+                    this.automaticTurn = undefined;
+                    if (this.runtime?.state?.notice === '自动轮次仍在核对，暂缓下一条输入。') {
+                        this.runtime.patch({ notice: undefined, retryAt: undefined });
+                    }
+                    done();
+                }};
+            });
+            const owner = this.pendingTurnCompletion;
+            this.automaticWatchdog = setTimeout(() => {
+                if (owner === this.pendingTurnCompletion) this.verifyTerminal(turnId);
+            }, 30000);
+            this.automaticWatchdog.unref();
+        }
         if (!this.pendingTurnCompletion) return;
         if (turnId) {
             this.pendingTurnCompletion.turnId = turnId;
@@ -625,65 +716,77 @@ export class CodexAppServerClient {
      * Send a user turn and wait for it to complete.
      * Returns when task_complete or turn_aborted is received.
      */
-    async sendTurn(prompt: string, opts?: {
-        clientUserMessageId?: string;
-        model?: string;
-        cwd?: string;
-        approvalPolicy?: ApprovalPolicy;
-        sandbox?: SandboxMode;
-        effort?: ReasoningEffort;
-        extraInputItems?: InputItem[];
-    }): Promise<void> {
+    async sendTurn(prompt: string, opts?: TurnStartOptions): Promise<void> {
+        const owner = this.pendingTurnCompletion;
         await sendCodexTurn({
             threadId: this._threadId,
             buildParams: () => buildTurnStartParams(this._threadId!, prompt, opts),
             request: (params) => this.request('turn/start', params) as Promise<{ turn?: { id?: unknown } }>,
-            setTurnId: (turnId) => { this._turnId = turnId; },
-            setPendingTurnId: (turnId) => {
-                if (this.pendingTurnCompletion) {
-                    this.pendingTurnCompletion.turnId = turnId;
+            setTurnId: (turnId) => {
+                if (this.pendingTurnCompletion === owner) {
+                    this._turnId = turnId;
+                    if (turnId && opts?.clientUserMessageId) {
+                        this.runtime?.patch({ delivery: { id: opts.clientUserMessageId, status: 'received' } });
+                    }
                 }
+            },
+            setPendingTurnId: (turnId) => {
+                if (owner && this.pendingTurnCompletion === owner) owner.turnId = turnId;
             },
         });
     }
-
-    /** Default timeout for waiting on turn completion (ms). 10 minutes. */
-    private static readonly TURN_TIMEOUT_MS = 10 * 60 * 1000;
 
     /**
      * Send a user turn and wait for it to complete (task_complete or turn_aborted).
      * Returns { aborted: true } if the turn was aborted (user cancel, permission reject, etc.).
      */
-    async sendTurnAndWait(prompt: string, opts?: {
-        clientUserMessageId?: string;
-        model?: string;
-        cwd?: string;
-        approvalPolicy?: ApprovalPolicy;
-        sandbox?: SandboxMode;
-        effort?: ReasoningEffort;
-        extraInputItems?: InputItem[];
-        turnTimeoutMs?: number;
-    }): Promise<TurnCompletionResult> {
-        const timeoutMs = opts?.turnTimeoutMs ?? CodexAppServerClient.TURN_TIMEOUT_MS;
+    async sendTurnAndWait(prompt: string, opts?: TurnStartOptions & { turnTimeoutMs?: number }): Promise<TurnCompletionResult> {
+        return this.waitForOperation(() => this.sendTurn(prompt, opts), opts?.turnTimeoutMs);
+    }
+
+    async launchAndWait(action:Launch,generation:string) {
+        const threadId=this._threadId;
+        return this.waitForOperation(async()=>{
+            if(!threadId||threadId!==this._threadId||generation!==this.runtime?.state.generation)throw new Error('Codex thread changed');
+            const owner=this.pendingTurnCompletion;
+            const result=await (action.type==='review'?
+                this.request('review/start',{threadId,target:action.target.type==='commit'?{...action.target,title:null}:action.target,delivery:'inline'}):
+                this.request('thread/queue/start',{threadId,queuedSubmissionId:action.id})) as {turn?:{id?:string}};
+            if(owner&&this.pendingTurnCompletion===owner&&result?.turn?.id){
+                this._turnId=result.turn.id;
+                owner.turnId=result.turn.id;
+            }
+        });
+    }
+
+    async compactThreadAndWait(): Promise<TurnCompletionResult> {
+        const threadId = this._threadId;
+        if (!threadId) throw new Error('No active Codex thread');
+        return this.waitForOperation(async () => {
+            await this.request('thread/compact/start', { threadId });
+        });
+    }
+
+    private waitForOperation(sendTurn: () => Promise<void>, timeoutMs?: number): Promise<TurnCompletionResult> {
+        let owner: typeof this.pendingTurnCompletion = null;
         return runCodexSendTurnAndWait({
             pendingInterrupt: this.pendingInterrupt,
             timeoutMs,
             setPendingTurn: (resolve) => {
-                this.pendingTurnCompletion = {
-                    resolve,
-                    turnId: null,
-                };
+                if (this.pendingTurnCompletion) throw new Error('A Codex turn is already in progress');
+                owner = { resolve, turnId: null };
+                this.pendingTurnCompletion = owner;
             },
             clearPendingTurn: () => {
-                this.pendingTurnCompletion = null;
+                if (this.pendingTurnCompletion === owner) this.pendingTurnCompletion = null;
             },
             resolveOnTimeout: () => {
-                if (this.pendingTurnCompletion) {
+                if (owner && this.pendingTurnCompletion === owner) {
                     logger.warn(`[CodexAppServer] Turn timed out after ${timeoutMs}ms — treating as abort`);
                     this.resolvePendingTurn(true, 'timeout');
                 }
             },
-            sendTurn: () => this.sendTurn(prompt, opts),
+            sendTurn,
         });
     }
 
@@ -714,8 +817,11 @@ export class CodexAppServerClient {
 
     async steerActiveTurn(prompt: string, opts?: {
         clientUserMessageId?: string | null;
-    }): Promise<{ steered: true; turnId: string } | { steered: false; reason: 'no-active-turn' | 'rejected'; error?: unknown }> {
-        return steerCodexActiveTurn({
+    }): Promise<{ steered: true; turnId: string } | { steered: false; reason: 'no-active-turn' | 'rejected' | 'unconfirmed' | 'failed'; error?: unknown }> {
+        const threadId = this._threadId;
+        const turnId = this._turnId;
+        const epoch = this.processEpoch;
+        const result = await steerCodexActiveTurn({
             threadId: this._threadId,
             turnId: this._turnId,
             hasPendingTurn: this.hasPendingTurnCompletion(),
@@ -723,9 +829,17 @@ export class CodexAppServerClient {
             clientUserMessageId: opts?.clientUserMessageId,
             request: (params: SteerConversationParams) => this.request('turn/steer', params) as Promise<SteerConversationResponse>,
             onError: (error) => {
-                logger.debug('[CodexAppServer] steerActiveTurn rejected, falling back to queued turn', error);
+                logger.debug('[CodexAppServer] steerActiveTurn failed', error);
             },
         });
+        if (!result.steered && result.reason === 'unconfirmed' && threadId && turnId && opts?.clientUserMessageId &&
+            epoch === this.processEpoch && threadId === this._threadId && this.connected) {
+            const history = await this.readThread({ threadId, targetTurnId: turnId }).catch(() => null);
+            if (epoch === this.processEpoch && threadId === this._threadId && history?.thread.turns?.some(turn =>
+                turn.id === turnId && turn.items.some(item => item.type === 'userMessage' && 'clientId' in item &&
+                    item.clientId === opts.clientUserMessageId))) return { steered: true, turnId };
+        }
+        return result;
     }
 
     // ─── State queries ──────────────────────────────────────────
@@ -736,6 +850,7 @@ export class CodexAppServerClient {
 
     /** Forget the current conversation so the next prompt creates a new thread. */
     clearThreadState(): void {
+        this.runtime?.reset();
         clearCodexThreadState({
             threadId: this._threadId,
             turnId: this._turnId,
@@ -781,7 +896,7 @@ export class CodexAppServerClient {
         });
     }
 
-    private respond(id: number, result: unknown): void {
+    private respond(id: number | string, result: unknown): void {
         dispatchCodexResponse({
             stdin: this.process?.stdin,
             id,
@@ -805,30 +920,96 @@ export class CodexAppServerClient {
         });
     }
 
-    private createApprovalResponder(id: number, cancelResult: unknown): (result: unknown) => void {
+    private createApprovalResponder(id: number | string, cancelResult: unknown): (result: unknown) => void {
         return createPendingApprovalResponder({
             id,
             cancelResult,
             pending: this.pendingApprovalResponses,
-            respond: (responseId, result) => this.respond(responseId, result),
+            respond: (responseId, result) => {
+                this.approvalCalls.delete(responseId);
+                this.respond(responseId, result);
+            },
         });
     }
 
     private cancelPendingApprovals(): void {
+        for(const call of this.approvalCalls.values())this.onRequestResolved?.(call);
         const cancelled = cancelPendingApprovalResponses(this.pendingApprovalResponses);
         if (cancelled > 0) {
             logger.debug(`[CodexAppServer] Cancelled ${cancelled} pending approval(s)`);
         }
     }
 
-    private async handleServerRequest(id: number, method: string, params: any): Promise<void> {
+    private async handleServerRequest(id: number | string, method: string, params: any): Promise<void> {
+        if (this.pendingApprovalResponses.has(id)) return;
+        const requestKey = typeof id === 'string' ? 's:' + id : String(id);
+        const foreign = this._threadId && params?.threadId && params.threadId !== this._threadId;
+        const schema = params?.requestedSchema;
+        const toolConfirmation = params?.mode === 'form' && params?._meta?.codex_approval_kind === 'mcp_tool_call'
+            && schema?.type === 'object' && schema.properties && typeof schema.properties === 'object'
+            && !Array.isArray(schema.properties) && Object.keys(schema.properties).length === 0
+            && (schema.required === undefined || (Array.isArray(schema.required) && !schema.required.length));
+        if (method === 'mcpServer/elicitation/request' && !toolConfirmation && (schema || params?.mode)) {
+            const deny={action:'decline',content:null,_meta:null};
+            const respond=this.createApprovalResponder(id,deny);
+            const callId='form:'+this.processEpoch+':'+requestKey;
+            this.approvalCalls.set(id,callId);
+            if(foreign || !this.formHandler)return respond(deny);
+            try {respond(await this.formHandler(callId,params));}catch{respond(deny);}
+            return;
+        }
+        if (method === 'item/permissions/requestApproval') {
+            const deny = { permissions: {}, scope: 'turn' };
+            const respond = this.createApprovalResponder(id, deny);
+            const callId = 'grant:' + this.processEpoch + ':' + requestKey;
+            this.approvalCalls.set(id, callId);
+            const { network, fileSystem } = params?.permissions ?? {};
+            if (foreign || (!network && !fileSystem)) return respond(deny);
+            const permissions: Record<string,unknown> = {};
+            let scope:'turn'|'session'='session';
+            const live=this.pendingApprovalResponses.get(id);
+            try {
+                for(const [key,value] of Object.entries({network,fileSystem})) {
+                    if(!value)continue;
+                    const part=callId+':'+key;
+                    this.approvalCalls.set(id,part);
+                    const decision=await this.handleApproval({type:'permissions',callId:part,toolName:'CodexPermissions',
+                        input:{permissions:{[key]:value},cwd:params.cwd,reason:params.reason}});
+                    if(this.pendingApprovalResponses.get(id)!==live)return;
+                    if(decision==='abort')return respond(deny);
+                    if(decision==='approved'||decision==='approved_for_session'){
+                        permissions[key]=value;
+                        if(decision==='approved')scope='turn';
+                    }
+                }
+                if(Object.keys(permissions).length)return respond({permissions,scope});
+            } catch { /* fail closed */ }
+            return respond(deny);
+        }
+        if (method === 'item/tool/requestUserInput') {
+            if (foreign) return this.respond(id, { answers: {} });
+            const respond = this.createApprovalResponder(id, { answers: {} });
+            try {
+                const callId = `codex-input:${this.processEpoch}:${params?.itemId ?? id}:${requestKey}`;
+                this.approvalCalls.set(id, callId);
+                respond(await this.userInputHandler?.(callId, params?.questions) ?? { answers: {} });
+            } catch {
+                respond({ answers: {} });
+            }
+            return;
+        }
         await handleCodexServerRequestLifecycle({
             id,
             method,
             params,
             rawFileChangesByItemId: this.rawFileChangesByItemId,
             createApprovalResponder: (responseId, cancelResult) => this.createApprovalResponder(responseId, cancelResult),
-            handleApproval: (approval) => this.handleApproval(approval),
+            handleApproval: (approval) => {
+                if (foreign) return Promise.resolve('denied' as const);
+                const callId = typeof id === 'string' ? approval.callId + ':' + requestKey : approval.callId;
+                this.approvalCalls.set(id, callId);
+                return this.handleApproval({ ...approval, callId });
+            },
             respondUnknown: (requestId, requestMethod) => {
                 logger.debug(`[CodexAppServer] Unknown server request: ${requestMethod}`);
                 this.respond(requestId, {});
@@ -844,7 +1025,86 @@ export class CodexAppServerClient {
         );
     }
 
+    private verifyTerminal(turnId: string, attempt = 0) {
+        const threadId = this._threadId;
+        const epoch = this.processEpoch;
+        const owner = this.pendingTurnCompletion;
+        if (!threadId || !owner || this.checkingTerminal) return;
+        const delay = attempt < 3 ? 350 * (2 ** attempt) : Math.min(30000, 5000 * (2 ** Math.min(attempt - 3, 3)));
+        if (attempt >= 3 && this.automaticTurn) {
+            this.runtime?.patch({notice: '自动轮次仍在核对，暂缓下一条输入。', retryAt: Date.now() + delay});
+        }
+        const current = () => this.processEpoch === epoch && threadId === this._threadId &&
+            owner === this.pendingTurnCompletion && (owner.turnId ?? this._turnId) === turnId;
+        // Give the authoritative terminal event precedence over earlier UI hints.
+        const timer = setTimeout(async () => {
+            try {
+                if (!current()) return;
+                const { thread } = await this.readThread({ threadId, includeTurns: true, targetTurnId: turnId });
+                const turn = thread.turns?.find(t => t.id === turnId);
+                if (!current() || !turn || typeof turn.status !== 'string') return;
+                if (['completed','failed','interrupted','cancelled','canceled','aborted'].includes(turn.status)) {
+                    this.emitRawTurnCompletion(turnId, turn.status, turn.error, 'thread/read');
+                }
+            } catch (error) {
+                logger.debug('[Codex] Unable to confirm final turn status', error);
+            } finally {
+                if (this.checkingTerminal?.timer === timer) this.checkingTerminal = undefined;
+                if ((attempt < 2 || this.automaticTurn) && current()) this.verifyTerminal(turnId, attempt + 1);
+            }
+        }, delay);
+        this.checkingTerminal = { timer };
+        timer.unref();
+    }
+
     private handleNotification(method: string, params: any): void {
+        if (params?.threadId && this._threadId && params.threadId !== this._threadId) return;
+        if (method === 'serverRequest/resolved') {
+            const id = params?.requestId;
+            const callId = this.approvalCalls.get(id);
+            this.pendingApprovalResponses.delete(id);
+            this.approvalCalls.delete(id);
+            if (callId) this.onRequestResolved?.(callId);
+            return;
+        }
+        // A late terminal must not clear another turn's id or close its UI.
+        const legacy = parseCodexLegacyNotification(method, params);
+        const terminalId = legacy.handled && legacy.isTerminal
+            ? legacy.turnId
+            : method === 'turn/completed' ? extractCodexTurnId(params) : null;
+        const currentId = this.pendingTurnCompletion?.turnId ?? this._turnId;
+        const incoming = extractCodexTurnId(params);
+        if (incoming && (method.startsWith('item/') || method.startsWith('turn/')) && currentId && incoming !== currentId) return;
+        if (method === 'turn/completed' && !terminalId && currentId) {
+            this.verifyTerminal(currentId);
+            return;
+        }
+        if (incoming && this.completedTurnIds.has(incoming) && (method.startsWith('turn/') || method.startsWith('item/'))) return;
+        if (currentId && this.pendingTurnCompletion && ((method === 'thread/status/changed' && params?.status?.type === 'idle')
+            || (method === 'item/completed' && params?.item?.phase === 'final_answer'))) {
+            this.verifyTerminal(currentId);
+        }
+        if (terminalId && (this.completedTurnIds.has(terminalId) || (currentId && terminalId !== currentId))) return;
+        if(params && typeof params==='object'){
+            this.runtime?.event(method,params);
+            if (this.runtime && (method==='thread/goal/updated'||method==='thread/goal/cleared')) return;
+            if(method==='turn/diff/updated' && typeof params.diff==='string'){
+                this.eventHandler?.({type:'turn_diff',unified_diff:params.diff});
+            }
+            if(method==='item/started'||method==='item/completed'){
+                const item=params.item;
+                if(item?.type==='userMessage' && this.runtime?.takeQueuedMessage(item.clientId)){
+                    this.eventHandler?.({type:'queued_user_message',item,turn_id:incoming});
+                }
+                if(item?.type==='collabAgentToolCall') {
+                    this.eventHandler?.({...item,type:method==='item/started'?'collab_agent_begin':'collab_agent_end',call_id:item.id});
+                } else if(item?.type==='subAgentActivity' && method==='item/completed'){
+                    this.eventHandler?.({...item,type:'subagent_activity'});
+                } else if(item?.type==='exitedReviewMode' && method==='item/completed' && typeof item.review==='string'){
+                    this.eventHandler?.({type:'agent_message',item_id:item.id,message:item.review,phase:'final_answer'});
+                }
+            }
+        }
         handleCodexNotificationLifecycle({
             method,
             params,

@@ -5,7 +5,8 @@ export function hasNetworkConnectivity(): boolean {
     const interfaces = os.networkInterfaces()
     for (const name of Object.keys(interfaces)) {
         for (const iface of interfaces[name] || []) {
-            if (!iface.internal && iface.family === 'IPv4') return true
+            if (iface.internal) continue
+            if (iface.family === 'IPv4' || (iface.family === 'IPv6' && !/^fe[89ab]/i.test(iface.address))) return true
         }
     }
     return false

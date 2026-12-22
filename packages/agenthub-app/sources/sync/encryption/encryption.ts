@@ -1,12 +1,12 @@
-import { deriveKey } from "@/encryption/deriveKey";
-import { AES256Encryption, BoxEncryption, SecretBoxEncryption, Encryptor, Decryptor } from "./encryptor";
-import { encodeHex } from "@/encryption/hex";
-import { EncryptionCache } from "./encryptionCache";
-import { SessionEncryption } from "./sessionEncryption";
-import { MachineEncryption } from "./machineEncryption";
-import { encodeBase64, decodeBase64 } from "@/encryption/base64";
+import { deriveKey } from '@/encryption/deriveKey';
+import { AES256Encryption, BoxEncryption, SecretBoxEncryption, Encryptor, Decryptor } from './encryptor';
+import { encodeHex } from '@/encryption/hex';
+import { EncryptionCache } from './encryptionCache';
+import { SessionEncryption } from './sessionEncryption';
+import { MachineEncryption } from './machineEncryption';
+import { encodeBase64, decodeBase64 } from '@/encryption/base64';
 import sodium from '@/encryption/libsodium.lib';
-import { decryptBox, encryptBox } from "@/encryption/libsodium";
+import { decryptBox, encryptBox } from '@/encryption/libsodium';
 import { randomUUID } from 'expo-crypto';
 import {
     ANALYTICS_KEY_DERIVATION_USAGE,
@@ -15,7 +15,6 @@ import {
 } from '@artsum/agenthub-wire';
 
 export class Encryption {
-
     static async create(masterSecret: Uint8Array) {
         await sodium.ready;
 
@@ -27,7 +26,9 @@ export class Encryption {
         const masterBlobKey = await deriveKey(masterSecret, BLOB_KEY_DERIVATION_USAGE, ['master']);
 
         // Derive anonymous ID
-        const anonID = encodeHex((await deriveKey(masterSecret, ANALYTICS_KEY_DERIVATION_USAGE, ['analytics', 'id']))).slice(0, 16).toLowerCase();
+        const anonID = encodeHex(await deriveKey(masterSecret, ANALYTICS_KEY_DERIVATION_USAGE, ['analytics', 'id']))
+            .slice(0, 16)
+            .toLowerCase();
 
         // Create encryption
         return new Encryption(anonID, masterSecret, contentKeyPair, masterBlobKey);
@@ -42,10 +43,15 @@ export class Encryption {
     // Session and machine encryption management
     private sessionEncryptions = new Map<string, SessionEncryption>();
     private sessionBlobKeys = new Map<string, Uint8Array>();
-    private machineEncryptions = new Map<string, MachineEncryption>();
+    private machineEncryptions = new Map<string, { key: Uint8Array | null; cipher: MachineEncryption }>();
     private cache: EncryptionCache;
 
-    private constructor(anonID: string, masterSecret: Uint8Array, contentKeyPair: sodium.KeyPair, masterBlobKey: Uint8Array) {
+    private constructor(
+        anonID: string,
+        masterSecret: Uint8Array,
+        contentKeyPair: sodium.KeyPair,
+        masterBlobKey: Uint8Array,
+    ) {
         this.anonID = anonID;
         this.contentKeyPair = contentKeyPair;
         this.legacyEncryption = new SecretBoxEncryption(masterSecret);
@@ -84,11 +90,7 @@ export class Encryption {
             const encryptor = await this.openEncryption(dataKey);
 
             // Create and cache session encryption
-            const sessionEnc = new SessionEncryption(
-                sessionId,
-                encryptor,
-                this.cache
-            );
+            const sessionEnc = new SessionEncryption(sessionId, encryptor, this.cache);
             this.sessionEncryptions.set(sessionId, sessionEnc);
             this.sessionBlobKeys.set(
                 sessionId,
@@ -129,21 +131,25 @@ export class Encryption {
      */
     async initializeMachines(machines: Map<string, Uint8Array | null>): Promise<void> {
         for (const [machineId, dataKey] of machines) {
-            // Skip if already initialized
-            if (this.machineEncryptions.has(machineId)) {
+            const existing = this.machineEncryptions.get(machineId);
+            if (
+                existing &&
+                (existing.key === dataKey ||
+                    (existing.key &&
+                        dataKey &&
+                        existing.key.length === dataKey.length &&
+                        existing.key.every((byte, index) => byte === dataKey[index])))
+            ) {
                 continue;
             }
+            if (existing) this.cache.clearMachineCache(machineId);
 
             // Create appropriate encryptor based on data key
             const encryptor = await this.openEncryption(dataKey);
 
             // Create and cache machine encryption
-            const machineEnc = new MachineEncryption(
-                machineId,
-                encryptor,
-                this.cache
-            );
-            this.machineEncryptions.set(machineId, machineEnc);
+            const machineEnc = new MachineEncryption(machineId, encryptor, this.cache);
+            this.machineEncryptions.set(machineId, { key: dataKey, cipher: machineEnc });
         }
     }
 
@@ -152,7 +158,7 @@ export class Encryption {
      * Returns null if not initialized (should never happen in normal flow)
      */
     getMachineEncryption(machineId: string): MachineEncryption | null {
-        return this.machineEncryptions.get(machineId) || null;
+        return this.machineEncryptions.get(machineId)?.cipher || null;
     }
 
     /**
@@ -160,6 +166,7 @@ export class Encryption {
      */
     removeMachineEncryption(machineId: string): void {
         this.machineEncryptions.delete(machineId);
+        this.cache.clearMachineCache(machineId);
     }
 
     //

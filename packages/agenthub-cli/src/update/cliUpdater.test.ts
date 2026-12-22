@@ -8,6 +8,7 @@ import {
   CliUpdateManager,
   compareSemver,
   fetchCliRelease,
+  installCliRelease,
   type CliUpdateDependencies,
 } from './cliUpdater';
 
@@ -17,8 +18,10 @@ function dependencies(overrides: Partial<CliUpdateDependencies> = {}): CliUpdate
     fetchRelease: vi.fn(async (version?: string) => ({
       version: version ?? '1.2.0',
       integrity: 'sha512-release',
+      tarball: 'https://registry.example.test/agenthub-1.2.0.tgz',
+      registryUrl: 'https://registry.example.test',
     })),
-    installVersion: vi.fn(async () => undefined),
+    installRelease: vi.fn(async () => undefined),
     canInstall: () => ({ ok: true }),
     ...overrides,
   };
@@ -58,21 +61,38 @@ describe('CLI updater', () => {
     const fetchImpl = vi.fn(async (_input: string | URL | Request) => new Response(JSON.stringify({
       name: '@artsum/agenthub',
       version: '1.2.0',
-      dist: { integrity: 'sha512-release' },
+      dist: { integrity: 'sha512-release', tarball: 'https://registry.npmjs.org/@artsum/agenthub/-/agenthub-1.2.0.tgz' },
     }), { status: 200, headers: { 'content-type': 'application/json' } }));
 
     await expect(fetchCliRelease({ version: '1.2.0', fetchImpl: fetchImpl as typeof fetch })).resolves.toEqual({
       version: '1.2.0',
-      integrity: 'sha512-release',
-    });
+    integrity: 'sha512-release',
+    tarball: 'https://registry.npmjs.org/@artsum/agenthub/-/agenthub-1.2.0.tgz',
+    registryUrl: 'https://registry.npmjs.org',
+  });
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain('1.2.0');
 
     const substituted = vi.fn(async (_input: string | URL | Request) => new Response(JSON.stringify({
       name: '@artsum/agenthub',
       version: '1.2.1',
-      dist: { integrity: 'sha512-other' },
+      dist: { integrity: 'sha512-other', tarball: 'https://registry.npmjs.org/@artsum/agenthub/-/agenthub-1.2.1.tgz' },
     }), { status: 200 }));
     await expect(fetchCliRelease({ version: '1.2.0', fetchImpl: substituted as typeof fetch })).rejects.toThrow(/version/i);
+  });
+
+  it('refuses an insecure registry or tarball before starting npm', async () => {
+    await expect(installCliRelease({
+      version: '1.2.0',
+      integrity: 'sha512-release',
+      registryUrl: 'http://registry.example.test',
+      tarball: 'https://registry.example.test/agenthub-1.2.0.tgz',
+    })).rejects.toThrow(/HTTPS/i);
+    await expect(installCliRelease({
+      version: '1.2.0',
+      integrity: 'sha512-release',
+      registryUrl: 'https://registry.example.test',
+      tarball: 'http://registry.example.test/agenthub-1.2.0.tgz',
+    })).rejects.toThrow(/HTTPS/i);
   });
 
   it('checks, installs the exact resolved version, and records rollback data atomically', async () => {
@@ -90,7 +110,9 @@ describe('CLI updater', () => {
       phase: 'restarting',
       targetVersion: '1.2.0',
     });
-    expect(deps.installVersion).toHaveBeenCalledWith('1.2.0');
+    expect(deps.installRelease).toHaveBeenCalledWith(expect.objectContaining({
+      version: '1.2.0', integrity: 'sha512-release', registryUrl: 'https://registry.example.test',
+    }));
     expect(JSON.parse(readFileSync(join(homeDir, 'update', 'state.json'), 'utf8'))).toMatchObject({
       previousVersion: '1.1.4',
       targetVersion: '1.2.0',
@@ -113,15 +135,15 @@ describe('CLI updater', () => {
 
   it('deduplicates concurrent update requests and publishes a failed state', async () => {
     let rejectInstall!: (error: Error) => void;
-    const installVersion = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectInstall = reject; }));
+    const installRelease = vi.fn(() => new Promise<void>((_resolve, reject) => { rejectInstall = reject; }));
     const manager = new CliUpdateManager({
       currentVersion: '1.1.4',
       homeDir: mkdtempSync(join(tmpdir(), 'agenthub-update-')),
-      dependencies: dependencies({ installVersion }),
+      dependencies: dependencies({ installRelease }),
     });
 
     const first = manager.requestUpdate('1.2.0');
-    await vi.waitFor(() => expect(installVersion).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(installRelease).toHaveBeenCalledTimes(1));
     await expect(manager.requestUpdate('1.2.0')).resolves.toMatchObject({ accepted: false });
     rejectInstall(new Error('permission denied'));
     await expect(first).resolves.toMatchObject({ accepted: true });
@@ -137,6 +159,16 @@ describe('CLI updater', () => {
     const rollbackDeps = dependencies();
     const current = new CliUpdateManager({ currentVersion: '1.2.0', homeDir, dependencies: rollbackDeps });
     await expect(current.rollback()).resolves.toMatchObject({ targetVersion: '1.1.4', phase: 'restarting' });
-    expect(rollbackDeps.installVersion).toHaveBeenCalledWith('1.1.4');
+    expect(rollbackDeps.installRelease).toHaveBeenCalledWith(expect.objectContaining({ version: '1.1.4' }));
   });
+});
+
+it('rolls back once when a newly installed CLI fails the startup probe', async () => {
+  const installRelease=vi.fn(async (_release: {version:string})=>{});
+  const verifyInstalled=vi.fn(async (version:string)=>{if(version==='1.2.0')throw new Error('broken entrypoint');});
+  const manager=new CliUpdateManager({currentVersion:'1.1.4',homeDir:mkdtempSync(join(tmpdir(),'agenthub-update-')),
+    dependencies:dependencies({installRelease,verifyInstalled})});
+  await expect(manager.apply()).rejects.toThrow(/restored 1.1.4/);
+  expect(installRelease.mock.calls.map(([release])=>release.version)).toEqual(['1.2.0','1.1.4']);
+  expect(verifyInstalled.mock.calls.map(([version])=>version)).toEqual(['1.2.0','1.1.4']);
 });

@@ -176,3 +176,13 @@ describe('runOutboxSendLifecycle', () => {
         expect(onBackgroundPending).not.toHaveBeenCalled();
     });
 });
+
+it('keeps images together with the prompt at the wire limit', async () => {
+    const pending = [...Array.from({length:99}, (_, n) => message(String(n))),
+        {...message('image'), groupId:'turn'}, {...message('text'), groupId:'turn'}];
+    const flushBatch = vi.fn(async () => {});
+    await runOutboxSendLifecycle({ pending, hasPending: () => true, startSend: () => new AbortController(),
+        finishSend: vi.fn(), flushBatch, deletePending: vi.fn(), onIdle: vi.fn(), isCurrent: () => true,
+        onCurrentError: vi.fn(), isBackground: () => false, onBackgroundPending: vi.fn() });
+    expect(vi.mocked(flushBatch).mock.calls[0]).toContainEqual(pending.slice(0, 99));
+});

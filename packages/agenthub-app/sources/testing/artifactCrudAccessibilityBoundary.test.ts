@@ -67,8 +67,8 @@ describe('artifact CRUD accessibility and localization boundary', () => {
 
         expect(base).toContain('accessibilityLabel?: string;');
         expect(base).toMatch(/<Modal[\s\S]{0,240}accessibilityLabel=\{accessibilityLabel\}/);
-        expect(alert).toContain('accessibilityLabel={config.title}');
-        expect(prompt).toContain('accessibilityLabel={config.title}');
+        const provider = read('modal/ModalProvider.tsx');
+        expect(provider).toContain('accessibilityLabel={currentModal.title}');
         expect(alert).not.toContain("config.cancelText || 'Cancel'");
         expect(alert).not.toContain("config.confirmText || 'OK'");
         expect(alert).not.toContain("button.style === 'cancel' ? Typography.default()");

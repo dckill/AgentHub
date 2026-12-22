@@ -60,7 +60,6 @@ html, body {
         --ah-canvas-texture:
             radial-gradient(circle at 12% 8%, rgba(255, 255, 255, 0.030), rgba(255, 255, 255, 0) 28%),
             radial-gradient(circle at 86% 18%, rgba(255, 178, 46, 0.030), rgba(255, 178, 46, 0) 32%),
-            linear-gradient(132deg, rgba(255, 255, 255, 0.020) 0 1px, rgba(255, 255, 255, 0) 1px 76px),
             var(--ah-color-canvas);
     }
 }
@@ -75,8 +74,8 @@ body {
 }
 
 ::selection {
-    color: var(--ah-color-text-primary);
-    background: var(--ah-color-accent-soft);
+    color: #251700;
+    background: #ffcf72;
 }
 
 :where(a, button, [role="button"], input, textarea, select, [tabindex]):focus-visible {

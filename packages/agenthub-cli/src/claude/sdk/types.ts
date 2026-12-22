@@ -95,6 +95,8 @@ export class AbortError extends Error {
 }
 
 export interface QueryOptions {
+    env?: NodeJS.ProcessEnv;
+    pluginDirs?: string[];
     abort?: AbortSignal;
     allowedTools?: string[];
     appendSystemPrompt?: string;
@@ -102,6 +104,10 @@ export interface QueryOptions {
     cwd?: string;
     disallowedTools?: string[];
     maxTurns?: number;
+    agent?: string;
+    maxBudgetUsd?: number;
+    outputSchema?: Record<string, unknown>;
+    onInteraction?: (request: Record<string, unknown>, id: string, signal: AbortSignal) => Promise<unknown>;
     mcpServers?: Record<string, unknown>;
     permissionMode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan' | 'dontAsk' | 'auto';
     continue?: boolean;
@@ -125,5 +131,14 @@ export type QueryPrompt = string | AsyncIterable<SDKMessage>;
 
 export interface Query extends AsyncIterable<SDKMessage> {
     setPermissionMode(mode: string): Promise<void>;
-    interrupt(): Promise<void>;
+    interrupt(): Promise<{ still_queued?: string[]; cancelled?: string[] }>;
+    initialize(): Promise<Record<string, unknown>>;
+    binaryVersion?(): Promise<Record<string, unknown>>;
+    setModel(model: string): Promise<void>;
+    backgroundTask(toolUseId: string): Promise<Record<string, unknown>>;
+    stopTask(taskId: string): Promise<void>;
+    getContextUsage(): Promise<Record<string, unknown>>;
+    mcpServerStatus(): Promise<Record<string, unknown>>;
+    reloadSkills(): Promise<Record<string, unknown>>;
+    reloadPlugins(): Promise<Record<string, unknown>>;
 }

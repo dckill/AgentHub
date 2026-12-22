@@ -4,13 +4,17 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { install } from './install'
 import { ensureDaemonRunning } from './ensureDaemonRunning'
-import { isDaemonRunningCurrentlyInstalledAgentHubVersion } from './controlClient'
+import { readDaemonState } from '@/persistence'
+import { configuration } from '@/configuration'
+import { probeControl } from './maintenancePolicy'
+import { windowsTask, windowsTaskDrift, windowsTaskProblems, type WindowsTask } from './windows/task'
+import { getWindowsDaemonLauncherPath } from './windows/launcher'
 import { getLinuxSystemdServiceFile } from './linux/install'
 
 export type PostLoginSetupStatus = 'ready' | 'completed' | 'action-required'
 
 export interface PostLoginSetupStep {
-  id: 'autostart' | 'linger' | 'daemon'
+  id: 'autostart' | 'linger' | 'daemon' | 'transport'
   title: string
   status: PostLoginSetupStatus
   detail: string
@@ -37,6 +41,8 @@ export interface PostLoginSetupDependencies {
   installDaemonService: () => Promise<void>
   ensureDaemonRunning: () => Promise<void>
   isCurrentDaemonRunning: () => Promise<boolean>
+  transport?: () => Promise<string>
+  task?: (mode: 'inspect' | 'start') => WindowsTask | null
   daemonReadyAttempts: number
   sleep: (milliseconds: number) => Promise<void>
 }
@@ -56,6 +62,13 @@ function defaultRunCommand(command: string, args: string[]): string {
   })
 }
 
+async function currentControl() {
+  const state = await readDaemonState()
+  if (!state || state.startedWithCliVersion !== configuration.currentCliVersion) return null
+  const control = await probeControl(state)
+  return control.ok ? control : null
+}
+
 function defaultDependencies(): PostLoginSetupDependencies {
   return {
     platform: process.platform,
@@ -66,7 +79,9 @@ function defaultDependencies(): PostLoginSetupDependencies {
     runCommand: defaultRunCommand,
     installDaemonService: install,
     ensureDaemonRunning,
-    isCurrentDaemonRunning: isDaemonRunningCurrentlyInstalledAgentHubVersion,
+    isCurrentDaemonRunning: async () => !!(await currentControl()),
+    transport: async () => (await currentControl())?.transport ?? 'unknown',
+    task: mode => windowsTask(getWindowsDaemonLauncherPath(configuration.agentHubHomeDir), mode),
     daemonReadyAttempts: 30,
     sleep: milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)),
   }
@@ -111,17 +126,8 @@ function getServiceDescriptor(dependencies: PostLoginSetupDependencies): Service
   if (dependencies.platform === 'win32') {
     return {
       label: 'Windows 登录计划任务',
-      isInstalled: () => {
-        try {
-          dependencies.runCommand('schtasks', ['/query', '/tn', 'AgentHubDaemon'])
-          return true
-        } catch {
-          return false
-        }
-      },
-      start: () => {
-        dependencies.runCommand('schtasks', ['/run', '/tn', 'AgentHubDaemon'])
-      },
+      isInstalled: () => !!dependencies.task?.('inspect'),
+      start: () => { dependencies.task?.('start') },
       startCommand: 'schtasks /run /tn "AgentHubDaemon"',
       verifyCommand: 'schtasks /query /tn "AgentHubDaemon" /v /fo list',
     }
@@ -273,9 +279,25 @@ export async function setupDaemonAfterLogin(
       detail: `当前平台 ${dependencies.platform} 暂不支持自动安装`,
     })
   } else {
+    let repairWindows = false
     try {
-      serviceInstalled = service.isInstalled()
-    } catch {
+      if (dependencies.platform === 'win32') {
+        const task = dependencies.task?.('inspect')
+        if (task && !task.managed) throw new Error('同名计划任务不属于 AgentHub，已保留原配置')
+        repairWindows = !!task && (!task.enabled || windowsTaskDrift(task))
+        serviceInstalled = !!task && !repairWindows
+      } else {
+        serviceInstalled = service.isInstalled()
+      }
+    } catch (error) {
+      if (dependencies.platform === 'win32') {
+        return {
+          ready: false,
+          steps: [{ id: 'autostart', title: service.label, status: 'action-required',
+            detail: error instanceof Error ? error.message : '无法检查计划任务' }],
+          manualActions: [{ purpose: '检查计划任务', command: service.verifyCommand }],
+        }
+      }
       serviceInstalled = false
     }
 
@@ -295,7 +317,7 @@ export async function setupDaemonAfterLogin(
           id: 'autostart',
           title: '用户级自启动服务',
           status: 'completed',
-          detail: `${service.label} 已安装并启用`,
+          detail: repairWindows ? 'Windows 登录计划任务已修复并启用' : `${service.label} 已安装并启用`,
         })
       } catch (error) {
         steps.push({
@@ -367,7 +389,7 @@ export async function setupDaemonAfterLogin(
   // Unsupported platforms and failed service installations retain the
   // detached-process fallback. Installed services remain the sole owner.
   try {
-    if (!daemonReady && (!service || !serviceInstalled)) {
+    if (!daemonReady && (!service || (!serviceInstalled && dependencies.platform !== 'win32'))) {
       await dependencies.ensureDaemonRunning()
     }
   } catch (error) {
@@ -388,6 +410,22 @@ export async function setupDaemonAfterLogin(
       status: 'ready',
       detail: '当前 CLI 版本 daemon 已运行',
     })
+    if (dependencies.transport) {
+      let transport = 'unknown'
+      for (let i = 0; i < dependencies.daemonReadyAttempts; i++) {
+        transport = await dependencies.transport().catch(() => 'unknown')
+        if (transport === 'ready' || transport === 'auth-rejected') break
+        if (i + 1 < dependencies.daemonReadyAttempts) await dependencies.sleep(500)
+      }
+      const online = transport === 'ready'
+      steps.push({
+        id: 'transport', title: '服务器连接与远程控制', status: online ? 'ready' : 'action-required',
+        detail: online ? '服务器已确认 RPC 注册' : '尚未就绪 (' + transport + ')',
+      })
+      if (!online) addManualAction(manualActions, transport === 'auth-rejected'
+        ? { purpose: '检查登录授权', command: 'agenthub auth login' }
+        : { purpose: '检查网络和 RPC 连接状态', command: 'agenthub doctor --json' })
+    }
   } else {
     steps.push({
       id: 'daemon',
@@ -400,6 +438,12 @@ export async function setupDaemonAfterLogin(
         : '自动启动后仍未通过当前版本健康检查',
     })
 
+    if (dependencies.platform === 'win32' && dependencies.task) {
+      try {
+        const task = dependencies.task('inspect')
+        if (task) steps[steps.length - 1].detail += '，任务状态 ' + task.state + ' ' + windowsTaskProblems(task).join('，')
+      } catch { /* retain the original startup failure */ }
+    }
     if (service && serviceInstalled) {
       addManualAction(manualActions, {
         purpose: `通过 ${service.label} 重新启动 daemon`,
@@ -409,7 +453,7 @@ export async function setupDaemonAfterLogin(
         purpose: `检查 ${service.label} 状态`,
         command: service.verifyCommand,
       })
-    } else {
+    } else if (dependencies.platform !== 'win32') {
       addManualAction(manualActions, {
         purpose: '临时启动 AgentHub daemon',
         command: 'agenthub daemon start',

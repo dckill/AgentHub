@@ -2,21 +2,33 @@ export type InitializationGateState = 'idle' | 'loading' | 'ready';
 
 export class RecoverableInitializationGate {
     private initialized = false;
+    private resetting: Promise<void> | null = null;
     private pending: Promise<void> | null = null;
 
     get state(): InitializationGateState {
-        if (this.pending) return 'loading';
+        if (this.pending || this.resetting) return 'loading';
         return this.initialized ? 'ready' : 'idle';
     }
 
     async run(operation: () => Promise<void>, rollback: () => Promise<void> | void): Promise<void> {
+        while (this.resetting) await this.resetting;
         if (this.initialized) return;
         if (this.pending) return await this.pending;
 
-        const attempt = operation();
+        // Share the rollback as well as the operation. A reset must never let an
+        // old rollback clear a replacement account after it starts.
+        const attempt = this.initialize(operation, rollback);
         this.pending = attempt;
         try {
             await attempt;
+        } finally {
+            if (this.pending === attempt) this.pending = null;
+        }
+    }
+
+    private async initialize(operation: () => Promise<void>, rollback: () => Promise<void> | void) {
+        try {
+            await operation();
             this.initialized = true;
         } catch (error) {
             this.initialized = false;
@@ -26,12 +38,21 @@ export class RecoverableInitializationGate {
                 throw new AggregateError([error, rollbackError], 'Initialization and rollback both failed');
             }
             throw error;
-        } finally {
-            if (this.pending === attempt) this.pending = null;
         }
     }
 
     async reset(cleanup: () => Promise<void> | void): Promise<void> {
+        if (this.resetting) return this.resetting;
+        const reset = this.performReset(cleanup);
+        this.resetting = reset;
+        try {
+            await reset;
+        } finally {
+            this.resetting = null;
+        }
+    }
+
+    private async performReset(cleanup: () => Promise<void> | void) {
         const pending = this.pending;
         const cleanupErrors: unknown[] = [];
         try {

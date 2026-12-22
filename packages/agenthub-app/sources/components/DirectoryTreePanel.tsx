@@ -59,28 +59,28 @@ export const DirectoryTreePanel = React.memo<DirectoryTreePanelProps>(({
     const { s } = useFileListScale();
     const [query, setQuery] = React.useState('');
 
+    const deferredQuery = React.useDeferredValue(query.trim());
     const filteredTree = React.useMemo(
-        () => filterTree(tree, query.trim()),
-        [tree, query],
+        () => filterTree(tree, deferredQuery),
+        [tree, deferredQuery],
     );
-    const showHeader = !!onClose;
+    const showHeader = !!onClose || !!onRetry;
 
     // When searching, auto-expand all directories so matches are visible
-    const effectiveExpanded = query.trim()
-        ? (() => {
-            const allDirPaths = new Set<string>();
-            const collect = (nodes: LocalTreeNode[]) => {
-                for (const n of nodes) {
-                    if (n.type === 'directory') {
-                        allDirPaths.add(n.path);
-                        collect(n.children);
-                    }
+    const effectiveExpanded = React.useMemo(() => {
+        if (!deferredQuery) return expanded;
+        const paths = new Set(expanded);
+        const collect = (nodes: LocalTreeNode[]) => {
+            for (const node of nodes) {
+                if (node.children.length) {
+                    paths.add(node.path);
+                    collect(node.children);
                 }
-            };
-            collect(filteredTree);
-            return allDirPaths;
-        })()
-        : expanded;
+            }
+        };
+        collect(filteredTree);
+        return paths;
+    }, [deferredQuery, expanded, filteredTree]);
 
     const isEmpty = tree.length === 0 && !isLoading && !error;
 
@@ -90,7 +90,11 @@ export const DirectoryTreePanel = React.memo<DirectoryTreePanelProps>(({
             {showHeader ? (
                 <View style={[styles.header, { paddingHorizontal: s(16), paddingTop: s(10), paddingBottom: s(4) }]}>
                     <View style={styles.headerActions}>
-                        <Pressable
+                        {onRetry && <Pressable accessibilityRole="button" accessibilityLabel={t('common.retry')}
+                            disabled={isLoading} onPress={onRetry} style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}>
+                            <Octicons name="sync" size={s(16)} color={theme.colors.textSecondary} />
+                        </Pressable>}
+                        {onClose && <Pressable
                             onPress={onClose}
                             hitSlop={8}
                             accessibilityRole="button"
@@ -98,7 +102,7 @@ export const DirectoryTreePanel = React.memo<DirectoryTreePanelProps>(({
                             style={[styles.headerBtn, { borderRadius: s(6) }]}
                         >
                             <Octicons name="x" size={s(16)} color={theme.colors.textSecondary} />
-                        </Pressable>
+                        </Pressable>}
                     </View>
                 </View>
             ) : null}
@@ -139,6 +143,7 @@ export const DirectoryTreePanel = React.memo<DirectoryTreePanelProps>(({
                     <View accessibilityRole="alert" style={[styles.emptyState, { paddingHorizontal: s(24), paddingVertical: s(32), gap: s(8) }]}>
                         <Octicons name="alert" size={s(24)} color={theme.colors.textSecondary} />
                         <Text style={[styles.emptySubtitle, { fontSize: s(13) }]}>{t('directoryTree.loadFailed')}</Text>
+                    <Text selectable numberOfLines={3} style={styles.emptySubtitle}>{error}</Text>
                         {onRetry ? (
                             <Pressable
                                 accessibilityRole="button"

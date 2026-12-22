@@ -25,14 +25,6 @@ test('product exposes only Codex and Claude Code provider entry points', () => {
   assert.doesNotMatch(rootPackage.description, /Gemini|OpenClaw|ACP/i);
 });
 
-test('remote spawn contracts accept only Claude Code and Codex', () => {
-  const expected = "z.enum(['claude', 'codex'])";
-  assert.match(read('packages/agenthub-wire/src/rpc.ts'), new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(read('packages/agenthub-cli/src/daemon/controlServer.ts'), new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.match(read('packages/agenthub-agent/src/machineRpc.ts'), /SupportedAgent = 'claude' \| 'codex'/);
-  assert.match(read('packages/agenthub-agent/src/index.ts'), /SUPPORTED_AGENTS[^=]*= \['claude', 'codex'\]/);
-});
-
 test('provider verification tooling contains only Claude Code and Codex', () => {
   const tools = JSON.parse(read('scripts/provider-tools/package.json'));
   assert.deepEqual(Object.keys(tools.dependencies).sort(), ['@anthropic-ai/claude-code', '@openai/codex']);

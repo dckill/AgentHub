@@ -9,7 +9,9 @@ describe('machine snapshot key recovery', () => {
 
         expect(source).toContain("import { runMachineSnapshotSync } from './machineSnapshotSyncLifecycle';");
         expect(source).toContain('runMachineSnapshotSync({');
-        expect(source).toMatch(/scheduleRetry:\s*\(\) => this\.machinesSync\.invalidate\(\)/);
+        expect(source).toMatch(
+            /scheduleRetry:\s*\(\) =>\s*this\.machineRetry\.schedule[\s\S]*?this\.machinesSync\.invalidate\(\)/,
+        );
         expect(lifecycle).toMatch(/applyMachineSnapshotSync\(\{/);
         expect(lifecycle).toMatch(/appliedSnapshot\.reconciledMachines/);
     });

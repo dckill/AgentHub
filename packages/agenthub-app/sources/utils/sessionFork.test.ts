@@ -50,3 +50,12 @@ describe('getSessionForkSource', () => {
         } as any)).toBeNull();
     });
 });
+
+it('only selects the exact or unambiguous fork point', async () => {
+    const { selectForkPoint } = await import('./sessionFork');
+    const points = [{ id: 'a', text: 'continue' }, { id: 'b', text: 'continue' }];
+    expect(selectForkPoint(points, 'b', 'continue')).toBe('b');
+    expect(selectForkPoint(points, undefined, 'continue')).toBeNull();
+    expect(selectForkPoint(points.slice(0, 1), undefined, ' continue ')).toBe('a');
+    expect(selectForkPoint(points.slice(0, 1), 'missing', 'continue')).toBeNull();
+});

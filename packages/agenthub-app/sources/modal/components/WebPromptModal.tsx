@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, TextInput, StyleSheet, KeyboardTypeOptions, Platform } from 'react-native';
-import { BaseModal } from './BaseModal';
 import { PromptModalConfig } from '../types';
 import { Typography } from '@/constants/Typography';
 import { useUnistyles } from 'react-native-unistyles';
@@ -10,11 +9,10 @@ import { t } from '@/text';
 
 interface WebPromptModalProps {
     config: PromptModalConfig;
-    onClose: () => void;
     onConfirm: (value: string | null) => void;
 }
 
-export function WebPromptModal({ config, onClose, onConfirm }: WebPromptModalProps) {
+export function WebPromptModal({ config, onConfirm }: WebPromptModalProps) {
     const { theme } = useUnistyles();
     const [inputValue, setInputValue] = useState(config.defaultValue || '');
     const inputRef = useRef<TextInput>(null);
@@ -29,12 +27,10 @@ export function WebPromptModal({ config, onClose, onConfirm }: WebPromptModalPro
 
     const handleCancel = () => {
         onConfirm(null);
-        onClose();
     };
 
     const handleConfirm = () => {
         onConfirm(inputValue);
-        onClose();
     };
 
     const getKeyboardType = (): KeyboardTypeOptions => {
@@ -54,14 +50,14 @@ export function WebPromptModal({ config, onClose, onConfirm }: WebPromptModalPro
             lineHeight: 24,
             textAlign: 'left',
             color: theme.colors.text,
-            marginBottom: 6
+            marginBottom: 6,
         },
         message: {
             fontSize: 14,
             textAlign: 'left',
             color: theme.colors.textSecondary,
             marginTop: 2,
-            lineHeight: 20
+            lineHeight: 20,
         },
         input: {
             marginTop: 16,
@@ -71,60 +67,48 @@ export function WebPromptModal({ config, onClose, onConfirm }: WebPromptModalPro
         },
         footerButton: {
             flex: 1,
-        }
+        },
     });
 
     return (
-        <BaseModal
-            visible={true}
-            accessibilityLabel={config.title}
-            onClose={handleCancel}
-            closeOnBackdrop={false}
-        >
-            <CenteredModalFrame
-                maxWidth={400}
-                footer={
-                    <>
-                        <GlassButton
-                            title={config.cancelText || t('common.cancel')}
-                            variant="secondary"
-                            style={styles.footerButton}
-                            onPress={handleCancel}
-                        />
-                        <GlassButton
-                            title={config.confirmText || t('common.ok')}
-                            variant="primary"
-                            style={styles.footerButton}
-                            onPress={handleConfirm}
-                        />
-                    </>
-                }
-            >
-                <View style={styles.form}>
-                    <Text style={[styles.title, Typography.default('semiBold')]}>
-                        {config.title}
-                    </Text>
-                    {config.message && (
-                        <Text style={[styles.message, Typography.default()]}>
-                            {config.message}
-                        </Text>
-                    )}
-                    <GlassTextField
-                        ref={inputRef}
-                        inputStyle={styles.input}
-                        value={inputValue}
-                        onChangeText={setInputValue}
-                        placeholder={config.placeholder}
-                        keyboardType={getKeyboardType()}
-                        secureTextEntry={config.inputType === 'secure-text'}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        autoFocus={Platform.OS === 'web'}
-                        onSubmitEditing={handleConfirm}
-                        returnKeyType="done"
+        <CenteredModalFrame
+            maxWidth={400}
+            style={{ flexShrink: 1 }}
+            footer={
+                <>
+                    <GlassButton
+                        title={config.cancelText || t('common.cancel')}
+                        variant="secondary"
+                        style={styles.footerButton}
+                        onPress={handleCancel}
                     />
-                </View>
-            </CenteredModalFrame>
-        </BaseModal>
+                    <GlassButton
+                        title={config.confirmText || t('common.ok')}
+                        variant="primary"
+                        style={styles.footerButton}
+                        onPress={handleConfirm}
+                    />
+                </>
+            }
+        >
+            <View style={styles.form}>
+                <Text style={[styles.title, Typography.default('semiBold')]}>{config.title}</Text>
+                {config.message && <Text style={[styles.message, Typography.default()]}>{config.message}</Text>}
+                <GlassTextField
+                    ref={inputRef}
+                    inputStyle={styles.input}
+                    value={inputValue}
+                    onChangeText={setInputValue}
+                    placeholder={config.placeholder}
+                    keyboardType={getKeyboardType()}
+                    secureTextEntry={config.inputType === 'secure-text'}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    autoFocus={Platform.OS === 'web'}
+                    onSubmitEditing={handleConfirm}
+                    returnKeyType="done"
+                />
+            </View>
+        </CenteredModalFrame>
     );
 }

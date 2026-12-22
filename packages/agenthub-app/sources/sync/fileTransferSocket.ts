@@ -22,6 +22,7 @@ interface DownloadViaStreamInput {
     attemptId: string;
     remotePath: string;
     offset: number;
+    signal?: AbortSignal;
     chunkSize?: number;
     maxInFlightChunks?: number;
     onChunk: (chunk: FileTransferStreamChunk) => Promise<void>;
@@ -40,11 +41,7 @@ function toUint8Array(value: unknown): Uint8Array {
     if (Array.isArray(value)) {
         return new Uint8Array(value);
     }
-    if (
-        value
-        && typeof value === 'object'
-        && Array.isArray((value as { data?: unknown }).data)
-    ) {
+    if (value && typeof value === 'object' && Array.isArray((value as { data?: unknown }).data)) {
         return new Uint8Array((value as { data: number[] }).data);
     }
     throw new Error('Unsupported file transfer payload type');
@@ -61,8 +58,21 @@ function validateChunkEnvelope(value: any, transferId: string, attemptId: string
     if (metadata.attemptId !== attemptId) {
         throw new Error('File transfer chunk attempt mismatch');
     }
-    if (typeof metadata.offset !== 'number' || typeof metadata.bytesRead !== 'number' || typeof metadata.totalSize !== 'number') {
+    if (
+        typeof metadata.offset !== 'number' ||
+        typeof metadata.bytesRead !== 'number' ||
+        typeof metadata.totalSize !== 'number'
+    ) {
         throw new Error('Invalid file transfer chunk metadata');
+    }
+    if (
+        ![metadata.offset, metadata.bytesRead, metadata.totalSize].every(
+            (value) => Number.isSafeInteger(value) && value >= 0,
+        ) ||
+        metadata.offset + metadata.bytesRead > metadata.totalSize ||
+        (metadata.done && !metadata.error && metadata.offset + metadata.bytesRead !== metadata.totalSize)
+    ) {
+        throw new Error('Invalid file transfer chunk range');
     }
     const bytes = metadata.bytesRead > 0 ? toUint8Array(value.bytes) : new Uint8Array();
     if (bytes.byteLength !== metadata.bytesRead) {
@@ -96,34 +106,64 @@ export async function downloadMachineFileViaStream(input: DownloadViaStreamInput
         rejectStream = reject;
     });
 
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fail = (error: Error) => {
+        if (settled) return;
+        settled = true;
+        rejectStream?.(error);
+    };
+    const abort = () => fail(new DOMException('Download cancelled', 'AbortError'));
+    const resetTimeout = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => fail(new Error('File transfer idle timeout')), 30_000);
+    };
+    let nextOffset = input.offset;
+    let total: number | undefined;
+    let receivedEnd = false;
+    const received = new Map<number, number>();
     const unsubscribe = apiSocket.onFileTransferChunk(input.transferId, input.attemptId, async (envelope) => {
         try {
             const chunk = validateChunkEnvelope(envelope, input.transferId, input.attemptId);
             if (chunk.error) {
                 throw new Error(chunk.error);
             }
+            if (settled) throw new Error('File transfer is no longer active');
+            if (total !== undefined && total !== chunk.totalSize) throw new Error('File size changed during download');
+            total = chunk.totalSize;
+            const end = chunk.offset + chunk.bytesRead;
+            if (chunk.offset < nextOffset && end <= nextOffset && !chunk.done) return;
+            if (chunk.offset < nextOffset || (!chunk.bytesRead && !chunk.done))
+                throw new Error('Invalid file transfer offset');
             await input.onChunk(chunk);
-            if (chunk.done && !settled) {
+            if (settled) return;
+            if (chunk.bytesRead > 0 && chunk.offset >= nextOffset) {
+                received.set(chunk.offset, end);
+                while (received.has(nextOffset)) {
+                    const start = nextOffset;
+                    nextOffset = received.get(start)!;
+                    received.delete(start);
+                }
+            }
+            receivedEnd ||= !!chunk.done;
+            resetTimeout();
+            if (receivedEnd && nextOffset === total && received.size === 0) {
                 settled = true;
                 resolveStream?.();
             }
         } catch (error) {
-            if (!settled) {
-                settled = true;
-                rejectStream?.(error instanceof Error ? error : new Error('Failed to process file transfer chunk'));
-            }
+            fail(error instanceof Error ? error : new Error('Failed to process file transfer chunk'));
             throw error;
         }
     });
 
     const unsubscribeStatus = apiSocket.onStatusChange((status) => {
         if ((status === 'disconnected' || status === 'error') && !settled) {
-            settled = true;
-            rejectStream?.(new Error('File transfer socket disconnected'));
+            fail(new Error('File transfer socket disconnected'));
         }
     });
 
-    try {
+    const start = async () => {
+        if (settled) return;
         const params = await machineEncryption.encryptRaw({
             protocolVersion: 2,
             transferId: input.transferId,
@@ -134,6 +174,7 @@ export async function downloadMachineFileViaStream(input: DownloadViaStreamInput
             acceptsBinary: true,
             maxInFlightChunks: input.maxInFlightChunks ?? STREAM_DOWNLOAD_IN_FLIGHT_CHUNKS,
         });
+        if (settled) return;
         const startResponse = await apiSocket.emitWithAckTimeout<{ ok: boolean; totalSize?: number; error?: string }>(
             'file-transfer-start',
             {
@@ -148,21 +189,36 @@ export async function downloadMachineFileViaStream(input: DownloadViaStreamInput
         if (!startResponse?.ok) {
             throw new Error(startResponse?.error || 'File transfer stream is not available');
         }
+    };
 
-        await streamPromise;
-    } catch (error) {
-        throw error;
+    try {
+        input.signal?.addEventListener('abort', abort, { once: true });
+        if (input.signal?.aborted) abort();
+        resetTimeout();
+        // Observe early disconnects and chunk failures while waiting for the start ACK.
+        await Promise.all([start(), streamPromise]);
     } finally {
+        settled = true;
+        clearTimeout(timer);
+        input.signal?.removeEventListener('abort', abort);
         unsubscribe();
         unsubscribeStatus();
     }
 }
 
-export async function cancelMachineFileTransferStream(machineId: string, transferId: string, attemptId?: string): Promise<void> {
+export async function cancelMachineFileTransferStream(
+    machineId: string,
+    transferId: string,
+    attemptId?: string,
+): Promise<void> {
     const machineEncryption = sync.encryption.getMachineEncryption(machineId);
     if (!machineEncryption) {
         return;
     }
     const params = await machineEncryption.encryptRaw({ transferId, attemptId });
-    await apiSocket.emitWithAckTimeout('file-transfer-cancel', { machineId, transferId, attemptId, params }, FILE_TRANSFER_CONTROL_TIMEOUT_MS);
+    await apiSocket.emitWithAckTimeout(
+        'file-transfer-cancel',
+        { machineId, transferId, attemptId, params },
+        FILE_TRANSFER_CONTROL_TIMEOUT_MS,
+    );
 }

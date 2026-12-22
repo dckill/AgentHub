@@ -43,3 +43,12 @@ describe('processMessagePage', () => {
         expect(result.maxSeq).toBe(5);
     });
 });
+
+it('does not advance past a missing or truncated encrypted result', async () => {
+    for (const results of [[null], []]) {
+        await expect(processMessagePage({
+            sessionId: 'session-1', messages: [encryptedMessage],
+            encryption: { decryptMessages: async () => results }, assertCurrent: vi.fn(),
+        })).rejects.toThrow('Failed to decrypt');
+    }
+});

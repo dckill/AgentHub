@@ -55,3 +55,35 @@ describe('runCodexSendTurnAndWait', () => {
         expect(clearPendingTurn).not.toHaveBeenCalled();
     });
 });
+
+it('retains the terminal interrupt when disconnect also rejects the outstanding start', async () => {
+    let finish!: (result: { aborted: boolean; reason: 'interrupt' }) => void;
+    let fail!: (error: Error) => void;
+    const clear = vi.fn();
+    const result = runCodexSendTurnAndWait({
+        pendingInterrupt: null, setPendingTurn: resolve => { finish = resolve; },
+        clearPendingTurn: clear, resolveOnTimeout: vi.fn(),
+        sendTurn: () => new Promise((_, reject) => { fail = reject; }),
+    });
+    fail(new Error('disconnected'));
+    finish({ aborted: true, reason: 'interrupt' });
+    await expect(result).resolves.toEqual({ aborted: true, reason: 'interrupt' });
+    expect(clear).not.toHaveBeenCalled();
+});
+
+it('can settle a timeout even when turn/start never responds', async () => {
+    vi.useFakeTimers();
+    try {
+        let finish!: (result: { aborted: boolean; reason: 'timeout' }) => void;
+        const settled = vi.fn();
+        const result = runCodexSendTurnAndWait({
+            pendingInterrupt: null, timeoutMs: 10,
+            setPendingTurn: resolve => { finish = resolve; },
+            clearPendingTurn: vi.fn(), resolveOnTimeout: () => finish({ aborted: true, reason: 'timeout' }),
+            sendTurn: () => new Promise(() => {}),
+        }).then(settled);
+        await vi.advanceTimersByTimeAsync(15);
+        expect(settled).toHaveBeenCalledWith({ aborted: true, reason: 'timeout' });
+        await result;
+    } finally { vi.useRealTimers(); }
+});

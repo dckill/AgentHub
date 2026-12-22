@@ -125,3 +125,48 @@ describe('reconcileSessionSnapshot', () => {
         expect(result.map((item) => item.id)).toEqual(['kept', 'new-during-refresh']);
     });
 });
+
+it('keeps unrelated local rows during partial decryption and deduplicates overlapping pages', () => {
+    const old = session('old');
+    const fresh = session('fresh');
+    const result = reconcileSessionSnapshot({
+        rawSessionIds: ['fresh', 'fresh', 'broken'],
+        decryptedSessions: [fresh, fresh],
+        existingSessions: { old },
+    });
+    expect(result.map((row) => row.id)).toEqual(['fresh', 'old']);
+});
+
+it('does not recreate a session deleted while a request was in flight', () => {
+    const removed = session('removed');
+    expect(
+        reconcileSessionSnapshot({
+            existingSessions: {},
+            existingSessionIdsAtStart: ['removed'],
+            rawSessionIds: ['removed'],
+            decryptedSessions: [removed],
+        }),
+    ).toEqual([]);
+});
+
+it('accepts a resumed runner even if the archiving phone clock was ahead', () => {
+    const local = session('id', { runnerEpoch: 8, active: false, activeAt: 900, thinkingAt: 900, presence: 900 });
+    const resumed = session('id', { runnerEpoch: 9, active: true, activeAt: 100, thinking: true, thinkingAt: 100 });
+    const [row] = reconcileSessionSnapshot({
+        rawSessionIds: ['id'],
+        existingSessions: { id: local },
+        decryptedSessions: [resumed],
+    });
+    expect(row).toMatchObject({ runnerEpoch: 9, active: true, thinking: true, presence: 'online' });
+});
+
+it('rejects late activity from a superseded runner regardless of clock skew', () => {
+    const live = session('id', { runnerEpoch: 9, active: true, activeAt: 100, thinking: true, thinkingAt: 100 });
+    const late = session('id', { runnerEpoch: 8, active: false, activeAt: 900, thinkingAt: 900, presence: 900 });
+    const [row] = reconcileSessionSnapshot({
+        rawSessionIds: ['id'],
+        existingSessions: { id: live },
+        decryptedSessions: [late],
+    });
+    expect(row).toMatchObject({ runnerEpoch: 9, active: true, thinking: true, presence: 'online' });
+});

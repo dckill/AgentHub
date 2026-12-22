@@ -1,3 +1,6 @@
+import { ClaudeRuntime } from '../native/claudeRuntime';
+import { buildClaudeMessageModeHash } from './messageMode';
+import type { NativeConfig } from '@artsum/agenthub-wire';
 import { render } from "ink";
 import { Session } from "./session";
 import { MessageBuffer } from "@/ui/ink/messageBuffer";
@@ -76,6 +79,9 @@ export async function claudeRemoteLauncher(
     // Handle abort
     let exitReason: 'switch' | 'exit' | null = null;
     let abortController: AbortController | null = null;
+    let runtime: ClaudeRuntime | undefined;
+    let config:NativeConfig={};
+    let interruptTimer:NodeJS.Timeout|undefined;
     let abortFuture: Future<void> | null = null;
 
     async function abort() {
@@ -86,8 +92,23 @@ export async function claudeRemoteLauncher(
     }
 
     async function doAbort() {
-        logger.debug('[remote]: doAbort');
-        await abort();
+        const current=runtime;
+        if(!current || !session.thinking)return;
+        const controller=abortController;
+        try {
+            if(await current.interrupt()){
+                if(runtime===current && current.wasStopped() && session.thinking){
+                    clearTimeout(interruptTimer);
+                    interruptTimer=setTimeout(()=>{
+                        if(runtime===current && current.wasStopped() && session.thinking)controller?.abort();
+                    },4000);
+                    interruptTimer.unref();
+                }
+                return;
+            }
+        }catch{
+            if(runtime===current && current.wasStopped() && session.thinking)controller?.abort();
+        }
     }
 
     async function doSwitch() {
@@ -290,10 +311,7 @@ export async function claudeRemoteLauncher(
     }
 
     try {
-        let pending: {
-            message: string;
-            mode: EnhancedMode;
-        } | null = null;
+        let pending: Awaited<ReturnType<typeof session.queue.waitForMessagesAndGetAsString>> = null;
 
         // Track session ID to detect when it actually changes
         // This prevents context loss when mode changes (permission mode, model, etc.)
@@ -321,10 +339,24 @@ export async function claudeRemoteLauncher(
             const controller = new AbortController();
             abortController = controller;
             abortFuture = new Future<void>();
+            const current = runtime = new ClaudeRuntime(()=>session.client, {
+                ids: () => session.queue.queue.flatMap(item => !item.isolate && item.mode.localKey ? [item.mode.localKey] : []),
+                discard: ids => session.queue.discardPending(mode => !!mode.localKey && ids.has(mode.localKey)),
+            });
+            session.queue.setOnMessage(() => current.queued());
+            current.config=config;
             let modeHash: string | null = null;
             let mode: EnhancedMode | null = null;
             try {
+                const metadata = session.client.getMetadata();
+                const desktopMirror = metadata?.officialMirror;
+                const expectedDesktopId = desktopMirror?.pending && desktopMirror.provider === 'claude'
+                    ? desktopMirror.id
+                    : session.claudeArgs?.includes('--resume') && process.env.AGENTHUB_RECONNECT_SESSION_ID
+                        ? metadata?.claudeSessionId : undefined;
                 const remoteResult = await claudeRemote({
+                    expectedDesktopId,
+                    runtime: current,
                     sessionId: session.sessionId,
                     path: session.path,
                     allowedTools: session.allowedTools ?? [],
@@ -336,46 +368,41 @@ export async function claudeRemoteLauncher(
                         return permissionHandler.isAborted(toolCallId);
                     },
                     nextMessage: async () => {
-                        if (pending) {
-                            let p = pending;
-                            pending = null;
-                            permissionHandler.handleModeChange(p.mode.permissionMode);
-                            return p;
+                        const held = pending;
+                        pending = null;
+                        const msg = held ?? await session.queue.waitForMessagesAndGetAsString(controller.signal);
+                        if (!msg) return null;
+                        const onlyModelChanged = mode && mode.model!==msg.mode.model &&
+                            buildClaudeMessageModeHash({...mode,model:msg.mode.model})===msg.hash;
+                        const configChanged=config!==current.config;
+                        const needsRestart = modeHash && msg.hash!==modeHash && !(onlyModelChanged && !msg.isolate &&
+                            !configChanged && await current.changeModel(msg.mode.model));
+                        if (!held && (needsRestart || msg.isolate || configChanged)) {
+                            pending = msg;
+                            return null;
                         }
-
-                        let msg = await session.queue.waitForMessagesAndGetAsString(controller.signal);
-
-                        // Check if mode has changed
-                        if (msg) {
-                            if ((modeHash && msg.hash !== modeHash) || msg.isolate) {
-                                logger.debug('[remote]: mode has changed, pending message');
-                                pending = msg;
-                                return null;
-                            }
-	                        modeHash = msg.hash;
-	                        mode = msg.mode;
-	                        permissionHandler.handleModeChange(mode.permissionMode);
-	                        const images = session.pendingImages;
-	                        session.pendingImages = undefined;
-	                        return {
-	                            message: msg.message,
-	                            mode: msg.mode,
-	                            images
-	                        }
-                        }
-
-                        // Exit
-                        return null;
+                        modeHash = msg.hash;
+                        mode = msg.mode;
+                        permissionHandler.handleModeChange(mode.permissionMode);
+                        return { message: msg.message, mode: msg.mode, images: msg.mode.images };
                     },
                     onSessionFound: (sessionId) => {
                         // Update converter's session ID when new session is found
                         sdkToLogConverter.updateSessionId(sessionId);
                         session.onSessionFound(sessionId);
+                        if(desktopMirror?.provider==='claude' && desktopMirror.id===sessionId) {
+                            session.client.updateMetadata(meta=>{
+                                if(meta.officialMirror?.provider!=='claude' || meta.officialMirror.id!==sessionId) return meta;
+                                const {officialMirror: _,...rest}=meta;
+                                return {...rest,claudeSessionId:sessionId};
+                            });
+                        }
                     },
                     onSDKMetadata: (metadata) => {
                         logger.debug('[remote] SDK metadata received, updating session:', metadata);
                         session.client.updateMetadata((currentMetadata) => ({
                             ...currentMetadata,
+                            ...(metadata.model ? { currentModelCode: metadata.model } : {}),
                             tools: metadata.tools,
                             slashCommands: metadata.slashCommands,
                             mcpServers: metadata.mcpServers,
@@ -407,8 +434,10 @@ export async function claudeRemoteLauncher(
                         logger.debug('[remote]: Session reset');
                         session.clearSessionId();
                     },
-                    onReady: () => {
-                        session.client.closeClaudeSessionTurn('completed');
+                    onReady: (failed) => {
+                        clearTimeout(interruptTimer);
+                        session.client.closeClaudeSessionTurn(current.wasStopped()?'cancelled':failed?'failed':'completed');
+                        if(current.wasStopped() || failed)return;
                         if (!pending && session.queue.size() === 0) {
                             session.api.push().sendSessionNotification({
                                 kind: 'done',
@@ -449,6 +478,12 @@ export async function claudeRemoteLauncher(
                 exitReason ??= 'exit';
             } finally {
 
+                clearTimeout(interruptTimer);
+                config=current.config;
+                session.queue.setOnMessage(null);
+                current.query=undefined;
+                current.close();
+                runtime=undefined;
                 logger.debug('[remote]: launch finally');
 
                 // Terminate all ongoing tool calls

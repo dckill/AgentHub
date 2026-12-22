@@ -51,3 +51,39 @@ describe('resolveMessageModeMeta', () => {
         });
     });
 });
+
+describe('session composer and outgoing modes', () => {
+    const metadata = {
+        flavor: 'codex',
+        host: 'pc',
+        path: '/p',
+        currentModelCode: 'custom-model',
+        currentThoughtLevelCode: 'medium',
+        models: [{ code: 'custom-model', value: 'Custom' }],
+    };
+    it('uses reported model and effort without granting unselected YOLO', () => {
+        expect(resolveMessageModeMeta({ metadata: { ...metadata, currentOperatingModeCode: 'yolo' } })).toEqual({
+            permissionMode: 'default',
+            model: 'custom-model',
+            effort: 'medium',
+        });
+    });
+    it.each(['default', 'safe-yolo', 'read-only', 'yolo'])(
+        'keeps explicit Codex %s across resume',
+        (permissionMode) => {
+            expect(
+                resolveMessageModeMeta({ metadata, permissionMode, modelMode: 'default', effortLevel: 'high' }),
+            ).toEqual({ permissionMode, model: null, effort: 'high' });
+        },
+    );
+    it('preserves explicit Claude settings', () => {
+        expect(
+            resolveMessageModeMeta({
+                metadata: { host: 'pc', path: '/p', flavor: 'claude' },
+                permissionMode: 'bypassPermissions',
+                modelMode: 'sonnet',
+                effortLevel: 'high',
+            }),
+        ).toEqual({ permissionMode: 'bypassPermissions', model: 'sonnet', effort: 'high' });
+    });
+});

@@ -22,6 +22,7 @@ interface HeaderProps {
     headerSubtitleStyle?: any;
     headerTintColor?: string;
     headerBackgroundColor?: string;
+    headerBackground?: React.ReactNode;
     headerShadowVisible?: boolean;
     headerTransparent?: boolean;
     safeAreaEnabled?: boolean;
@@ -51,7 +52,7 @@ export const Header = React.memo((props: HeaderProps) => {
     const isTablet = useIsTablet();
     const { theme } = useUnistyles();
     const headerVisuals = getNavigationHeaderVisuals(theme);
-    const mobileGlassEnabled = !isTablet && Platform.OS !== 'web' && !isRunningOnMac();
+    const mobileGlassEnabled = !props.headerBackground && !isTablet && Platform.OS !== 'web' && !isRunningOnMac();
 
     const containerStyle = [
         styles.container,
@@ -66,13 +67,11 @@ export const Header = React.memo((props: HeaderProps) => {
         headerStyle,
     ];
 
-    const subtitleStyle = [
-        styles.subtitle,
-        headerSubtitleStyle,
-    ];
+    const subtitleStyle = [styles.subtitle, headerSubtitleStyle];
 
     return (
         <View role="banner" style={[containerStyle]}>
+            {props.headerBackground}
             {mobileGlassEnabled && (
                 <MobileGlassSurface
                     enabled
@@ -85,18 +84,18 @@ export const Header = React.memo((props: HeaderProps) => {
             {!headerTransparent && !mobileGlassEnabled && <View style={styles.highlight} />}
             <View style={styles.contentWrapper}>
                 <View style={[styles.content, { height: headerHeight }]}>
-                    <View style={styles.leftContainer}>
-                        {headerLeft?.()}
-                    </View>
+                    <View style={styles.leftContainer}>{headerLeft?.()}</View>
 
                     <View style={styles.centerContainer}>
                         {title}
-                        {subtitle && <Text style={subtitleStyle} numberOfLines={1}>{subtitle}</Text>}
+                        {subtitle && (
+                            <Text style={subtitleStyle} numberOfLines={1}>
+                                {subtitle}
+                            </Text>
+                        )}
                     </View>
 
-                    <View style={styles.rightContainer}>
-                        {headerRight?.()}
-                    </View>
+                    <View style={styles.rightContainer}>{headerRight?.()}</View>
                 </View>
             </View>
         </View>
@@ -110,7 +109,11 @@ interface ExtendedNavigationOptions extends Partial<NativeStackHeaderProps['opti
 }
 
 // Default back button component
-const DefaultBackButton: React.FC<{ tintColor?: string; onPress: () => void; accessibilityLabel: string }> = ({ tintColor = '#000', onPress, accessibilityLabel }) => {
+const DefaultBackButton: React.FC<{ tintColor?: string; onPress: () => void; accessibilityLabel: string }> = ({
+    tintColor = '#000',
+    onPress,
+    accessibilityLabel,
+}) => {
     return (
         <Pressable
             accessibilityRole="button"
@@ -119,11 +122,7 @@ const DefaultBackButton: React.FC<{ tintColor?: string; onPress: () => void; acc
             hitSlop={15}
             style={stylesheet.backButton}
         >
-            <Ionicons
-                name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
-                size={24}
-                color={tintColor}
-            />
+            <Ionicons name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'} size={24} color={tintColor} />
         </Pressable>
     );
 };
@@ -155,11 +154,18 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
     if (options.headerTitle) {
         if (typeof options.headerTitle === 'string') {
             title = (
-                <Text style={[
-                    { fontSize: 17, fontWeight: '600', textAlign: Platform.OS === 'ios' ? 'center' : 'left', color: tintColor },
-                    Typography.default('semiBold'),
-                    options.headerTitleStyle
-                ]}>
+                <Text
+                    style={[
+                        {
+                            fontSize: 17,
+                            fontWeight: '600',
+                            textAlign: Platform.OS === 'ios' ? 'center' : 'left',
+                            color: tintColor,
+                        },
+                        Typography.default('semiBold'),
+                        options.headerTitleStyle,
+                    ]}
+                >
                     {options.headerTitle}
                 </Text>
             );
@@ -169,11 +175,18 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
         }
     } else if (typeof options.title === 'string') {
         title = (
-            <Text style={[
-                { fontSize: 17, fontWeight: '600', textAlign: Platform.OS === 'ios' ? 'center' : 'left', color: tintColor },
-                Typography.default('semiBold'),
-                options.headerTitleStyle
-            ]}>
+            <Text
+                style={[
+                    {
+                        fontSize: 17,
+                        fontWeight: '600',
+                        textAlign: Platform.OS === 'ios' ? 'center' : 'left',
+                        color: tintColor,
+                    },
+                    Typography.default('semiBold'),
+                    options.headerTitleStyle,
+                ]}
+            >
                 {options.title}
             </Text>
         );
@@ -201,10 +214,7 @@ const NavigationHeaderComponent: React.FC<NativeStackHeaderProps> = React.memo((
             title={title}
             subtitle={extendedOptions.headerSubtitle}
             headerLeft={headerLeftContent}
-            headerRight={options.headerRight ?
-                () => options.headerRight!({ canGoBack: !!back, tintColor }) :
-                undefined
-            }
+            headerRight={options.headerRight ? () => options.headerRight!({ canGoBack: !!back, tintColor }) : undefined}
             headerStyle={options.headerStyle}
             headerTitleStyle={options.headerTitleStyle}
             headerSubtitleStyle={extendedOptions.headerSubtitleStyle}
@@ -306,9 +316,7 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
         shadowOpacity: theme.dark ? 0.28 : 0.16,
         shadowRadius: 10,
         elevation: 4,
-        boxShadow: theme.dark
-            ? '0 10px 26px rgba(0, 0, 0, 0.28)'
-            : '0 10px 24px rgba(40, 45, 49, 0.10)',
+        boxShadow: theme.dark ? '0 10px 26px rgba(0, 0, 0, 0.28)' : '0 10px 24px rgba(40, 45, 49, 0.10)',
     },
     backButton: {
         width: 44,

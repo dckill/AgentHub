@@ -228,3 +228,4 @@ export function useIsDataReady(): boolean {
 export function useProfile() {
     return storage(useShallow((state) => state.profile));
 }
+

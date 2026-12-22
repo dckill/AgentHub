@@ -60,12 +60,13 @@ describe('Codex thread RPC operations', () => {
 
         expect(request.mock.calls).toEqual([
             ['thread/goal/set', {
+                origin: 'user',
                 threadId: 'thread-1',
                 objective: 'ship it',
                 status: 'active',
                 tokenBudget: 500,
             }],
-            ['thread/goal/clear', { threadId: 'thread-1' }],
+            ['thread/goal/clear', { threadId: 'thread-1',origin:'user' }],
         ]);
     });
 });

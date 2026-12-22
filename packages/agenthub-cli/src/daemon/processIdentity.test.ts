@@ -1,11 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createPosixProcessIdentityEnvironment,
   isSameProcessIdentity,
   normalizeWindowsStartMarker,
   readProcessIdentity,
 } from './processIdentity';
 
 describe('daemon process identity', () => {
+  it('forces a stable C locale when reading POSIX process metadata', () => {
+    expect(createPosixProcessIdentityEnvironment({
+      LANG: 'zh_CN.UTF-8',
+      LC_ALL: 'zh_CN.UTF-8',
+      PATH: '/usr/bin:/bin',
+    })).toEqual({
+      LANG: 'C',
+      LC_ALL: 'C',
+      PATH: '/usr/bin:/bin',
+    });
+  });
+
   it('normalizes PowerShell CreationDate objects to a stable value', () => {
     expect(normalizeWindowsStartMarker('/Date(1784466612945)/')).toBe('/Date(1784466612945)/');
     expect(normalizeWindowsStartMarker({

@@ -5,6 +5,7 @@ import {
     ApiUpdateNewMessageSchema,
     ApiUpdateSessionStateSchema,
     type ApiMessage,
+    SessionControlEventSchema,
 } from '@artsum/agenthub-wire';
 import { ImageRefSchema } from './profile';
 
@@ -184,12 +185,7 @@ export const ApiEphemeralMachineActivityUpdateSchema = z.object({
     activeAt: z.number(),
 });
 
-export const ApiEphemeralSessionControlUpdateSchema = z.object({
-    type: z.literal('session-control'),
-    sessionId: z.string(),
-    activeDeviceId: z.string().nullable(),
-    activeDeviceAt: z.number().nullable(),
-});
+export const ApiEphemeralSessionControlUpdateSchema = SessionControlEventSchema;
 
 export const ApiEphemeralUpdateSchema = z.union([
     ApiEphemeralActivityUpdateSchema,

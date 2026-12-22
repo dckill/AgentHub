@@ -19,5 +19,7 @@ describe('Permission action account lifecycle boundary', () => {
         expect(questionSource).toContain("import { runPermissionAction } from '@/sync/permissionActionLifecycle';");
         expect(questionSource).toContain('const result = await runPermissionAction(');
         expect(questionSource).toContain('if (result === null) return;');
+        expect(questionSource.indexOf('setIsSubmitted(true)')).toBeGreaterThan(questionSource.indexOf('await runPermissionAction'));
+        expect(questionSource).toContain('setSubmitFailed(true)');
     });
 });

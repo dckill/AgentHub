@@ -1,11 +1,29 @@
+import { requestFileCompression, unpackFileResponse } from './fileCompression';
 import { io, Socket } from 'socket.io-client';
 import { Platform, type AppStateStatus } from 'react-native';
 import Constants from 'expo-constants';
+import { randomUUID } from 'expo-crypto';
 import { Encryption } from './encryption/encryption';
 import { storage } from './storage';
-import { parseRpcFailure, parseRpcRequest, parseRpcResponse } from '@artsum/agenthub-wire';
+import {
+    getRpcMethodSchema,
+    getRpcRoute,
+    isRpcMethodReplayProtected,
+    isRunnerLaunchRpc,
+    isSessionControlRpcMethod,
+    SessionControlResponseSchema,
+    parseRpcFailure,
+    parseRpcRequest,
+    parseRpcResponse,
+    parseRpcResponseEnvelopeWire,
+    RPC_DEFAULT_TTL_MS,
+    RPC_LAUNCH_CLIENT_MS,
+    RPC_TRANSPORT_RESULT_UNKNOWN,
+    serializeRpcRequestEnvelope,
+} from '@artsum/agenthub-wire';
 import type { RpcMethodName, RpcRequestFor, RpcResponseFor } from '@artsum/agenthub-wire';
 import { getOrCreateDeviceId } from './deviceIdentity';
+import { sessionControlStore } from './sessionControlStore';
 
 export function getAgentHubClientId(): string {
     let platform: string = Platform.OS; // 'ios' | 'android' | 'web'
@@ -23,6 +41,7 @@ export function getAgentHubClientId(): string {
 export interface SyncSocketConfig {
     endpoint: string;
     token: string;
+    resolveToken?: () => Promise<string>;
     deviceId?: string;
     appState?: AppStateStatus;
 }
@@ -34,7 +53,11 @@ export interface SyncSocketState {
 }
 
 export type SyncSocketListener = (state: SyncSocketState) => void;
-export type FileTransferChunkHandler = (data: { transferId: string; metadata?: unknown; bytes?: unknown }) => Promise<void>;
+export type FileTransferChunkHandler = (data: {
+    transferId: string;
+    metadata?: unknown;
+    bytes?: unknown;
+}) => Promise<void>;
 
 const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 
@@ -46,6 +69,7 @@ export type RpcErrorCode =
     | 'REMOTE_ERROR'
     | 'INVALID_REQUEST'
     | 'INVALID_RESPONSE'
+    | 'RESULT_UNKNOWN'
     | 'TRANSPORT_ERROR';
 
 export class RpcError extends Error {
@@ -101,8 +125,11 @@ async function withCallerAbort<T>(method: string, operation: Promise<T>, signal?
 
 function transportError(method: string, error: unknown): RpcError {
     if (error instanceof RpcError) return error;
-    const message = error instanceof Error ? error.message : 'RPC transport failed';
-    const code = /timeout/i.test(message) ? 'TIMEOUT' : 'TRANSPORT_ERROR';
+    const message =
+        typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+            ? error.message
+            : 'RPC transport failed';
+    const code = /timeout|timed\s*out/i.test(message) ? 'TIMEOUT' : 'TRANSPORT_ERROR';
     return new RpcError(code, method, message, error);
 }
 
@@ -111,7 +138,6 @@ function transportError(method: string, error: unknown): RpcError {
 //
 
 class ApiSocket {
-
     // State
     private socket: Socket | null = null;
     private config: SyncSocketConfig | null = null;
@@ -154,24 +180,41 @@ class ApiSocket {
 
         this.updateStatus('connecting');
 
-        this.socket = io(this.config.endpoint, {
+        const config = this.config;
+        this.socket = io(config.endpoint, {
             path: '/v1/updates',
             // Socket.IO invokes an auth callback for every initial connection
             // and reconnect. Reading appState here prevents a socket that first
             // connected in the foreground from continuing to claim `active`
             // after the app was backgrounded and the transport reconnects.
-            auth: (callback) => callback({
-                token: this.config!.token,
-                deviceId: this.config!.deviceId ?? getOrCreateDeviceId(),
-                clientType: 'user-scoped' as const,
-                appState: this.appState,
-                agenthubClient: getAgentHubClientId(),
-            }),
+            auth: async (callback) => {
+                const socket = this.socket;
+                if (this.config !== config || !socket) return;
+                if (config.resolveToken) {
+                    try {
+                        const token = await config.resolveToken();
+                        if (this.config !== config || this.socket !== socket) return;
+                        config.token = token;
+                    } catch {
+                        // A transient HTTP failure should not wedge Socket.IO's auth
+                        // callback. The rejected socket will retry and request a fresh
+                        // token again once the network is available.
+                    }
+                }
+                if (this.config !== config || this.socket !== socket) return;
+                callback({
+                    token: config.token,
+                    deviceId: config.deviceId ?? getOrCreateDeviceId(),
+                    clientType: 'user-scoped' as const,
+                    appState: this.appState,
+                    agenthubClient: getAgentHubClientId(),
+                });
+            },
             transports: ['websocket'],
             reconnection: true,
             reconnectionDelay: 1000,
             reconnectionDelayMax: 5000,
-            reconnectionAttempts: Infinity
+            reconnectionAttempts: Infinity,
         });
 
         this.setupEventHandlers();
@@ -244,6 +287,22 @@ class ApiSocket {
         };
     }
 
+    private async refreshSessionControl(sessionId: string): Promise<void> {
+        const socket = this.socket;
+        if (!socket) return;
+        try {
+            const value = await socket.timeout(2_500).emitWithAck('session-control-get', { sessionId });
+            // Missing epochs are never accepted as compatibility authorization.
+            if (this.socket !== socket || typeof value?.controlEpoch !== 'number') return;
+            const parsed = SessionControlResponseSchema.safeParse(value);
+            if (parsed.success && parsed.data.result === 'state' && parsed.data.sessionId === sessionId) {
+                sessionControlStore.getState().apply(parsed.data);
+            }
+        } catch {
+            /* Keep the current state; runner admission still requires authoritative refresh. */
+        }
+    }
+
     /**
      * RPC call for sessions - uses session-specific encryption
      */
@@ -266,7 +325,11 @@ class ApiSocket {
         if (!sessionEncryption) {
             throw new RpcError('ENCRYPTION_UNAVAILABLE', method, `Session encryption not found for ${sessionId}`);
         }
+        if (!getRpcMethodSchema(method)) {
+            throw new RpcError('INVALID_REQUEST', method, `RPC method is not in the authenticated registry: ${method}`);
+        }
         let validatedParams: unknown;
+        let requestSent = false;
         try {
             validatedParams = parseRpcRequest(method, params);
         } catch (error) {
@@ -274,19 +337,68 @@ class ApiSocket {
         }
 
         try {
-            const encryptedParams = await sessionEncryption.encryptRaw(validatedParams);
+            let control: { epoch: number; deviceId: string } | undefined;
+            if (isSessionControlRpcMethod(method)) {
+                if (sessionControlStore.getState().get(sessionId).mode === 'unknown') {
+                    await withCallerAbort(method, this.refreshSessionControl(sessionId), options.signal);
+                }
+                const state = sessionControlStore.getState().get(sessionId);
+                const deviceId = this.config?.deviceId ?? getOrCreateDeviceId();
+                if (state.mode === 'unknown' || state.activeDeviceId !== deviceId) {
+                    throw new RpcError(
+                        'REMOTE_ERROR',
+                        method,
+                        'Session control is unavailable for this device',
+                        undefined,
+                        'CONTROL_DENIED',
+                    );
+                }
+                control = { epoch: state.controlEpoch, deviceId };
+            }
+            const issuedAt = Date.now();
+            const requestId = randomUUID();
+            const encryptedParams = await sessionEncryption.encryptRaw(
+                serializeRpcRequestEnvelope({
+                    scope: sessionId,
+                    control,
+                    method,
+                    requestId,
+                    issuedAt,
+                    expiresAt: issuedAt + RPC_DEFAULT_TTL_MS,
+                    payload: requestFileCompression(method, validatedParams),
+                }),
+            );
             if (options.signal?.aborted) throw abortError(method);
-            const result = await withCallerAbort(method, this.socket.timeout(resolveRpcTimeoutMs(options.timeoutMs)).emitWithAck('rpc-call', {
-                method: `${sessionId}:${method}`,
-                params: encryptedParams,
-            }), options.signal);
+            requestSent = true;
+            const result = await withCallerAbort(
+                method,
+                this.socket.timeout(resolveRpcTimeoutMs(options.timeoutMs)).emitWithAck('rpc-call', {
+                    method: getRpcRoute(sessionId, method),
+                    params: encryptedParams,
+                }),
+                options.signal,
+            );
 
             if (!result.ok) {
                 throw new RpcError('REMOTE_ERROR', method, result.error || 'RPC call failed');
             }
+            if (result.result === RPC_TRANSPORT_RESULT_UNKNOWN) {
+                throw new RpcError('RESULT_UNKNOWN', method, `RPC execution result is unknown: ${method}`);
+            }
             const decrypted = await sessionEncryption.decryptRaw(result.result);
-            const failure = parseRpcFailure(decrypted);
+            let responseEnvelope;
+            try {
+                responseEnvelope = parseRpcResponseEnvelopeWire(decrypted, {
+                    expectedScope: sessionId,
+                    expectedMethod: method,
+                    expectedRequestId: requestId,
+                });
+            } catch (error) {
+                throw new RpcError('INVALID_RESPONSE', method, `Invalid authenticated RPC response: ${method}`, error);
+            }
+            const failure = parseRpcFailure(responseEnvelope.payload);
             if (failure) {
+                if (failure.__rpcError.code === 'CONTROL_DENIED') await this.refreshSessionControl(sessionId);
                 throw new RpcError(
                     'REMOTE_ERROR',
                     method,
@@ -296,21 +408,34 @@ class ApiSocket {
                 );
             }
             try {
-                return parseRpcResponse(method, decrypted) as R;
+                return parseRpcResponse(
+                    method,
+                    unpackFileResponse(method, validatedParams, responseEnvelope.payload),
+                ) as R;
             } catch (error) {
                 throw new RpcError('INVALID_RESPONSE', method, `Invalid RPC response: ${method}`, error);
             }
         } catch (error) {
+            const isAuthenticatedRemoteFailure =
+                error instanceof RpcError && error.code === 'REMOTE_ERROR' && error.remoteCode !== undefined;
+            if (requestSent && isRpcMethodReplayProtected(method) && !isAuthenticatedRemoteFailure) {
+                throw new RpcError(
+                    'RESULT_UNKNOWN',
+                    method,
+                    `RPC may have executed but no authenticated result was received: ${method}`,
+                    error,
+                );
+            }
             throw transportError(method, error);
         }
     }
 
     async sessionRPCAvailable(sessionId: string, method: string): Promise<boolean> {
-        return this.rpcMethodAvailable(`${sessionId}:${method}`);
+        return this.rpcMethodAvailable(getRpcRoute(sessionId, method));
     }
 
     async machineRPCAvailable(machineId: string, method: string): Promise<boolean> {
-        return this.rpcMethodAvailable(`${machineId}:${method}`);
+        return this.rpcMethodAvailable(getRpcRoute(machineId, method));
     }
 
     private async rpcMethodAvailable(method: string): Promise<boolean> {
@@ -342,12 +467,24 @@ class ApiSocket {
     ): Promise<R>;
     async machineRPC<R, A>(machineId: string, method: string, params: A, options: RpcCallOptions = {}): Promise<R> {
         if (options.signal?.aborted) throw abortError(method);
-        if (!this.socket) throw new RpcError('NOT_CONNECTED', method, 'Socket not connected');
+        const socket = this.socket;
+        if (!socket || socket.connected === false) throw new RpcError('NOT_CONNECTED', method, 'Socket not connected');
+        const connectionId = socket.id;
+        const assertConnected = () => {
+            if (options.signal?.aborted) throw abortError(method);
+            if (this.socket !== socket || socket.connected === false || socket.id !== connectionId) {
+                throw new RpcError('NOT_CONNECTED', method, 'Connection changed before dispatch');
+            }
+        };
         const machineEncryption = this.encryption!.getMachineEncryption(machineId);
         if (!machineEncryption) {
             throw new RpcError('ENCRYPTION_UNAVAILABLE', method, `Machine encryption not found for ${machineId}`);
         }
+        if (!getRpcMethodSchema(method)) {
+            throw new RpcError('INVALID_REQUEST', method, `RPC method is not in the authenticated registry: ${method}`);
+        }
         let validatedParams: unknown;
+        let requestSent = false;
         try {
             validatedParams = parseRpcRequest(method, params);
         } catch (error) {
@@ -355,17 +492,60 @@ class ApiSocket {
         }
 
         try {
-            const encryptedParams = await machineEncryption.encryptRaw(validatedParams);
-            if (options.signal?.aborted) throw abortError(method);
-            const result = await withCallerAbort(method, this.socket.timeout(resolveRpcTimeoutMs(options.timeoutMs)).emitWithAck('rpc-call', {
-                method: `${machineId}:${method}`,
-                params: encryptedParams,
-            }), options.signal);
+            const issuedAt = Date.now();
+            const requestId = randomUUID();
+            const encryptedParams = await machineEncryption.encryptRaw(
+                serializeRpcRequestEnvelope({
+                    scope: machineId,
+                    method,
+                    requestId,
+                    issuedAt,
+                    expiresAt: issuedAt + RPC_DEFAULT_TTL_MS,
+                    payload: requestFileCompression(method, validatedParams),
+                }),
+            );
+            assertConnected();
+            const spawn = method === 'spawn-agenthub-session' || method === 'desktop-session-claim';
+            if (spawn) {
+                const available = await withCallerAbort(
+                    method,
+                    this.machineRPCAvailable(machineId, method),
+                    options.signal,
+                );
+                assertConnected();
+                if (!available) throw new RpcError('NOT_CONNECTED', method, 'Session launcher unavailable');
+            }
+            const timeout =
+                isRunnerLaunchRpc(method) && options.timeoutMs === undefined
+                    ? RPC_LAUNCH_CLIENT_MS
+                    : resolveRpcTimeoutMs(options.timeoutMs);
+            requestSent = true;
+            const result = await withCallerAbort(
+                method,
+                socket.timeout(timeout).emitWithAck('rpc-call', {
+                    method: getRpcRoute(machineId, method),
+                    params: encryptedParams,
+                }),
+                options.signal,
+            );
             if (!result.ok) {
                 throw new RpcError('REMOTE_ERROR', method, result.error || 'RPC call failed');
             }
+            if (result.result === RPC_TRANSPORT_RESULT_UNKNOWN) {
+                throw new RpcError('RESULT_UNKNOWN', method, `RPC execution result is unknown: ${method}`);
+            }
             const decrypted = await machineEncryption.decryptRaw(result.result);
-            const failure = parseRpcFailure(decrypted);
+            let responseEnvelope;
+            try {
+                responseEnvelope = parseRpcResponseEnvelopeWire(decrypted, {
+                    expectedScope: machineId,
+                    expectedMethod: method,
+                    expectedRequestId: requestId,
+                });
+            } catch (error) {
+                throw new RpcError('INVALID_RESPONSE', method, `Invalid authenticated RPC response: ${method}`, error);
+            }
+            const failure = parseRpcFailure(responseEnvelope.payload);
             if (failure) {
                 throw new RpcError(
                     'REMOTE_ERROR',
@@ -376,11 +556,24 @@ class ApiSocket {
                 );
             }
             try {
-                return parseRpcResponse(method, decrypted) as R;
+                return parseRpcResponse(
+                    method,
+                    unpackFileResponse(method, validatedParams, responseEnvelope.payload),
+                ) as R;
             } catch (error) {
                 throw new RpcError('INVALID_RESPONSE', method, `Invalid RPC response: ${method}`, error);
             }
         } catch (error) {
+            const isAuthenticatedRemoteFailure =
+                error instanceof RpcError && error.code === 'REMOTE_ERROR' && error.remoteCode !== undefined;
+            if (requestSent && isRpcMethodReplayProtected(method) && !isAuthenticatedRemoteFailure) {
+                throw new RpcError(
+                    'RESULT_UNKNOWN',
+                    method,
+                    `RPC may have executed but no authenticated result was received: ${method}`,
+                    error,
+                );
+            }
             throw transportError(method, error);
         }
     }
@@ -434,7 +627,7 @@ class ApiSocket {
     private updateStatus(status: 'disconnected' | 'connecting' | 'connected' | 'error') {
         if (this.currentStatus !== status) {
             this.currentStatus = status;
-            this.statusListeners.forEach(listener => listener(status));
+            this.statusListeners.forEach((listener) => listener(status));
         }
     }
 
@@ -452,7 +645,7 @@ class ApiSocket {
             // cannot rely on stale auth metadata from the previous connection.
             this.socket?.emit('app-state', { state: this.appState });
             if (!this.socket?.recovered) {
-                this.reconnectedListeners.forEach(listener => listener());
+                this.reconnectedListeners.forEach((listener) => listener());
             }
         });
 

@@ -71,3 +71,20 @@ describe('filePreviewFallback', () => {
         });
     });
 });
+
+it('joins short padded reads without corrupting base64 and stops on a changed file', async () => {
+    const read = vi.fn().mockResolvedValueOnce({ success: true, content: 'YQ==', offset: 0, bytesRead: 1, totalSize: 3, truncated: true })
+        .mockResolvedValueOnce({ success: true, content: 'YmM=', offset: 1, bytesRead: 2, totalSize: 3, truncated: false });
+    expect((await readSessionFileBase64ContentInChunks('s', 'a', 3, read)).content).toBe('YWJj');
+    read.mockResolvedValueOnce({ success: true, content: 'YQ==', offset: 1, bytesRead: 1, totalSize: 1 });
+    await expect(readSessionFileBase64ContentInChunks('s', 'a', 3, read)).rejects.toThrow();
+});
+
+it('cancels even when the last file read resolves after abort', async () => {
+    const abort = new AbortController();
+    const read = async () => {
+        abort.abort();
+        return { success: true, content: 'YQ==', totalSize: 1 };
+    };
+    await expect(readSessionFileBase64ContentInChunks('s', 'a', 1, read, abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+});

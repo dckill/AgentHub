@@ -16,3 +16,22 @@ describe('agentTypes', () => {
         expect(coerceSupportedClientAgent(null)).toBe('claude');
     });
 });
+
+it('reads a historical message as text without making its provider launchable', async () => {
+    const { normalizeRawMessage, RawRecordSchema } = await import('./typesRaw');
+    const { parseRpcRequest } = await import('@artsum/agenthub-wire');
+    const provider = 'opencode';
+    const record = RawRecordSchema.parse({
+        role: 'agent',
+        content: {
+            type: 'acp',
+            provider,
+            data: { type: 'message', message: 'archived text' },
+        },
+    });
+    expect(normalizeRawMessage('id', null, 1, record)?.content).toMatchObject([
+        { type: 'text', text: 'archived text' },
+    ]);
+    expect(isSupportedClientAgent(provider)).toBe(false);
+    expect(() => parseRpcRequest('spawn-agenthub-session', { directory: '/tmp', agent: provider })).toThrow();
+});

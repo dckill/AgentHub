@@ -20,7 +20,7 @@ export function buildCodexNotification(method: string, params?: unknown): JsonRp
 }
 
 /** Build the success response sent to an app-server request. */
-export function buildCodexResponse(id: number, result?: unknown): JsonRpcResponse {
+export function buildCodexResponse(id: number | string, result?: unknown): JsonRpcResponse {
     return {
         jsonrpc: '2.0',
         id,

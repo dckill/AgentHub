@@ -49,7 +49,7 @@ describe('AgentHub composer visuals', () => {
             gradientColors: ['rgba(247, 250, 251, 0.32)', 'rgba(157, 169, 176, 0.20)', 'rgba(80, 92, 100, 0.24)'],
             highlightColor: 'rgba(255, 255, 255, 0.18)',
             secondaryHighlightColor: 'rgba(255, 255, 255, 0.080)',
-            shadowOpacity: 0.20,
+            shadowOpacity: 0.2,
             elevation: 2,
         });
 
@@ -151,31 +151,16 @@ describe('AgentHub composer visuals', () => {
         });
     });
 
-    it('uses solid raised surfaces for composer popover overlays', () => {
-        expect(getComposerOverlayVisuals(darkTheme)).toEqual({
-            backgroundColor: '#05090A',
-            borderColor: 'rgba(226, 238, 243, 0.22)',
-            backgroundGradientColors: ['rgba(255, 255, 255, 0.026)', 'rgba(5, 9, 10, 0.98)', 'rgba(0, 0, 0, 0.24)'],
-            innerRimColor: 'rgba(0, 0, 0, 0.34)',
-            topHighlightColor: 'transparent',
-            cornerGlowColor: 'transparent',
-            bottomShadeColor: 'rgba(0, 0, 0, 0.34)',
-            shadowColor: darkTheme.colors.glass.shadow,
-            shadowOpacity: 0.38,
-            shadowRadius: 30,
-            shadowOffset: { width: 0, height: 18 },
-        });
-
-        expect(getComposerOverlayVisuals(lightTheme)).toMatchObject({
-            backgroundColor: '#FFFDF8',
-            backgroundGradientColors: ['rgba(255, 255, 255, 0.78)', '#FFFDF8', 'rgba(217, 144, 18, 0.026)'],
-            innerRimColor: 'rgba(255, 255, 255, 0.52)',
-            cornerGlowColor: 'rgba(255, 255, 255, 0.34)',
-            bottomShadeColor: 'rgba(70, 48, 16, 0.032)',
-            shadowOpacity: 0.16,
-            shadowRadius: 20,
-            shadowOffset: { width: 0, height: 12 },
-        });
+    it('keeps overlays opaque with neutral borders and no shadow or gradient layers', () => {
+        for (const theme of [lightTheme, darkTheme]) {
+            const palette = getComposerOverlayVisuals(theme);
+            expect(palette.backgroundColor).toBe(theme.dark ? '#151A1D' : '#FFFFFF');
+            expect(palette).not.toHaveProperty('bottomShadeColor');
+            expect(palette).not.toHaveProperty('backgroundGradientColors');
+            expect(palette).not.toHaveProperty('shadowColor');
+            expect(palette.borderColor).not.toBe(palette.backgroundColor);
+            expect(palette.pressed).not.toBe(theme.colors.surfacePressed);
+        }
     });
 
     it('preserves the original composer action sizing and send spacing', () => {

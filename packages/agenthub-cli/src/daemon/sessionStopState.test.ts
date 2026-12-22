@@ -34,3 +34,11 @@ describe('daemon session stop state', () => {
     expect(registry.get('session-timeout')).toBeUndefined();
   });
 });
+
+it('evicts old stop results even when the old session is never queried again', () => {
+  let now = 0;
+  const registry = new SessionStopStateRegistry({ retentionMs: 10, now: () => now });
+  for (; now < 1000; now++) registry.record('s-' + now, 'exited');
+  expect((registry as any).records.size).toBeLessThanOrEqual(10);
+  expect(registry.get('s-999')).toBe('exited');
+});

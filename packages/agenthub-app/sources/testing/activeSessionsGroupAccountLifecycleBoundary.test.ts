@@ -20,14 +20,16 @@ describe('active sessions group account lifecycle boundary', () => {
             'const [hidingProject, performHideProject]',
             'const handleResetCustomization',
         );
-        const ignoreOfficial = sectionBetween(
-            'const [ignoringOfficial, performIgnoreOfficial]',
-            'const handlePress',
-        );
+        const sheet = readFileSync(join(__dirname, '..', 'components', 'DesktopSessionsSheet.tsx'), 'utf8');
+        expect(sheet).toContain('sync.getAccountGeneration() === generation');
+        expect(sheet).toContain('running.current || !isCurrent()');
+        expect(sheet).toContain('await onHide(selected)');
 
-        for (const section of [endProject, hideProject, ignoreOfficial]) {
+        for (const section of [endProject, hideProject]) {
             expect(section).toContain('const generation = sync.getAccountGeneration();');
-            expect(section).toContain('const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;');
+            expect(section).toContain(
+                'const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;',
+            );
             expect(section).toContain('if (!confirmed || !isCurrent())');
         }
     });

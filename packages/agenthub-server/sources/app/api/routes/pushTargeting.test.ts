@@ -27,3 +27,11 @@ describe('push target filtering', () => {
             .toEqual([targets[0], targets[2]]);
     });
 });
+
+it('sends once per rotated device and retains installations without an identity', () => {
+    const rotated = { ...targets[1], token: 'new', updatedAt: 5 };
+    for (const entries of [[...targets, rotated], [rotated, ...targets]]) {
+        expect(filterPushTargetsForActiveDevice(entries, null).map(item => item.token).sort())
+            .toEqual(['new', 'token-legacy', 'token-observer']);
+    }
+});

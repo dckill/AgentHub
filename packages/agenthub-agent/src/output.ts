@@ -1,3 +1,4 @@
+import { NativeRuntimeSchema } from '@artsum/agenthub-wire';
 import type { DecryptedMachine, DecryptedSession, DecryptedMessage } from './api';
 
 // --- Types ---
@@ -167,7 +168,18 @@ export function formatSessionStatus(session: DecryptedSession): string {
     if (state) {
         const requests = state.requests != null && typeof state.requests === 'object' ? Object.keys(state.requests).length : 0;
         const busy = state.controlledByUser === true || requests > 0;
-        const agentStatus = busy ? 'busy' : 'idle';
+        const runtime = NativeRuntimeSchema.safeParse(state.native);
+        const agentStatus = busy ? 'busy' : runtime.success ? runtime.data.phase : 'idle';
+        if (runtime.success) {
+            const { tasks, queue, delegation, delivery } = runtime.data;
+            for (const task of tasks) lines.push(`- Task ${toMarkdownInline(task.id)} · ${task.status} · ${toMarkdownInline(task.title)}`);
+            if (queue) lines.push(`- Native queue: ${queue.length}`);
+            if (delivery) lines.push(`- Delivery: ${delivery.status}`);
+            if (delegation) {
+                lines.push(`- Codex review: ${delegation.status} · ${delegation.taskId} · ${delegation.baseCommit}`);
+                if (delegation.report) lines.push(toMarkdownInline(delegation.report.summary));
+            }
+        }
         lines.push(`- Agent: ${agentStatus}`);
         if (requests > 0) {
             lines.push(`- Pending Requests: ${requests}`);

@@ -34,10 +34,8 @@ export type DisplayItem = TextItem | ToolGroupItem | AgentWorkGroupItem;
 /**
  * The messages array is newest-first for the inverted FlatList.
  *
- * When enabled, intermediate agent work in a turn is collapsed into an
- * AgentWorkGroupItem while the final agent text remains visible. Tool calls
- * that remain outside a work group are collapsed only when adjacent visible
- * tool calls form a run. When disabled, every message passes through.
+ * Keep all conversation text in place. A turn's first tool anchors one
+ * disclosure whose contents update without changing its identity.
  */
 export function useGroupedMessages(
     messages: Message[],
@@ -50,8 +48,27 @@ export function useGroupedMessages(
         grouperRef.current = createIncrementalMessageGrouper();
     }
     return React.useMemo(() => {
-        return grouperRef.current!.group(messages, enabled, { collapseCurrentTurn });
+        return grouperRef.current!.group(withoutLinkedUploads(messages), enabled, { collapseCurrentTurn });
     }, [messages, enabled, collapseCurrentTurn]);
+}
+
+// Join by encrypted blob reference across pagination, never by timestamp or neighboring turn.
+export function withoutLinkedUploads(messages: Message[]) {
+    const linked = new Set<string>();
+    for (const m of messages)
+        if (m.kind === 'user-text') {
+            for (const image of m.meta?.imageReferences ?? []) linked.add(image.ref);
+        }
+    if (!linked.size) return messages;
+    return messages.filter(
+        (m) =>
+            !(
+                m.kind === 'tool-call' &&
+                m.tool.name === 'file' &&
+                m.tool.input?.userAttachment === true &&
+                linked.has(m.tool.input.ref)
+            ),
+    );
 }
 
 export function createIncrementalMessageGrouper() {
@@ -87,18 +104,17 @@ export function createIncrementalMessageGrouper() {
                 const key = userBoundary?.id ?? `open:${segment.at(-1)?.id ?? 'empty'}`;
                 activeKeys.add(key);
                 const cached = cachedTurns.get(key);
-                const unchanged = cached
-                    && cached.collapseCurrentTurn === (index === 0 ? collapseCurrentTurn : true)
-                    && cached.source.length === segment.length
-                    && cached.source.every((message, messageIndex) => message === segment[messageIndex]);
+                const unchanged =
+                    cached &&
+                    cached.collapseCurrentTurn === (index === 0 ? collapseCurrentTurn : true) &&
+                    cached.source.length === segment.length &&
+                    cached.source.every((message, messageIndex) => message === segment[messageIndex]);
                 if (unchanged) {
                     result.push(...cached.display);
                     return;
                 }
                 const display = groupMessagesForDisplay(segment, true, {
-                    collapseCurrentTurn: index === 0
-                        ? collapseCurrentTurn
-                        : true,
+                    collapseCurrentTurn: index === 0 ? collapseCurrentTurn : true,
                 });
                 cachedTurns.set(key, {
                     source: segment,
@@ -121,80 +137,22 @@ export function groupMessagesForDisplay(
     options: { collapseCurrentTurn?: boolean } = {},
 ): DisplayItem[] {
     if (!enabled) {
-        return messages.map((msg) => ({ type: 'message', id: msg.id, message: msg } as TextItem));
+        return messages.map((msg) => ({ type: 'message', id: msg.id, message: msg }) as TextItem);
     }
 
     const collapseCurrentTurn = options.collapseCurrentTurn ?? true;
     const turnOf = getTurnAssignments(messages);
     const workGroups = collectAgentWorkGroups(messages, turnOf, collapseCurrentTurn);
-    const hiddenWorkIndexes = new Set<number>();
-    const workGroupByOldestIndex = new Map<number, AgentWorkGroupItem>();
-
-    for (const group of workGroups) {
-        workGroupByOldestIndex.set(group.oldestIdx, group.item);
-        for (const index of group.hiddenIndexes) {
-            hiddenWorkIndexes.add(index);
-        }
-    }
-
-    const visibleForToolGrouping = (msg: Message, index: number): boolean => {
-        if (hiddenWorkIndexes.has(index)) return false;
-        if (isInvisibleMessage(msg) || isUserAttachment(msg)) return false;
-        if (turnOf[index] === 0 && !collapseCurrentTurn) return false;
-        return msg.kind === 'tool-call';
-    };
-
-    const toolRuns = collectToolRuns(messages, visibleForToolGrouping);
-
-    // Build display items — groups are emitted at their oldest hidden member
-    // so the visual order remains user message → collapsed work → final answer.
+    const cards = new Map(workGroups.map((group) => [group.oldestIdx, group.item]));
+    const grouped = new Set(workGroups.flatMap((group) => group.hiddenIndexes));
     const result: DisplayItem[] = [];
-    for (let i = 0; i < messages.length; i++) {
-        const msg = messages[i];
-
-        if (isInvisibleMessage(msg)) continue;
-
-        if (hiddenWorkIndexes.has(i)) {
-            const workGroup = workGroupByOldestIndex.get(i);
-            if (workGroup) {
-                result.push(workGroup);
-            }
-            continue;
+    messages.forEach((message, index) => {
+        const card = cards.get(index);
+        if (card) result.push(card);
+        if (!grouped.has(index) && !isInvisibleMessage(message)) {
+            result.push({ type: 'message', id: message.id, message });
         }
-
-        if (isUserAttachment(msg)) {
-            result.push({ type: 'message', id: msg.id, message: msg });
-            continue;
-        }
-
-        if (msg.kind === 'tool-call') {
-            const info = toolRuns.get(i);
-            if (info && info.msgs.length > 1 && i === info.oldestIdx) {
-                let hasRunning = false;
-                for (const m of info.msgs) {
-                    if (m.kind === 'tool-call' && m.tool.state === 'running') {
-                        hasRunning = true;
-                        break;
-                    }
-                }
-                const chronologicalMessages = [...info.msgs].reverse();
-                result.push({
-                    type: 'tool-group',
-                    id: `group-${info.msgs[0].id}`,
-                    messages: chronologicalMessages,
-                    hasRunning,
-                    hasPendingPermission: hasPendingPermission(info.msgs),
-                });
-            }
-            if (info && info.msgs.length > 1) {
-                continue;
-            }
-        }
-
-        // Standalone messages (user text, agent text, events)
-        result.push({ type: 'message', id: msg.id, message: msg });
-    }
-
+    });
     return result;
 }
 
@@ -204,7 +162,7 @@ export function groupToolCallsForDisplay(
     options: { groupSingleToolCalls?: boolean } = {},
 ): ToolDisplayItem[] {
     if (!enabled) {
-        return messages.map((msg) => ({ type: 'message', id: msg.id, message: msg } as TextItem));
+        return messages.map((msg) => ({ type: 'message', id: msg.id, message: msg }) as TextItem);
     }
 
     const groupSingleToolCalls = options.groupSingleToolCalls ?? false;
@@ -306,7 +264,11 @@ function collectToolRuns(
     return runsByIndex;
 }
 
-function collectAgentWorkGroups(messages: Message[], turnOf: number[], collapseCurrentTurn: boolean): Array<{
+function collectAgentWorkGroups(
+    messages: Message[],
+    turnOf: number[],
+    collapseCurrentTurn: boolean,
+): Array<{
     item: AgentWorkGroupItem;
     hiddenIndexes: number[];
     oldestIdx: number;
@@ -327,49 +289,41 @@ function collectAgentWorkGroups(messages: Message[], turnOf: number[], collapseC
     }> = [];
 
     for (const [turn, indexes] of segments) {
-        if (turn === 0 && !collapseCurrentTurn) {
-            continue;
-        }
-
-        const completionMarker = indexes
-            .map((index) => messages[index])
-            .find((message) => (
-                message.kind === 'agent-event'
-                && message.event.type === 'ready'
-                && message.meta?.turnStatus === 'completed'
-                && typeof message.meta.finalTextId === 'string'
-            ));
-        const finalTextId = completionMarker?.meta?.finalTextId;
-        if (!finalTextId) continue;
-
-        const visibleAgentIndexes = indexes.filter((index) => {
-            const msg = messages[index];
-            if (msg.kind === 'user-text') return false;
-            if (isInvisibleMessage(msg) || isUserAttachment(msg)) return false;
-            if (isPendingUserAction(msg)) return false;
-            return true;
+        const hiddenIndexes = indexes.filter((index) => {
+            const message = messages[index];
+            return (
+                message.kind === 'tool-call' &&
+                !isInvisibleMessage(message) &&
+                !isUserAttachment(message) &&
+                !isPendingUserAction(message) &&
+                message.tool.permission?.status !== 'pending' &&
+                !['TodoWrite', 'TodoRead', 'UpdatePlan', 'CodexPlan'].includes(message.tool.name)
+            );
         });
+        if (!hiddenIndexes.length) continue;
 
-        const finalTextIndex = visibleAgentIndexes.find((index) => (
-            messages[index].kind === 'agent-text' && messages[index].id === finalTextId
-        ));
-        if (finalTextIndex === undefined) continue;
-
-        const hiddenIndexes = visibleAgentIndexes.filter((index) => index > finalTextIndex);
-        if (hiddenIndexes.length === 0) continue;
-
-        const oldestIdx = Math.max(...hiddenIndexes);
+        const oldestIdx = hiddenIndexes[hiddenIndexes.length - 1];
         const hiddenMessages = hiddenIndexes.map((index) => messages[index]);
-        const startedAt = Math.min(...hiddenMessages.map((msg) => msg.createdAt));
-        const completedAt = completionMarker.createdAt;
-        const hasRunning = hiddenMessages.some((msg) => msg.kind === 'tool-call' && msg.tool.state === 'running');
+        const startedAt = messages[oldestIdx].createdAt;
+        const boundary = messages[indexes[indexes.length - 1]];
+        const terminal = indexes
+            .map((index) => messages[index])
+            .find(
+                (message) =>
+                    message.kind === 'agent-event' && message.event.type === 'ready' && message.meta?.turnStatus,
+            );
+        const isActive = !terminal && turn === 0 && !collapseCurrentTurn;
+        const hasRunning =
+            isActive &&
+            hiddenMessages.some((message) => message.kind === 'tool-call' && message.tool.state === 'running');
+        const completedAt = terminal?.createdAt ?? (isActive ? null : hiddenMessages[0].createdAt);
 
         groups.push({
             hiddenIndexes,
             oldestIdx,
             item: {
                 type: 'agent-work-group',
-                id: `work-${completionMarker.id}`,
+                id: `work-${boundary.id}`,
                 messages: hiddenMessages,
                 hasRunning,
                 hasPendingPermission: hasPendingPermission(hiddenMessages),
@@ -406,26 +360,14 @@ function isUserAttachment(msg: Message): boolean {
 }
 
 function hasPendingPermission(messages: Message[]): boolean {
-    return messages.some((msg) => (
-        msg.kind === 'tool-call'
-        && msg.tool.permission?.status === 'pending'
-    ));
+    return messages.some((msg) => msg.kind === 'tool-call' && msg.tool.permission?.status === 'pending');
 }
 
 function isPendingUserAction(message: Message): boolean {
-    return message.kind === 'tool-call'
-        && message.tool.name === 'AskUserQuestion'
-        && message.tool.state === 'running';
+    return message.kind === 'tool-call' && message.tool.name === 'AskUserQuestion' && message.tool.state === 'running';
 }
 
-const FILE_EDIT_TOOLS = new Set([
-    'Edit',
-    'MultiEdit',
-    'Write',
-    'CodexPatch',
-    'edit',
-    'NotebookEdit',
-]);
+const FILE_EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'CodexPatch', 'edit', 'NotebookEdit']);
 
 export type AgentWorkSummary = {
     toolCount: number;
@@ -473,13 +415,14 @@ export function formatAgentWorkSummaryLabel(summary: AgentWorkSummary, duration:
 }
 
 function getEditedPaths(input: any): string[] {
-    const directPath = typeof input?.file_path === 'string'
-        ? input.file_path
-        : typeof input?.notebook_path === 'string'
-            ? input.notebook_path
-        : typeof input?.path === 'string'
-            ? input.path
-            : null;
+    const directPath =
+        typeof input?.file_path === 'string'
+            ? input.file_path
+            : typeof input?.notebook_path === 'string'
+              ? input.notebook_path
+              : typeof input?.path === 'string'
+                ? input.path
+                : null;
     if (directPath?.trim()) return [directPath.trim()];
 
     const changes = input?.changes ?? input?.fileChanges;
@@ -498,14 +441,27 @@ function getEditedPaths(input: any): string[] {
 
 // Tool name → category mapping for summary generation
 const TOOL_CATEGORIES: Record<string, string> = {
-    Edit: 'edit', MultiEdit: 'edit', Write: 'edit',
-    CodexPatch: 'edit', edit: 'edit', NotebookEdit: 'edit',
-    Read: 'read', read: 'read', NotebookRead: 'read',
-    Bash: 'terminal', CodexBash: 'terminal',
-    shell: 'terminal', execute: 'terminal',
-    Grep: 'search', Glob: 'search', LS: 'search', search: 'search', WebSearch: 'search',
+    Edit: 'edit',
+    MultiEdit: 'edit',
+    Write: 'edit',
+    CodexPatch: 'edit',
+    edit: 'edit',
+    NotebookEdit: 'edit',
+    Read: 'read',
+    read: 'read',
+    NotebookRead: 'read',
+    Bash: 'terminal',
+    CodexBash: 'terminal',
+    shell: 'terminal',
+    execute: 'terminal',
+    Grep: 'search',
+    Glob: 'search',
+    LS: 'search',
+    search: 'search',
+    WebSearch: 'search',
     WebFetch: 'web',
-    Task: 'task', Agent: 'task',
+    Task: 'task',
+    Agent: 'task',
 };
 
 /** Generate a human-readable summary of tools in a group */

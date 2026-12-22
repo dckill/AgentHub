@@ -23,8 +23,9 @@ import { uninstall } from './daemon/uninstall'
 import { ApiClient } from './api/api'
 import { runDoctorCommand, runDoctorDaemon } from './ui/doctor'
 import { listDaemonSessions, stopDaemonSessionDetailed } from './daemon/controlClient'
-import { handleAuthCommand } from './commands/auth'
+import { handleAuthCommand, resolveAuthArgs } from './commands/auth'
 import { handleSandboxCommand } from './commands/sandbox'
+import { isSystemdDaemonInstalled, startSystemdDaemon } from './daemon/systemdSupervisor'
 import { spawnAgentHubCLI } from './utils/spawnAgentHubCLI'
 import { claudeCliPath } from './claude/claudeLocal'
 import { execFileSync } from 'node:child_process'
@@ -33,6 +34,7 @@ import { handleResumeCommand } from '@/resume/handleResumeCommand'
 import { ensureDaemonRunning } from './daemon/ensureDaemonRunning'
 import { handleCodexCommand } from './commands/codexCommand'
 import { ensureBundledTools } from './tools/ensureBundledTools'
+import { runMaintenance, setAutostartPreference } from './daemon/maintenance'
 import { handleUpdateCommand } from './commands/update'
 
 
@@ -54,11 +56,20 @@ import { handleUpdateCommand } from './commands/update'
   // Check if first argument is a subcommand
   const subcommand = args[0]
   
-  // Log which subcommand was detected (for debugging)
-  if (!args.includes('--version')) {
-  }
+  const authArgs = resolveAuthArgs(args)
 
-  if (subcommand === 'doctor') {
+  if (subcommand === 'doctor' || (subcommand === 'daemon' && args[1] === 'repair')) {
+    const repair = subcommand === 'daemon' || args.includes('--fix')
+    if (args.includes('--help') || args.includes('-h')) {
+      console.log('agenthub doctor [--json] [--fix] | agenthub daemon repair [--restart] [--json] | agenthub doctor clean')
+      return
+    }
+    if (repair || args.includes('--json')) {
+      const mode = args.includes('--postinstall') ? 'auto' : !repair ? 'inspect' : args.includes('--restart') ? 'restart' : 'fix'
+      const report = await runMaintenance(mode, args.includes('--json'))
+      if (mode !== 'auto' && report.issues.length) process.exitCode = 1
+      return
+    }
     // Check for clean subcommand
     if (args[1] === 'clean') {
       const result = await killRunawayAgentHubProcesses()
@@ -69,11 +80,12 @@ import { handleUpdateCommand } from './commands/update'
       process.exit(0)
     }
     await runDoctorCommand();
+    await runMaintenance('inspect')
     return;
-  } else if (subcommand === 'auth') {
+  } else if (authArgs !== null) {
     // Handle auth subcommands
     try {
-      await handleAuthCommand(args.slice(1));
+      await handleAuthCommand(authArgs);
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
       if (process.env.DEBUG) {
@@ -184,13 +196,16 @@ import { handleUpdateCommand } from './commands/update'
       return
 
     } else if (daemonSubcommand === 'start') {
-      // Spawn detached daemon process
-      const child = spawnAgentHubCLI(['daemon', 'start-sync'], {
-        detached: true,
-        stdio: 'ignore',
-        env: process.env
-      });
-      child.unref();
+      if (isSystemdDaemonInstalled()) {
+        startSystemdDaemon();
+      } else {
+        const child = spawnAgentHubCLI(['daemon', 'start-sync'], {
+          detached: true,
+          stdio: 'ignore',
+          env: process.env
+        });
+        child.unref();
+      }
 
       // Wait for daemon to write state file (up to 5 seconds)
       let started = false;
@@ -230,6 +245,7 @@ import { handleUpdateCommand } from './commands/update'
     } else if (daemonSubcommand === 'install') {
       try {
         await install()
+        setAutostartPreference(true)
       } catch (error) {
         console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
         process.exit(1)
@@ -237,6 +253,7 @@ import { handleUpdateCommand } from './commands/update'
     } else if (daemonSubcommand === 'uninstall') {
       try {
         await uninstall()
+        setAutostartPreference(false)
       } catch (error) {
         console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')
         process.exit(1)
@@ -256,6 +273,7 @@ ${chalk.bold('Compatibility aliases:')}
   agenthub daemon stop               Stop the daemon (sessions stay alive)
   agenthub daemon status             Show daemon status
   agenthub daemon list               List active sessions
+  agenthub daemon repair             Check and repair user service configuration
   agenthub daemon install            Install auto-start at login (no sudo needed)
   agenthub daemon uninstall          Remove auto-start
 
@@ -375,6 +393,7 @@ ${chalk.bold('AgentHub - Claude Code and Codex workspace')}
 ${chalk.bold('Usage:')}
   agenthub [options]     Start Claude with AgentHub control
   agenthub auth          Manage authentication
+  agenthub login         Sign in and connect this machine (alias for auth login)
   agenthub resume        Resume a previous AgentHub session by AgentHub session ID
   agenthub codex         Start Codex mode
   agenthub sandbox       Configure and manage OS-level sandboxing
@@ -406,9 +425,10 @@ ${chalk.bold('Examples:')}
                             Use bun instead of node to spawn Claude Code
   agenthub --claude-env ANTHROPIC_BASE_URL=http://127.0.0.1:3456
                            Use a custom API endpoint (e.g., claude-code-router)
-  agenthub auth login --force
-                            Authenticate
+  agenthub auth login      Sign in or renew credentials
   agenthub doctor          Run diagnostics
+  agenthub doctor --fix    Repair safe local service issues
+  agenthub update          Update CLI and verify startup
 
 ${chalk.bold('AgentHub supports ALL Claude options!')}
   Use any claude flag with agenthub as you would with claude. Our favorite:
@@ -437,16 +457,11 @@ ${chalk.bold.cyan('Claude Code Options (from `claude --help`):')}
       process.exit(0)
     }
 
-    // Normal flow - auth and machine setup
-    const {
-      credentials
-    } = await authAndSetupMachineIfNeeded();
-    if (options.startedBy !== 'daemon') {
-      await ensureDaemonRunning()
-    }
-
-    // Start the CLI
     try {
+      const { credentials } = await authAndSetupMachineIfNeeded();
+      if (options.startedBy !== 'daemon') {
+        await ensureDaemonRunning()
+      }
       await runClaude(credentials, options);
     } catch (error) {
       console.error(chalk.red('Error:'), error instanceof Error ? error.message : 'Unknown error')

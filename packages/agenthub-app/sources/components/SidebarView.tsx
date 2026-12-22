@@ -1,6 +1,6 @@
-import { useSocketStatus, useSettings } from '@/sync/storage';
+import { useSocketStatus } from '@/sync/storage';
 import * as React from 'react';
-import { Text, View, Pressable, useWindowDimensions } from 'react-native';
+import { Text, View, Pressable, Platform, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from '@/utils/responsive';
@@ -9,7 +9,9 @@ import { StatusDot } from './StatusDot';
 import { MainView } from './MainView';
 import { Image } from 'expo-image';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
-import { t } from '@/text';
+import { getCurrentLanguage, t } from '@/text';
+import { useAuth } from '@/auth/AuthContext';
+import { Modal } from '@/modal';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { isTauri } from '@/utils/isTauri';
 import { getAccessibleActionProps } from './accessibilityProps';
@@ -39,14 +41,6 @@ const stylesheet = StyleSheet.create((theme, runtime) => ({
     logo: {
         height: 24,
         width: 24,
-    },
-    titleContainer: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        flexDirection: 'column',
-        alignItems: 'center',
-        pointerEvents: 'none',
     },
     titleContainerLeft: {
         flex: 1,
@@ -154,7 +148,6 @@ export const SidebarView = React.memo(() => {
     const router = useRouter();
     const headerHeight = useHeaderHeight();
     const socketStatus = useSocketStatus();
-    const settings = useSettings();
     const { visible: shortcutHintsVisible } = useShortcutHints();
 
     // Compute connection status once per render (theme-reactive, no stale memoization)
@@ -166,48 +159,39 @@ export const SidebarView = React.memo(() => {
                     color: styles.statusConnected.color,
                     isPulsing: false,
                     text: t('status.connected'),
-                    textColor: theme.colors.textSecondary
+                    textColor: theme.colors.textSecondary,
                 };
             case 'connecting':
                 return {
                     color: styles.statusConnecting.color,
                     isPulsing: true,
                     text: t('status.connecting'),
-                    textColor: styles.statusConnecting.color
+                    textColor: styles.statusConnecting.color,
                 };
             case 'disconnected':
                 return {
                     color: styles.statusDisconnected.color,
                     isPulsing: false,
                     text: t('status.disconnected'),
-                    textColor: styles.statusDisconnected.color
+                    textColor: styles.statusDisconnected.color,
                 };
             case 'error':
                 return {
                     color: styles.statusError.color,
                     isPulsing: false,
                     text: t('status.error'),
-                    textColor: styles.statusError.color
+                    textColor: styles.statusError.color,
                 };
             default:
                 return {
                     color: styles.statusDefault.color,
                     isPulsing: false,
                     text: '',
-                    textColor: styles.statusDefault.color
+                    textColor: styles.statusDefault.color,
                 };
         }
     })();
 
-    // Calculate sidebar width and determine title positioning
-    // Uses same formula as SidebarNavigator.tsx:18 for consistency
-    const { width: windowWidth } = useWindowDimensions();
-    const sidebarWidth = Math.min(Math.max(Math.floor(windowWidth * 0.3), 250), 360);
-    // With experiments: 5 icons (184px total), threshold 408px > max 360px → always left-justify
-    // Without experiments: 4 icons (144px total), threshold 368px → left-justify below ~370px
-    const shouldLeftJustify = settings.experiments || sidebarWidth < 370;
-
-    // Title content used in both centered and left-justified modes (DRY)
     const titleContent = (
         <>
             <Text style={styles.titleText}>{t('sidebar.sessionsTitle')}</Text>
@@ -228,6 +212,20 @@ export const SidebarView = React.memo(() => {
     );
 
     const inTauri = isTauri();
+    const { logout } = useAuth();
+    const { width, height } = useWindowDimensions();
+    const chinese = getCurrentLanguage().startsWith('zh');
+    const logoutTitle = chinese ? '退出当前浏览器' : 'Sign out of this browser';
+    const signOut = async () => {
+        const confirmed = await Modal.confirm(
+            logoutTitle,
+            chinese
+                ? '这会清除当前浏览器的登录信息，不影响手机和其他设备。'
+                : 'Clear this browser’s login without signing out your phone or other devices.',
+            { confirmText: logoutTitle, cancelText: t('common.cancel'), destructive: true },
+        );
+        if (confirmed) await logout();
+    };
     return (
         <>
             <View
@@ -242,25 +240,22 @@ export const SidebarView = React.memo(() => {
                     {!inTauri && (
                         <View style={styles.logoContainer}>
                             <Image
-                                source={theme.dark ? require('@/assets/images/agenthub-logo-light.png') : require('@/assets/images/agenthub-logo-dark.png')}
+                                source={
+                                    theme.dark
+                                        ? require('@/assets/images/agenthub-logo-light.png')
+                                        : require('@/assets/images/agenthub-logo-dark.png')
+                                }
                                 contentFit="contain"
-                                accessibilityLabel="AgentHub"
+                                accessibilityLabel={t('sidebar.sessionsTitle')}
                                 style={[styles.logo, { height: 24, width: 24 }]}
                             />
                         </View>
                     )}
 
-                    {!inTauri && shouldLeftJustify && (
-                        <View style={styles.titleContainerLeft}>
-                            {titleContent}
-                        </View>
-                    )}
+                    {!inTauri && <View style={styles.titleContainerLeft}>{titleContent}</View>}
 
                     {/* Navigation icons — opt out of Tauri drag so Pressables remain clickable */}
-                    <View
-                        style={styles.rightContainer}
-                        {...(inTauri ? { dataSet: { tauriDragRegion: 'false' } } : {})}
-                    >
+                    <View style={styles.rightContainer} {...(inTauri ? { dataSet: { tauriDragRegion: 'false' } } : {})}>
                         <Pressable
                             {...getAccessibleActionProps(t('tabs.machines'))}
                             onPress={() => router.push('/machines')}
@@ -278,16 +273,19 @@ export const SidebarView = React.memo(() => {
                             <Ionicons name="settings-outline" size={24} color={theme.colors.header.tint} />
                             <ShortcutHintBadge shortcutKey="," style={styles.navShortcutBadge} />
                         </Pressable>
+                        {Platform.OS === 'web' && !inTauri && width > height && width >= 1050 && (
+                            <Pressable
+                                {...getAccessibleActionProps(logoutTitle)}
+                                onPress={signOut}
+                                style={styles.navButton}
+                            >
+                                <Ionicons name="log-out-outline" size={24} color={theme.colors.header.tint} />
+                            </Pressable>
+                        )}
                     </View>
-
-                    {!inTauri && !shouldLeftJustify && (
-                        <View style={styles.titleContainer}>
-                            {titleContent}
-                        </View>
-                    )}
                 </View>
                 <MainView variant="sidebar" />
             </View>
         </>
-    )
+    );
 });

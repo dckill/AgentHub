@@ -50,7 +50,7 @@ const stylesheet = StyleSheet.create((theme) => ({
     },
 }));
 
-export const SessionsListWrapper = React.memo(() => {
+export const SessionsListWrapper = React.memo(({ active = true }: { active?: boolean }) => {
     const { theme } = useUnistyles();
     const projectListViewData = useProjectListViewData();
     const styles = stylesheet;
@@ -58,7 +58,9 @@ export const SessionsListWrapper = React.memo(() => {
     if (projectListViewData === null) {
         return (
             <View role="main" style={styles.container}>
-                <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>{t('tabs.sessions')}</Text>
+                <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>
+                    {t('tabs.sessions')}
+                </Text>
                 <View style={styles.loadingContainerWrapper}>
                     <View
                         role="status"
@@ -77,7 +79,9 @@ export const SessionsListWrapper = React.memo(() => {
     if (projectListViewData.length === 0) {
         return (
             <View role="main" style={styles.container}>
-                <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>{t('tabs.sessions')}</Text>
+                <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>
+                    {t('tabs.sessions')}
+                </Text>
                 <View style={styles.emptyStateContainer}>
                     <View style={styles.emptyStateContentContainer}>
                         <EmptyMainScreen />
@@ -89,8 +93,10 @@ export const SessionsListWrapper = React.memo(() => {
 
     return (
         <View role="main" style={styles.container}>
-            <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>{t('tabs.sessions')}</Text>
-            <SessionsList />
+            <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>
+                {t('tabs.sessions')}
+            </Text>
+            <SessionsList active={active} />
         </View>
     );
 });

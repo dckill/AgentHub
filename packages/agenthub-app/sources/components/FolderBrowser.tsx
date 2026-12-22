@@ -37,11 +37,15 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
     const [isLoading, setIsLoading] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [showHidden, setShowHidden] = React.useState(false);
-    const [cache] = React.useState(new Map<string, DirectoryEntry[]>());
+    const cache = React.useMemo(() => new Map<string, DirectoryEntry[]>(), [machineId]);
+    const requestId = React.useRef(0);
+    const lastRequested = React.useRef(startPath);
 
     const loadDirectory = React.useCallback((path: string) => {
+        lastRequested.current = path;
+        const ticket = ++requestId.current;
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        const isCurrent = () => requestId.current === ticket && generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
         setIsLoading(true);
         setError(null);
@@ -66,7 +70,10 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
     }, [machineId, cache]);
 
     React.useEffect(() => {
+        setEntries([]);
+        setCurrentPath(startPath);
         loadDirectory(startPath);
+        return () => { requestId.current++; };
     }, [startPath, loadDirectory]);
 
     React.useEffect(() => {
@@ -74,24 +81,14 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
     }, [currentPath, onCurrentPathChange]);
 
     const navigateTo = React.useCallback((path: string) => {
-        if (cache.has(path)) {
-            setEntries(cache.get(path)!);
+        const cached = cache.get(path);
+        if (cached) {
+            setEntries(cached);
             setCurrentPath(path);
-            setError(null);
-        } else {
-            loadDirectory(path);
         }
+        loadDirectory(path);
     }, [cache, loadDirectory]);
-
-    const navigateToBreadcrumb = React.useCallback((path: string) => {
-        if (cache.has(path)) {
-            setEntries(cache.get(path)!);
-            setCurrentPath(path);
-            setError(null);
-        } else {
-            loadDirectory(path);
-        }
-    }, [cache, loadDirectory]);
+    const navigateToBreadcrumb = navigateTo;
 
     const parentDirectory = React.useMemo(() => getParentDirectory(currentPath), [currentPath]);
     const navigateToParentDirectory = React.useCallback(() => {
@@ -99,19 +96,12 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
         navigateTo(parentDirectory);
     }, [navigateTo, parentDirectory]);
 
-    const handleRecentPress = React.useCallback((path: string) => {
-        if (cache.has(path)) {
-            setEntries(cache.get(path)!);
-            setCurrentPath(path);
-            setError(null);
-        } else {
-            loadDirectory(path);
-        }
-    }, [cache, loadDirectory]);
+    const handleRecentPress = navigateTo;
 
     const handleCreateFolder = React.useCallback(async () => {
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        const ticket = requestId.current;
+        const isCurrent = () => ticket === requestId.current && generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
         const name = await Modal.prompt(
             t('newSession.newFolder'),
@@ -119,6 +109,10 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
             { placeholder: t('newSession.newFolderName'), cancelText: t('common.cancel'), confirmText: t('common.create') }
         );
         if (!isCurrent() || !name?.trim()) return;
+        if (name.trim() === '.' || name.trim() === '..' || /[\\/\0]/.test(name)) {
+            Modal.alert(t('newSession.createFolderError'), t('newSession.newFolderName'));
+            return;
+        }
         const newPath = currentPath === '/' ? `/${name.trim()}` : `${currentPath}/${name.trim()}`;
         const result = await runSessionActionRequest({
             isCurrent,
@@ -261,6 +255,8 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
                     <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={t('newSession.newFolder')}
+                        disabled={isLoading || !!error}
+                        accessibilityState={{ disabled: isLoading || !!error }}
                         onPress={handleCreateFolder}
                         style={({ pressed }) => [
                             styles.controlButton,
@@ -323,6 +319,11 @@ export const FolderBrowser = React.memo<FolderBrowserProps>(({
                     <Text style={[styles.errorText, { color: theme.colors.textSecondary }]}>
                         {error}
                     </Text>
+                    <Pressable accessibilityRole="button" accessibilityLabel={t('common.retry')}
+                        onPress={() => loadDirectory(lastRequested.current)}
+                        style={{ minHeight: 44, justifyContent: 'center' }}>
+                        <Text style={{ color: theme.colors.textLink }}>{t('common.retry')}</Text>
+                    </Pressable>
                     {parentDirectory && (
                         <Pressable
                             accessibilityRole="button"

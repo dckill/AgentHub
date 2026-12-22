@@ -22,16 +22,16 @@ type ComposerSendButtonHighlightStyle = {
     transform: { rotate: string }[];
 };
 
-const LIGHT_OVERLAY_BACKGROUND = '#FFFDF8';
-const DARK_OVERLAY_BACKGROUND = '#05090A';
+const LIGHT_OVERLAY_BACKGROUND = '#FFFFFF';
+const DARK_OVERLAY_BACKGROUND = '#151A1D';
 
 export function getComposerPanelVisuals(theme: Theme) {
     return {
         backgroundColor: theme.colors.glass.raised,
         borderColor: theme.colors.glass.border,
         gradientColors: theme.dark
-            ? ['rgba(255, 255, 255, 0.050)', 'rgba(17, 24, 27, 0.30)', 'rgba(0, 0, 0, 0.20)'] as const
-            : ['rgba(255, 255, 255, 0.76)', 'rgba(238, 246, 248, 0.34)', 'rgba(217, 144, 18, 0.030)'] as const,
+            ? (['rgba(255, 255, 255, 0.050)', 'rgba(17, 24, 27, 0.30)', 'rgba(0, 0, 0, 0.20)'] as const)
+            : (['rgba(255, 255, 255, 0.76)', 'rgba(238, 246, 248, 0.34)', 'rgba(217, 144, 18, 0.030)'] as const),
         topHighlightColor: theme.colors.glass.edgeBright,
         bottomShadeColor: theme.dark ? 'rgba(0, 0, 0, 0.22)' : 'rgba(28, 44, 52, 0.050)',
         shadowColor: theme.colors.glass.shadow,
@@ -83,7 +83,7 @@ export function getComposerSendButtonVisuals(theme: Theme, state: ComposerSendSt
         highlightColor: theme.dark ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.64)',
         secondaryHighlightColor: theme.dark ? 'rgba(255, 255, 255, 0.080)' : 'rgba(255, 255, 255, 0.26)',
         shadowColor: theme.dark ? 'rgba(0, 0, 0, 0.58)' : 'rgba(118, 130, 138, 0.28)',
-        shadowOpacity: theme.dark ? 0.20 : 0.16,
+        shadowOpacity: theme.dark ? 0.2 : 0.16,
         elevation: 2,
     };
 }
@@ -145,17 +145,11 @@ export function getComposerSupplementalSurfaceVisuals(theme: Theme) {
 export function getComposerOverlayVisuals(theme: Theme) {
     return {
         backgroundColor: theme.dark ? DARK_OVERLAY_BACKGROUND : LIGHT_OVERLAY_BACKGROUND,
-        borderColor: theme.dark ? 'rgba(226, 238, 243, 0.22)' : theme.colors.glass.borderStrong,
-        backgroundGradientColors: theme.dark
-            ? ['rgba(255, 255, 255, 0.026)', 'rgba(5, 9, 10, 0.98)', 'rgba(0, 0, 0, 0.24)'] as const
-            : ['rgba(255, 255, 255, 0.78)', LIGHT_OVERLAY_BACKGROUND, 'rgba(217, 144, 18, 0.026)'] as const,
-        innerRimColor: theme.dark ? 'rgba(0, 0, 0, 0.34)' : 'rgba(255, 255, 255, 0.52)',
-        topHighlightColor: theme.dark ? 'transparent' : theme.colors.glass.edgeBright,
-        cornerGlowColor: theme.dark ? 'transparent' : 'rgba(255, 255, 255, 0.34)',
-        bottomShadeColor: theme.dark ? 'rgba(0, 0, 0, 0.34)' : 'rgba(70, 48, 16, 0.032)',
-        shadowColor: theme.colors.glass.shadow,
-        shadowOpacity: theme.dark ? 0.38 : 0.16,
-        shadowRadius: theme.dark ? 30 : 20,
-        shadowOffset: theme.dark ? { width: 0, height: 18 } : { width: 0, height: 12 },
+        borderColor: theme.dark ? '#435058' : '#D3DCE1',
+        divider: theme.dark ? '#343E44' : '#E2E8EB',
+        muted: theme.dark ? '#21292E' : '#F3F6F8',
+        pressed: theme.dark ? '#303C43' : '#E6EDF1',
+        accent: theme.dark ? '#FFC461' : '#915309',
+        badge: theme.dark ? '#392F22' : '#FFF2D9',
     };
 }

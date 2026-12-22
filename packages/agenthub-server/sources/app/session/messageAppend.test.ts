@@ -5,10 +5,10 @@ const { db, allocateSessionSeqBatch, allocateUserSeqBatch, tx } = vi.hoisted(() 
         sessionMessage: {
             findMany: vi.fn(),
             count: vi.fn(),
-            create: vi.fn(),
+            createManyAndReturn: vi.fn(),
         },
         accountSyncEvent: {
-            create: vi.fn(),
+            createMany: vi.fn(),
         },
     };
     return {
@@ -37,10 +37,11 @@ describe('appendEncryptedSessionMessages', () => {
         tx.sessionMessage.count.mockResolvedValue(0);
         allocateSessionSeqBatch.mockResolvedValue([10, 11]);
         allocateUserSeqBatch.mockResolvedValue([100, 101]);
-        tx.sessionMessage.create
-            .mockResolvedValueOnce({ id: 'msg-1', seq: 10, content: { t: 'encrypted', c: 'one' }, localId: 'local-1', createdAt, updatedAt: createdAt })
-            .mockResolvedValueOnce({ id: 'msg-2', seq: 11, content: { t: 'encrypted', c: 'two' }, localId: null, createdAt, updatedAt: createdAt });
-        tx.accountSyncEvent.create.mockResolvedValue({});
+        tx.sessionMessage.createManyAndReturn.mockResolvedValue([
+            { id: 'msg-2', seq: 11, content: { t: 'encrypted', c: 'two' }, localId: null, createdAt, updatedAt: createdAt },
+            { id: 'msg-1', seq: 10, content: { t: 'encrypted', c: 'one' }, localId: 'local-1', createdAt, updatedAt: createdAt },
+        ]);
+        tx.accountSyncEvent.createMany.mockResolvedValue({ count: 2 });
     });
 
     it('dedupes local ids and writes message-created sync events for new messages', async () => {
@@ -54,12 +55,17 @@ describe('appendEncryptedSessionMessages', () => {
             expect.objectContaining({ id: 'msg-1', seq: 10, localId: 'local-1', updateSeq: 100 }),
             expect.objectContaining({ id: 'msg-2', seq: 11, localId: null, updateSeq: 101 }),
         ]);
+        expect(db.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+            isolationLevel: 'Serializable',
+            timeout: 10_000,
+        });
         expect(allocateSessionSeqBatch).toHaveBeenCalledWith('session-1', 2, tx);
         expect(allocateUserSeqBatch).toHaveBeenCalledWith('user-1', 2, tx);
-        expect(tx.accountSyncEvent.create.mock.calls.map(([args]) => args)).toEqual([
-            { data: { accountId: 'user-1', seq: 100, type: 'message-created', payload: { sessionId: 'session-1', messageId: 'msg-1', sessionSeq: 10 } } },
-            { data: { accountId: 'user-1', seq: 101, type: 'message-created', payload: { sessionId: 'session-1', messageId: 'msg-2', sessionSeq: 11 } } },
-        ]);
+        expect(tx.sessionMessage.createManyAndReturn).toHaveBeenCalledOnce();
+        expect(tx.accountSyncEvent.createMany).toHaveBeenCalledWith({ data: [
+            { accountId: 'user-1', seq: 100, type: 'message-created', payload: { sessionId: 'session-1', messageId: 'msg-1', sessionSeq: 10 } },
+            { accountId: 'user-1', seq: 101, type: 'message-created', payload: { sessionId: 'session-1', messageId: 'msg-2', sessionSeq: 11 } },
+        ] });
     });
 
     it('returns existing messages for repeated local ids without allocating new seqs', async () => {
@@ -75,8 +81,8 @@ describe('appendEncryptedSessionMessages', () => {
             responseMessages: [expect.objectContaining({ id: 'existing', seq: 7, localId: 'local-1' })],
             createdMessages: [],
         });
-        expect(tx.sessionMessage.create).not.toHaveBeenCalled();
-        expect(tx.accountSyncEvent.create).not.toHaveBeenCalled();
+        expect(tx.sessionMessage.createManyAndReturn).not.toHaveBeenCalled();
+        expect(tx.accountSyncEvent.createMany).not.toHaveBeenCalled();
     });
 
     it('throws when the session is not owned by the user', async () => {
@@ -92,6 +98,6 @@ describe('appendEncryptedSessionMessages', () => {
         await expect(appendEncryptedSessionMessages('user-1', 'session-1', [{ content: 'one', localId: 'new' }]))
             .rejects.toMatchObject({ name: 'AccountQuotaError', resource: 'messages', limit: 1_000_000 });
         expect(allocateSessionSeqBatch).not.toHaveBeenCalled();
-        expect(tx.sessionMessage.create).not.toHaveBeenCalled();
+        expect(tx.sessionMessage.createManyAndReturn).not.toHaveBeenCalled();
     });
 });

@@ -5,8 +5,8 @@ import { t } from '@/text';
 
 export function getUserMessageVisuals(theme: Theme) {
     return {
-        backgroundColor: theme.dark ? 'rgba(255, 178, 46, 0.105)' : 'rgba(255, 249, 237, 0.82)',
-        borderColor: theme.dark ? theme.colors.glass.edgeWarm : 'rgba(217, 144, 18, 0.26)',
+        backgroundColor: theme.dark ? '#513914' : '#FFE4A6',
+        borderColor: theme.dark ? '#936930' : '#E6B65B',
         textColor: theme.colors.userMessageText,
     };
 }

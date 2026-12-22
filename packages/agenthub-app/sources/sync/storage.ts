@@ -1,30 +1,76 @@
-import { create } from "zustand";
-import equal from 'fast-deep-equal'
-import { Session, Machine, GitStatus, MachineMetadata } from "./storageTypes";
-import type { GitStatusFiles } from "./gitStatusFiles";
-import { createReducer, reducer, ReducerState } from "./reducer/reducer";
-import { Message } from "./typesMessage";
-import { NormalizedMessage } from "./typesRaw";
-import { applySettings, Settings, settingsDefaults } from "./settings";
-import { LocalSettings, applyLocalSettings } from "./localSettings";
-import { Purchases, purchasesDefaults } from "./purchases";
-import { Profile, profileDefaults } from "./profile";
-import { loadSettings, loadLocalSettings, saveLocalSettings, saveSettings, loadPurchases, savePurchases, loadProfile, saveProfile, loadSessionDrafts, saveSessionDrafts, loadSessionPermissionModes, saveSessionPermissionModes, loadSessionModelModes, saveSessionModelModes, loadSessionEffortLevels, saveSessionEffortLevels, loadSessionLastViewedAt, saveSessionLastViewedAt, loadSessionUnviewedCompletionAt, saveSessionUnviewedCompletionAt, loadSessionLastViewedState, saveSessionLastViewedState } from "./persistence";
+import { create } from 'zustand';
+import equal from 'fast-deep-equal';
+import { Session, Machine, GitStatus, MachineMetadata } from './storageTypes';
+import type { GitStatusFiles } from './gitStatusFiles';
+import { createReducer, reducer, ReducerState } from './reducer/reducer';
+import { Message } from './typesMessage';
+import { NormalizedMessage } from './typesRaw';
+import { applySettings, Settings, settingsDefaults } from './settings';
+import { LocalSettings, applyLocalSettings } from './localSettings';
+import { Purchases, purchasesDefaults } from './purchases';
+import { Profile, profileDefaults } from './profile';
+import {
+    loadSettings,
+    loadLocalSettings,
+    saveLocalSettings,
+    saveSettings,
+    loadPurchases,
+    savePurchases,
+    loadProfile,
+    saveProfile,
+    loadSessionDrafts,
+    saveSessionDrafts,
+    loadSessionPermissionModes,
+    saveSessionPermissionModes,
+    loadSessionModelModes,
+    saveSessionModelModes,
+    loadSessionEffortLevels,
+    saveSessionEffortLevels,
+    loadSessionLastViewedAt,
+    saveSessionLastViewedAt,
+    loadSessionUnviewedCompletionAt,
+    saveSessionUnviewedCompletionAt,
+    loadSessionLastViewedState,
+    saveSessionLastViewedState,
+} from './persistence';
 import type { PermissionModeKey } from '@/utils/permissionMode';
-import { sync } from "./sync";
-import { isMutableTool } from "@/components/tools/knownTools";
-import { projectManager } from "./projectManager";
-import { DecryptedArtifact } from "./artifactTypes";
-import { buildProjectListViewData, buildSessionListViewData, buildSessionRowData, isSandboxEnabled, isSessionActive, resolveSessionOnlineState } from "./storageProjection";
-import type { ProjectListViewItem, SessionListItem, SessionListViewItem } from "./storageProjection";
-import type { SessionState } from "@/utils/sessionUtils";
-import type { LatestSessionUsage } from "./sessionUsage";
+import { sync } from './sync';
+import { isMutableTool } from '@/components/tools/knownTools';
+import { projectManager } from './projectManager';
+import { DecryptedArtifact } from './artifactTypes';
+import {
+    buildProjectListViewData,
+    buildSessionListViewData,
+    buildSessionRowData,
+    isSandboxEnabled,
+    isSessionActive,
+    resolveSessionOnlineState,
+} from './storageProjection';
+import type { ProjectListViewItem, SessionListItem, SessionListViewItem } from './storageProjection';
+import type { SessionState } from '@/utils/sessionUtils';
+import type { LatestSessionUsage } from './sessionUsage';
 import type { OfficialCodexThread } from './officialThreads';
-import { applyBoundedFilePreviewCache, isFilePreviewCacheEntryFresh, touchFilePreviewCache, type FilePreviewCache } from './filePreviewCachePolicy';
-import { countRunningToolsInMessages, mergeMessagesNewestFirst, selectRetainedSessionMessageIds, updateRunningToolCount } from './sessionMessageIndex';
+import {
+    applyBoundedFilePreviewCache,
+    isFilePreviewCacheEntryFresh,
+    touchFilePreviewCache,
+    type FilePreviewCache,
+} from './filePreviewCachePolicy';
+import {
+    countRunningToolsInMessages,
+    mergeMessagesNewestFirst,
+    selectRetainedSessionMessageIds,
+    updateRunningToolCount,
+} from './sessionMessageIndex';
 import type { SessionMessageLoadError } from './sessionMessageLoadState';
 import { isTopLevelSession, selectSideChatSessions } from './sideChatSessions';
-export type { ProjectGroupData, ProjectListViewItem, SessionListItem, SessionListViewItem, SessionRowData } from "./storageProjection";
+export type {
+    ProjectGroupData,
+    ProjectListViewItem,
+    SessionListItem,
+    SessionListViewItem,
+    SessionRowData,
+} from './storageProjection';
 
 export interface SessionMessages {
     messages: Message[];
@@ -37,7 +83,12 @@ export interface SessionMessages {
     loadError: SessionMessageLoadError | null;
 }
 
-import { applyBoundedSessionMessageUpdate, boundSessionMessages, preserveNewerLocalArchiveProjection, type SessionInput } from './storageSessionProjection';
+import {
+    applyBoundedSessionMessageUpdate,
+    boundSessionMessages,
+    preserveNewerLocalArchiveProjection,
+    type SessionInput,
+} from './storageSessionProjection';
 
 export type { StorageState } from './storageState';
 import type { StorageState } from './storageState';
@@ -55,19 +106,16 @@ export const storage = create<StorageState>()((set, get) => {
     let sessionLastViewedState = loadSessionLastViewedState();
     let sessionUnviewedCompletionAt = loadSessionUnviewedCompletionAt();
     const busySessionStates = new Set<SessionState>(['thinking', 'permission_required']);
-    const buildViewStateMap = (
-        lastViewedAt: Record<string, number>,
-        unviewedCompletionAt: Record<string, number>,
-    ) => ({
+    const buildViewStateMap = (lastViewedAt: Record<string, number>, unviewedCompletionAt: Record<string, number>) => ({
         sessionLastViewedAt: lastViewedAt,
         sessionUnviewedCompletionAt: unviewedCompletionAt,
     });
-    const buildCurrentViewStateMap = (state: Pick<StorageState, 'sessionLastViewedAt' | 'sessionUnviewedCompletionAt'>) => (
-        buildViewStateMap(state.sessionLastViewedAt, state.sessionUnviewedCompletionAt)
-    );
+    const buildCurrentViewStateMap = (
+        state: Pick<StorageState, 'sessionLastViewedAt' | 'sessionUnviewedCompletionAt'>,
+    ) => buildViewStateMap(state.sessionLastViewedAt, state.sessionUnviewedCompletionAt);
     const buildMachineMetadataMap = (machines: Record<string, Machine>) => {
         const machineMetadataMap = new Map<string, MachineMetadata>();
-        Object.values(machines).forEach(machine => {
+        Object.values(machines).forEach((machine) => {
             if (machine.metadata) {
                 machineMetadataMap.set(machine.id, machine.metadata);
             }
@@ -75,7 +123,10 @@ export const storage = create<StorageState>()((set, get) => {
         return machineMetadataMap;
     };
     const syncProjectManagerSessions = (sessions: Record<string, Session>, machines: Record<string, Machine>) => {
-        projectManager.updateSessions(Object.values(sessions).filter(isTopLevelSession), buildMachineMetadataMap(machines));
+        projectManager.updateSessions(
+            Object.values(sessions).filter(isTopLevelSession),
+            buildMachineMetadataMap(machines),
+        );
     };
     const rebuildProjectListViewData = (
         sessions: Record<string, Session>,
@@ -84,15 +135,16 @@ export const storage = create<StorageState>()((set, get) => {
         officialCodexThreads: Record<string, OfficialCodexThread[]>,
         lastViewedAt: Record<string, number>,
         unviewedCompletionAt: Record<string, number>,
-    ) => buildProjectListViewData(
-        sessions,
-        machines,
-        currentSettings.projectCustomizations,
-        (sid) => projectManager.getSessionProjectGitStatus(sid),
-        currentSettings.hideInactiveSessions,
-        Object.values(officialCodexThreads).flat(),
-        buildViewStateMap(lastViewedAt, unviewedCompletionAt),
-    );
+    ) =>
+        buildProjectListViewData(
+            sessions,
+            machines,
+            currentSettings.projectCustomizations,
+            (sid) => projectManager.getSessionProjectGitStatus(sid),
+            currentSettings.hideInactiveSessions,
+            Object.values(officialCodexThreads).flat(),
+            buildViewStateMap(lastViewedAt, unviewedCompletionAt),
+        );
     return {
         settings,
         settingsVersion: version,
@@ -101,8 +153,8 @@ export const storage = create<StorageState>()((set, get) => {
         profile,
         sessions: {},
         machines: {},
-        artifacts: {},  // Initialize artifacts
-        sessionsData: null,  // Legacy - to be removed
+        artifacts: {}, // Initialize artifacts
+        sessionsData: null, // Legacy - to be removed
         sessionListViewData: null,
         projectListViewData: null,
         officialCodexThreads: {},
@@ -183,222 +235,236 @@ export const storage = create<StorageState>()((set, get) => {
         },
         getActiveSessions: () => {
             const state = get();
-            return Object.values(state.sessions).filter(s => s.active);
+            return Object.values(state.sessions).filter((s) => s.active);
         },
-        applySessions: (sessions: (Omit<Session, 'presence'> & { presence?: "online" | number })[], replace = false) => set((state) => {
-            // Load drafts and permission modes if sessions are empty (initial load)
-            const isInitialLoad = Object.keys(state.sessions).length === 0;
-            const savedDrafts = isInitialLoad ? sessionDrafts : {};
-            const savedPermissionModes = isInitialLoad ? sessionPermissionModes : {};
-            const savedModelModes = isInitialLoad ? sessionModelModes : {};
-            const savedEffortLevels = isInitialLoad ? sessionEffortLevels : {};
+        applySessions: (sessions: (Omit<Session, 'presence'> & { presence?: 'online' | number })[], replace = false) =>
+            set((state) => {
+                // Load drafts and permission modes if sessions are empty (initial load)
+                const isInitialLoad = Object.keys(state.sessions).length === 0;
+                const savedDrafts = isInitialLoad ? sessionDrafts : {};
+                const savedPermissionModes = isInitialLoad ? sessionPermissionModes : {};
+                const savedModelModes = isInitialLoad ? sessionModelModes : {};
+                const savedEffortLevels = isInitialLoad ? sessionEffortLevels : {};
 
-            // `/v1/sessions` returns the authoritative session snapshot for the account.
-            // Incremental socket/API updates still pass a single session and must merge.
-            // Keep local-only fields from existing sessions in both modes.
-            const mergedSessions: Record<string, Session> = replace ? {} : { ...state.sessions };
-            const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
-            let didChangeUnviewedCompletionAt = false;
+                // `/v1/sessions` returns the authoritative session snapshot for the account.
+                // Incremental socket/API updates still pass a single session and must merge.
+                // Keep local-only fields from existing sessions in both modes.
+                const mergedSessions: Record<string, Session> = replace ? {} : { ...state.sessions };
+                const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
+                let didChangeUnviewedCompletionAt = false;
 
-            // Update sessions with calculated presence using centralized resolver
-            sessions.forEach(session => {
-                // Use centralized resolver for consistent state management
-                const presence = resolveSessionOnlineState(session);
+                // Update sessions with calculated presence using centralized resolver
+                sessions.forEach((session) => {
+                    // Use centralized resolver for consistent state management
+                    const presence = resolveSessionOnlineState(session);
 
-                // Preserve existing draft and permission mode if they exist, or load from saved data
-                const existingDraft = state.sessions[session.id]?.draft;
-                const savedDraft = savedDrafts[session.id];
-                const existingPermissionMode = state.sessions[session.id]?.permissionMode;
-                const savedPermissionMode = savedPermissionModes[session.id];
-                const defaultPermissionMode: PermissionModeKey = isSandboxEnabled(session.metadata) ? 'bypassPermissions' : 'default';
-                const resolvedPermissionMode: PermissionModeKey =
-                    (existingPermissionMode && existingPermissionMode !== 'default' ? existingPermissionMode : undefined) ||
-                    (savedPermissionMode && savedPermissionMode !== 'default' ? savedPermissionMode : undefined) ||
-                    (session.permissionMode && session.permissionMode !== 'default' ? session.permissionMode : undefined) ||
-                    defaultPermissionMode;
+                    // Preserve existing draft and permission mode if they exist, or load from saved data
+                    const existingDraft = state.sessions[session.id]?.draft;
+                    const savedDraft = savedDrafts[session.id];
+                    const existingPermissionMode = state.sessions[session.id]?.permissionMode;
+                    const savedPermissionMode = savedPermissionModes[session.id];
+                    const defaultPermissionMode: PermissionModeKey = isSandboxEnabled(session.metadata)
+                        ? 'bypassPermissions'
+                        : 'default';
+                    const resolvedPermissionMode: PermissionModeKey =
+                        (existingPermissionMode && existingPermissionMode !== 'default'
+                            ? existingPermissionMode
+                            : undefined) ||
+                        (savedPermissionMode && savedPermissionMode !== 'default' ? savedPermissionMode : undefined) ||
+                        (session.permissionMode && session.permissionMode !== 'default'
+                            ? session.permissionMode
+                            : undefined) ||
+                        defaultPermissionMode;
 
-                // Restore model mode / effort level from MMKV on first load — server
-                // does not sync these, and they used to reset on every app restart (#1028).
-                const existingModelMode = state.sessions[session.id]?.modelMode;
-                const resolvedModelMode = existingModelMode ?? savedModelModes[session.id] ?? session.modelMode ?? null;
-                const existingEffortLevel = state.sessions[session.id]?.effortLevel;
-                const resolvedEffortLevel = existingEffortLevel ?? savedEffortLevels[session.id] ?? session.effortLevel ?? null;
+                    // Restore model mode / effort level from MMKV on first load — server
+                    // does not sync these, and they used to reset on every app restart (#1028).
+                    const existingModelMode = state.sessions[session.id]?.modelMode;
+                    const resolvedModelMode =
+                        existingModelMode ?? savedModelModes[session.id] ?? session.modelMode ?? null;
+                    const existingEffortLevel = state.sessions[session.id]?.effortLevel;
+                    const resolvedEffortLevel =
+                        existingEffortLevel ?? savedEffortLevels[session.id] ?? session.effortLevel ?? null;
 
-                const previousSession = state.sessions[session.id];
-                const previousRowState = previousSession
-                    ? buildSessionRowData(previousSession, {
-                        lastViewedAt: state.sessionLastViewedAt[session.id],
-                        unviewedCompletionAt: state.sessionUnviewedCompletionAt[session.id],
-                    }).state
-                    : null;
+                    const previousSession = state.sessions[session.id];
+                    const previousRowState = previousSession
+                        ? buildSessionRowData(previousSession, {
+                              lastViewedAt: state.sessionLastViewedAt[session.id],
+                              unviewedCompletionAt: state.sessionUnviewedCompletionAt[session.id],
+                          }).state
+                        : null;
 
-                const nextSession = {
-                    ...preserveNewerLocalArchiveProjection(previousSession, session),
-                    presence,
-                    draft: existingDraft || savedDraft || session.draft || null,
-                    permissionMode: resolvedPermissionMode,
-                    modelMode: resolvedModelMode,
-                    effortLevel: resolvedEffortLevel,
-                };
-                mergedSessions[session.id] = nextSession;
-
-                const nextRowState = buildSessionRowData(nextSession).state;
-                const wasBusyWhenLastViewed = busySessionStates.has(state.sessionLastViewedState[session.id] as SessionState);
-                const justCompleted = nextSession.active
-                    && nextRowState === 'waiting'
-                    && (
-                        previousRowState === 'thinking'
-                        || previousRowState === 'permission_required'
-                        || wasBusyWhenLastViewed
-                    );
-                if (justCompleted) {
-                    nextSessionUnviewedCompletionAt[session.id] = Math.max(nextSession.updatedAt ?? 0, Date.now());
-                    didChangeUnviewedCompletionAt = true;
-                }
-            });
-
-            // Build active set from all sessions (including existing ones)
-            const activeSet = new Set<string>();
-            Object.values(mergedSessions).forEach(session => {
-                if (isSessionActive(session)) {
-                    activeSet.add(session.id);
-                }
-            });
-
-            // Separate active and inactive sessions
-            const activeSessions: Session[] = [];
-            const inactiveSessions: Session[] = [];
-
-            // Process all sessions from merged set
-            Object.values(mergedSessions).forEach(session => {
-                if (!isTopLevelSession(session)) return;
-                if (activeSet.has(session.id)) {
-                    activeSessions.push(session);
-                } else {
-                    inactiveSessions.push(session);
-                }
-            });
-
-            // Sort both arrays by creation date for stable ordering
-            activeSessions.sort((a, b) => b.createdAt - a.createdAt);
-            inactiveSessions.sort((a, b) => b.createdAt - a.createdAt);
-
-            // Build flat list data for FlashList
-            const listData: SessionListItem[] = [];
-
-            if (activeSessions.length > 0) {
-                listData.push('online');
-                listData.push(...activeSessions);
-            }
-
-            // Legacy sessionsData - to be removed
-            // Machines are now integrated into sessionListViewData
-
-            if (inactiveSessions.length > 0) {
-                listData.push('offline');
-                listData.push(...inactiveSessions);
-            }
-
-            // console.log(`📊 Storage: applySessions called with ${sessions.length} sessions, active: ${activeSessions.length}, inactive: ${inactiveSessions.length}`);
-
-            // Process AgentState updates for sessions that already have messages loaded
-            const updatedSessionMessages = { ...state.sessionMessages };
-
-            sessions.forEach(session => {
-                const oldSession = state.sessions[session.id];
-                const newSession = mergedSessions[session.id];
-
-                // Check if sessionMessages exists AND agentStateVersion is newer
-                const existingSessionMessages = updatedSessionMessages[session.id];
-                if (existingSessionMessages && newSession.agentState &&
-                    (!oldSession || newSession.agentStateVersion > (oldSession.agentStateVersion || 0))) {
-
-                    // Process new AgentState through reducer
-                    const reducerResult = reducer(existingSessionMessages.reducerState, [], newSession.agentState);
-                    const processedMessages = reducerResult.messages;
-
-                    // Always update the session messages, even if no new messages were created
-                    // This ensures the reducer state is updated with the new AgentState
-                    const merged = mergeMessagesNewestFirst(
-                        existingSessionMessages.messages,
-                        existingSessionMessages.messagesMap,
-                        processedMessages,
-                    );
-                    const runningToolCount = updateRunningToolCount(
-                        existingSessionMessages.runningToolCount,
-                        existingSessionMessages.messagesMap,
-                        processedMessages,
-                    );
-
-                    updatedSessionMessages[session.id] = {
-                        messages: merged.messages,
-                        messagesMap: merged.messagesMap,
-                        runningToolCount,
-                        reducerState: existingSessionMessages.reducerState, // The reducer modifies state in-place, so this has the updates
-                        isLoaded: existingSessionMessages.isLoaded,
-                        hasMoreBefore: existingSessionMessages.hasMoreBefore,
-                        isLoadingBefore: existingSessionMessages.isLoadingBefore,
-                        loadError: existingSessionMessages.loadError,
+                    const nextSession = {
+                        ...preserveNewerLocalArchiveProjection(previousSession, session),
+                        presence,
+                        draft: existingDraft || savedDraft || session.draft || null,
+                        permissionMode: resolvedPermissionMode,
+                        modelMode: resolvedModelMode,
+                        effortLevel: resolvedEffortLevel,
                     };
+                    mergedSessions[session.id] = nextSession;
 
-                    // IMPORTANT: Copy latestUsage from reducerState to Session for immediate availability
-                    if (existingSessionMessages.reducerState.latestUsage) {
-                        mergedSessions[session.id] = {
-                            ...mergedSessions[session.id],
-                            latestUsage: { ...existingSessionMessages.reducerState.latestUsage }
-                        };
+                    const nextRowState = buildSessionRowData(nextSession).state;
+                    const wasBusyWhenLastViewed = busySessionStates.has(
+                        state.sessionLastViewedState[session.id] as SessionState,
+                    );
+                    const justCompleted =
+                        nextSession.active &&
+                        nextRowState === 'waiting' &&
+                        (previousRowState === 'thinking' ||
+                            previousRowState === 'permission_required' ||
+                            wasBusyWhenLastViewed);
+                    if (justCompleted) {
+                        nextSessionUnviewedCompletionAt[session.id] = Math.max(nextSession.updatedAt ?? 0, Date.now());
+                        didChangeUnviewedCompletionAt = true;
                     }
+                });
+
+                // Build active set from all sessions (including existing ones)
+                const activeSet = new Set<string>();
+                Object.values(mergedSessions).forEach((session) => {
+                    if (isSessionActive(session)) {
+                        activeSet.add(session.id);
+                    }
+                });
+
+                // Separate active and inactive sessions
+                const activeSessions: Session[] = [];
+                const inactiveSessions: Session[] = [];
+
+                // Process all sessions from merged set
+                Object.values(mergedSessions).forEach((session) => {
+                    if (!isTopLevelSession(session)) return;
+                    if (activeSet.has(session.id)) {
+                        activeSessions.push(session);
+                    } else {
+                        inactiveSessions.push(session);
+                    }
+                });
+
+                // Sort both arrays by creation date for stable ordering
+                activeSessions.sort((a, b) => b.createdAt - a.createdAt);
+                inactiveSessions.sort((a, b) => b.createdAt - a.createdAt);
+
+                // Build flat list data for FlashList
+                const listData: SessionListItem[] = [];
+
+                if (activeSessions.length > 0) {
+                    listData.push('online');
+                    listData.push(...activeSessions);
                 }
-            });
 
-            // Build new unified list view data
-            const sessionListViewData = buildSessionListViewData(
-                mergedSessions,
-                state.settings.hideInactiveSessions,
-                buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
-            );
+                // Legacy sessionsData - to be removed
+                // Machines are now integrated into sessionListViewData
 
-            // Update project manager with current sessions and machines
-            syncProjectManagerSessions(mergedSessions, state.machines);
+                if (inactiveSessions.length > 0) {
+                    listData.push('offline');
+                    listData.push(...inactiveSessions);
+                }
 
-            // Build project-centric view data after project manager has the latest session mapping
-            const projectListViewData = rebuildProjectListViewData(
-                mergedSessions,
-                state.machines,
-                state.settings,
-                state.officialCodexThreads,
-                state.sessionLastViewedAt,
-                nextSessionUnviewedCompletionAt,
-            );
+                // console.log(`📊 Storage: applySessions called with ${sessions.length} sessions, active: ${activeSessions.length}, inactive: ${inactiveSessions.length}`);
 
-            if (didChangeUnviewedCompletionAt) {
-                sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
-                saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
-            }
+                // Process AgentState updates for sessions that already have messages loaded
+                const updatedSessionMessages = { ...state.sessionMessages };
 
-            const boundedSessionMessages = boundSessionMessages(mergedSessions, updatedSessionMessages);
+                sessions.forEach((session) => {
+                    const oldSession = state.sessions[session.id];
+                    const newSession = mergedSessions[session.id];
 
-            return {
+                    // Check if sessionMessages exists AND agentStateVersion is newer
+                    const existingSessionMessages = updatedSessionMessages[session.id];
+                    if (
+                        existingSessionMessages &&
+                        newSession.agentState &&
+                        (!oldSession || newSession.agentStateVersion > (oldSession.agentStateVersion || 0))
+                    ) {
+                        // Process new AgentState through reducer
+                        const reducerResult = reducer(existingSessionMessages.reducerState, [], newSession.agentState);
+                        const processedMessages = reducerResult.messages;
+
+                        // Always update the session messages, even if no new messages were created
+                        // This ensures the reducer state is updated with the new AgentState
+                        const merged = mergeMessagesNewestFirst(
+                            existingSessionMessages.messages,
+                            existingSessionMessages.messagesMap,
+                            processedMessages,
+                        );
+                        const runningToolCount = updateRunningToolCount(
+                            existingSessionMessages.runningToolCount,
+                            existingSessionMessages.messagesMap,
+                            processedMessages,
+                        );
+
+                        updatedSessionMessages[session.id] = {
+                            messages: merged.messages,
+                            messagesMap: merged.messagesMap,
+                            runningToolCount,
+                            reducerState: existingSessionMessages.reducerState, // The reducer modifies state in-place, so this has the updates
+                            isLoaded: existingSessionMessages.isLoaded,
+                            hasMoreBefore: existingSessionMessages.hasMoreBefore,
+                            isLoadingBefore: existingSessionMessages.isLoadingBefore,
+                            loadError: existingSessionMessages.loadError,
+                        };
+
+                        // IMPORTANT: Copy latestUsage from reducerState to Session for immediate availability
+                        if (existingSessionMessages.reducerState.latestUsage) {
+                            mergedSessions[session.id] = {
+                                ...mergedSessions[session.id],
+                                latestUsage: { ...existingSessionMessages.reducerState.latestUsage },
+                            };
+                        }
+                    }
+                });
+
+                // Build new unified list view data
+                const sessionListViewData = buildSessionListViewData(
+                    mergedSessions,
+                    state.settings.hideInactiveSessions,
+                    buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
+                );
+
+                // Update project manager with current sessions and machines
+                syncProjectManagerSessions(mergedSessions, state.machines);
+
+                // Build project-centric view data after project manager has the latest session mapping
+                const projectListViewData = rebuildProjectListViewData(
+                    mergedSessions,
+                    state.machines,
+                    state.settings,
+                    state.officialCodexThreads,
+                    state.sessionLastViewedAt,
+                    nextSessionUnviewedCompletionAt,
+                );
+
+                if (didChangeUnviewedCompletionAt) {
+                    sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
+                    saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
+                }
+
+                const boundedSessionMessages = boundSessionMessages(mergedSessions, updatedSessionMessages);
+
+                return {
+                    ...state,
+                    sessions: mergedSessions,
+                    sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
+                    sessionsData: listData, // Legacy - to be removed
+                    sessionListViewData,
+                    projectListViewData,
+                    sessionMessages: boundedSessionMessages,
+                };
+            }),
+        applyLoaded: () =>
+            set((state) => {
+                const result = {
+                    ...state,
+                    sessionsData: [],
+                };
+                return result;
+            }),
+        applyReady: () =>
+            set((state) => ({
                 ...state,
-                sessions: mergedSessions,
-                sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
-                sessionsData: listData,  // Legacy - to be removed
-                sessionListViewData,
-                projectListViewData,
-                sessionMessages: boundedSessionMessages
-            };
-        }),
-        applyLoaded: () => set((state) => {
-            const result = {
-                ...state,
-                sessionsData: []
-            };
-            return result;
-        }),
-        applyReady: () => set((state) => ({
-            ...state,
-            isDataReady: true
-        })),
+                isDataReady: true,
+            })),
         applyMessages: (sessionId: string, messages: NormalizedMessage[]) => {
             let changed = new Set<string>();
             let hasReadyEvent = false;
@@ -424,7 +490,6 @@ export const storage = create<StorageState>()((set, get) => {
             }
 
             set((state) => {
-
                 // Resolve session messages state
                 const existingSession = state.sessionMessages[sessionId] || {
                     messages: [],
@@ -474,7 +539,13 @@ export const storage = create<StorageState>()((set, get) => {
                 const inferredThinking = runningToolCount > 0;
                 const shouldSetThinking = !!session && inferredThinking && !session.thinking;
                 const shouldClearThinking = !!session && reducerResult.hasReadyEvent && session.thinking;
-                const needsUpdate = (reducerResult.todos !== undefined || existingSession.reducerState.latestUsage || shouldEnterPlanMode || shouldSetThinking || shouldClearThinking) && session;
+                const needsUpdate =
+                    (reducerResult.todos !== undefined ||
+                        existingSession.reducerState.latestUsage ||
+                        shouldEnterPlanMode ||
+                        shouldSetThinking ||
+                        shouldClearThinking) &&
+                    session;
 
                 if (needsUpdate) {
                     const nextThinking = shouldSetThinking ? true : shouldClearThinking ? false : session.thinking;
@@ -484,16 +555,20 @@ export const storage = create<StorageState>()((set, get) => {
                             ...session,
                             ...(reducerResult.todos !== undefined && { todos: reducerResult.todos }),
                             // Copy latestUsage from reducerState to make it immediately available
-                            latestUsage: existingSession.reducerState.latestUsage ? {
-                                ...existingSession.reducerState.latestUsage
-                            } : session.latestUsage,
+                            latestUsage: existingSession.reducerState.latestUsage
+                                ? {
+                                      ...existingSession.reducerState.latestUsage,
+                                  }
+                                : session.latestUsage,
                             // Auto-switch to plan mode when EnterPlanMode tool call is detected
                             ...(shouldEnterPlanMode && { permissionMode: 'plan' }),
-                            ...(shouldSetThinking || shouldClearThinking ? {
-                                thinking: nextThinking,
-                                thinkingAt: Date.now(),
-                            } : {}),
-                        }
+                            ...(shouldSetThinking || shouldClearThinking
+                                ? {
+                                      thinking: nextThinking,
+                                      thinkingAt: Date.now(),
+                                  }
+                                : {}),
+                        },
                     };
                 }
                 const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
@@ -505,38 +580,41 @@ export const storage = create<StorageState>()((set, get) => {
                     }).state;
                     const nextSession = updatedSessions[sessionId];
                     const nextRowState = nextSession ? buildSessionRowData(nextSession).state : null;
-                    const wasBusyWhenLastViewed = busySessionStates.has(state.sessionLastViewedState[sessionId] as SessionState);
-                    const justCompleted = !!nextSession
-                        && nextSession.active
-                        && nextRowState === 'waiting'
-                        && (
-                            previousRowState === 'thinking'
-                            || previousRowState === 'permission_required'
-                            || wasBusyWhenLastViewed
-                        );
+                    const wasBusyWhenLastViewed = busySessionStates.has(
+                        state.sessionLastViewedState[sessionId] as SessionState,
+                    );
+                    const justCompleted =
+                        !!nextSession &&
+                        nextSession.active &&
+                        nextRowState === 'waiting' &&
+                        (previousRowState === 'thinking' ||
+                            previousRowState === 'permission_required' ||
+                            wasBusyWhenLastViewed);
                     if (justCompleted) {
                         nextSessionUnviewedCompletionAt[sessionId] = Math.max(nextSession.updatedAt ?? 0, Date.now());
                         didChangeUnviewedCompletionAt = true;
                     }
                 }
-                const sessionListViewData = updatedSessions !== state.sessions
-                    ? buildSessionListViewData(
-                        updatedSessions,
-                        state.settings.hideInactiveSessions,
-                        buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
-                    )
-                    : state.sessionListViewData;
-                const projectListViewData = updatedSessions !== state.sessions
-                    ? buildProjectListViewData(
-                        updatedSessions,
-                        state.machines,
-                        state.settings.projectCustomizations,
-                        (sid) => projectManager.getSessionProjectGitStatus(sid),
-                        state.settings.hideInactiveSessions,
-                        Object.values(state.officialCodexThreads).flat(),
-                        buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
-                    )
-                    : state.projectListViewData;
+                const sessionListViewData =
+                    updatedSessions !== state.sessions
+                        ? buildSessionListViewData(
+                              updatedSessions,
+                              state.settings.hideInactiveSessions,
+                              buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
+                          )
+                        : state.sessionListViewData;
+                const projectListViewData =
+                    updatedSessions !== state.sessions
+                        ? buildProjectListViewData(
+                              updatedSessions,
+                              state.machines,
+                              state.settings.projectCustomizations,
+                              (sid) => projectManager.getSessionProjectGitStatus(sid),
+                              state.settings.hideInactiveSessions,
+                              Object.values(state.officialCodexThreads).flat(),
+                              buildViewStateMap(state.sessionLastViewedAt, nextSessionUnviewedCompletionAt),
+                          )
+                        : state.projectListViewData;
 
                 if (didChangeUnviewedCompletionAt) {
                     sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
@@ -564,7 +642,7 @@ export const storage = create<StorageState>()((set, get) => {
                             isLoadingBefore: existingSession.isLoadingBefore,
                             loadError: null,
                         },
-                    )
+                    ),
                 };
             });
 
@@ -582,70 +660,100 @@ export const storage = create<StorageState>()((set, get) => {
 
             return { changed: Array.from(changed), hasReadyEvent };
         },
-        applyMessagesLoaded: (sessionId: string) => set((state) => {
-            const existingSession = state.sessionMessages[sessionId];
-            let result: StorageState;
+        applyMessagesLoaded: (sessionId: string) =>
+            set((state) => {
+                const existingSession = state.sessionMessages[sessionId];
+                let result: StorageState;
 
-            if (!existingSession) {
-                // First time loading - check for AgentState
-                const session = state.sessions[sessionId];
-                const agentState = session?.agentState;
+                if (!existingSession) {
+                    // First time loading - check for AgentState
+                    const session = state.sessions[sessionId];
+                    const agentState = session?.agentState;
 
-                // Create new reducer state
-                const reducerState = createReducer();
+                    // Create new reducer state
+                    const reducerState = createReducer();
 
-                // Process AgentState if it exists
-                let messages: Message[] = [];
-                let messagesMap: Record<string, Message> = {};
-                let runningToolCount = 0;
+                    // Process AgentState if it exists
+                    let messages: Message[] = [];
+                    let messagesMap: Record<string, Message> = {};
+                    let runningToolCount = 0;
 
-                if (agentState) {
-                    // Process AgentState through reducer to get initial permission messages
-                    const reducerResult = reducer(reducerState, [], agentState);
-                    const processedMessages = reducerResult.messages;
+                    if (agentState) {
+                        // Process AgentState through reducer to get initial permission messages
+                        const reducerResult = reducer(reducerState, [], agentState);
+                        const processedMessages = reducerResult.messages;
 
-                    processedMessages.forEach(message => {
-                        messagesMap[message.id] = message;
-                    });
+                        processedMessages.forEach((message) => {
+                            messagesMap[message.id] = message;
+                        });
 
-                    messages = Object.values(messagesMap)
-                        .sort((a, b) => b.createdAt - a.createdAt);
-                    runningToolCount = countRunningToolsInMessages(messages);
-                }
+                        messages = Object.values(messagesMap).sort((a, b) => b.createdAt - a.createdAt);
+                        runningToolCount = countRunningToolsInMessages(messages);
+                    }
 
-                // Extract latestUsage from reducerState if available and update session
-                let updatedSessions = state.sessions;
-                if (session && reducerState.latestUsage) {
-                    updatedSessions = {
-                        ...state.sessions,
-                        [sessionId]: {
-                            ...session,
-                            latestUsage: { ...reducerState.latestUsage }
-                        }
+                    // Extract latestUsage from reducerState if available and update session
+                    let updatedSessions = state.sessions;
+                    if (session && reducerState.latestUsage) {
+                        updatedSessions = {
+                            ...state.sessions,
+                            [sessionId]: {
+                                ...session,
+                                latestUsage: { ...reducerState.latestUsage },
+                            },
+                        };
+                    }
+
+                    result = {
+                        ...state,
+                        sessions: updatedSessions,
+                        sessionMessages: applyBoundedSessionMessageUpdate(
+                            updatedSessions,
+                            state.sessionMessages,
+                            sessionId,
+                            {
+                                reducerState,
+                                messages,
+                                messagesMap,
+                                runningToolCount,
+                                isLoaded: true,
+                                hasMoreBefore: false,
+                                isLoadingBefore: false,
+                                loadError: null,
+                            } satisfies SessionMessages,
+                        ),
+                    };
+                } else {
+                    result = {
+                        ...state,
+                        sessionMessages: applyBoundedSessionMessageUpdate(
+                            state.sessions,
+                            state.sessionMessages,
+                            sessionId,
+                            {
+                                ...existingSession,
+                                isLoaded: true,
+                                loadError: null,
+                            } satisfies SessionMessages,
+                        ),
                     };
                 }
 
-                result = {
-                    ...state,
-                    sessions: updatedSessions,
-                    sessionMessages: applyBoundedSessionMessageUpdate(
-                        updatedSessions,
-                        state.sessionMessages,
-                        sessionId,
-                        {
-                            reducerState,
-                            messages,
-                            messagesMap,
-                            runningToolCount,
-                            isLoaded: true,
-                            hasMoreBefore: false,
-                            isLoadingBefore: false,
-                            loadError: null,
-                        } satisfies SessionMessages,
-                    )
+                return result;
+            }),
+        applyMessagesLoadError: (sessionId, loadError) =>
+            set((state) => {
+                const existingSession = state.sessionMessages[sessionId] || {
+                    messages: [],
+                    messagesMap: {},
+                    runningToolCount: 0,
+                    reducerState: createReducer(),
+                    isLoaded: false,
+                    hasMoreBefore: false,
+                    isLoadingBefore: false,
+                    loadError: null,
                 };
-            } else {
-                result = {
+
+                return {
                     ...state,
                     sessionMessages: applyBoundedSessionMessageUpdate(
                         state.sessions,
@@ -653,69 +761,42 @@ export const storage = create<StorageState>()((set, get) => {
                         sessionId,
                         {
                             ...existingSession,
-                            isLoaded: true,
-                            loadError: null,
+                            loadError,
                         } satisfies SessionMessages,
-                    )
+                    ),
                 };
-            }
+            }),
+        applyMessageHistoryState: (sessionId, historyState) =>
+            set((state) => {
+                const existingSession = state.sessionMessages[sessionId] || {
+                    messages: [],
+                    messagesMap: {},
+                    runningToolCount: 0,
+                    reducerState: createReducer(),
+                    isLoaded: false,
+                    hasMoreBefore: false,
+                    isLoadingBefore: false,
+                    loadError: null,
+                };
 
-            return result;
-        }),
-        applyMessagesLoadError: (sessionId, loadError) => set((state) => {
-            const existingSession = state.sessionMessages[sessionId] || {
-                messages: [],
-                messagesMap: {},
-                runningToolCount: 0,
-                reducerState: createReducer(),
-                isLoaded: false,
-                hasMoreBefore: false,
-                isLoadingBefore: false,
-                loadError: null,
-            };
-
-            return {
-                ...state,
-                sessionMessages: applyBoundedSessionMessageUpdate(
-                    state.sessions,
-                    state.sessionMessages,
-                    sessionId,
-                    {
-                        ...existingSession,
-                        loadError,
-                    } satisfies SessionMessages,
-                ),
-            };
-        }),
-        applyMessageHistoryState: (sessionId, historyState) => set((state) => {
-            const existingSession = state.sessionMessages[sessionId] || {
-                messages: [],
-                messagesMap: {},
-                runningToolCount: 0,
-                reducerState: createReducer(),
-                isLoaded: false,
-                hasMoreBefore: false,
-                isLoadingBefore: false,
-                loadError: null,
-            };
-
-            return {
-                ...state,
-                sessionMessages: applyBoundedSessionMessageUpdate(
-                    state.sessions,
-                    state.sessionMessages,
-                    sessionId,
-                    {
-                        ...existingSession,
-                        ...historyState,
-                    } satisfies SessionMessages,
-                ),
-            };
-        }),
-        applySettingsLocal: (settings: Partial<Settings>) => set((state) => {
-            const updatedSettings = applySettings(state.settings, settings);
-            saveSettings(updatedSettings, state.settingsVersion ?? 0);
-            // Rebuild project list if customizations changed
+                return {
+                    ...state,
+                    sessionMessages: applyBoundedSessionMessageUpdate(
+                        state.sessions,
+                        state.sessionMessages,
+                        sessionId,
+                        {
+                            ...existingSession,
+                            ...historyState,
+                        } satisfies SessionMessages,
+                    ),
+                };
+            }),
+        applySettingsLocal: (settings: Partial<Settings>) =>
+            set((state) => {
+                const updatedSettings = applySettings(state.settings, settings);
+                saveSettings(updatedSettings, state.settingsVersion ?? 0);
+                // Rebuild project list if customizations changed
                 const projectListViewData = buildProjectListViewData(
                     state.sessions,
                     state.machines,
@@ -725,329 +806,364 @@ export const storage = create<StorageState>()((set, get) => {
                     Object.values(state.officialCodexThreads).flat(),
                     buildCurrentViewStateMap(state),
                 );
-            return {
+                return {
+                    ...state,
+                    settings: updatedSettings,
+                    projectListViewData,
+                };
+            }),
+        applySettings: (settings: Settings, version: number) =>
+            set((state) => {
+                if (state.settingsVersion === null || state.settingsVersion <= version) {
+                    saveSettings(settings, version);
+                    // Rebuild project list if customizations changed
+                    const projectListViewData = buildProjectListViewData(
+                        state.sessions,
+                        state.machines,
+                        settings.projectCustomizations,
+                        (sid) => projectManager.getSessionProjectGitStatus(sid),
+                        settings.hideInactiveSessions,
+                        Object.values(state.officialCodexThreads).flat(),
+                        buildCurrentViewStateMap(state),
+                    );
+                    return {
+                        ...state,
+                        settings,
+                        settingsVersion: version,
+                        projectListViewData,
+                    };
+                } else {
+                    return state;
+                }
+            }),
+        applyLocalSettings: (delta: Partial<LocalSettings>) =>
+            set((state) => {
+                const updatedLocalSettings = applyLocalSettings(state.localSettings, delta);
+                saveLocalSettings(updatedLocalSettings);
+                return {
+                    ...state,
+                    localSettings: updatedLocalSettings,
+                };
+            }),
+        applyProfile: (profile: Profile) =>
+            set((state) => {
+                // Always save and update profile
+                saveProfile(profile);
+                return {
+                    ...state,
+                    profile,
+                };
+            }),
+        applySessionUsage: (sessionId: string, usage: LatestSessionUsage) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                const sessionMessages = state.sessionMessages[sessionId];
+                const currentUsage = sessionMessages?.reducerState.latestUsage ?? session?.latestUsage ?? null;
+
+                if (!session && !sessionMessages) {
+                    return state;
+                }
+                if (currentUsage && usage.timestamp <= currentUsage.timestamp) {
+                    return state;
+                }
+
+                const sessions = session
+                    ? {
+                          ...state.sessions,
+                          [sessionId]: {
+                              ...session,
+                              latestUsage: { ...usage },
+                          },
+                      }
+                    : state.sessions;
+
+                const sessionMessagesById = sessionMessages
+                    ? {
+                          ...state.sessionMessages,
+                          [sessionId]: {
+                              ...sessionMessages,
+                              reducerState: {
+                                  ...sessionMessages.reducerState,
+                                  latestUsage: { ...usage },
+                              },
+                          },
+                      }
+                    : state.sessionMessages;
+
+                return {
+                    ...state,
+                    sessions,
+                    sessionMessages: sessionMessagesById,
+                };
+            }),
+        applyGitStatus: (sessionId: string, status: GitStatus | null) =>
+            set((state) => {
+                syncProjectManagerSessions(state.sessions, state.machines);
+                // Update project git status as well
+                projectManager.updateSessionProjectGitStatus(sessionId, status);
+                const projectListViewData = rebuildProjectListViewData(
+                    state.sessions,
+                    state.machines,
+                    state.settings,
+                    state.officialCodexThreads,
+                    state.sessionLastViewedAt,
+                    state.sessionUnviewedCompletionAt,
+                );
+
+                return {
+                    ...state,
+                    projectListViewData,
+                    sessionGitStatus: {
+                        ...state.sessionGitStatus,
+                        [sessionId]: status,
+                    },
+                };
+            }),
+        applyGitStatusFiles: (sessionId: string, files: GitStatusFiles | null) =>
+            set((state) => ({
                 ...state,
-                settings: updatedSettings,
-                projectListViewData,
-            };
-        }),
-        applySettings: (settings: Settings, version: number) => set((state) => {
-            if (state.settingsVersion === null || state.settingsVersion < version) {
-                saveSettings(settings, version);
-                // Rebuild project list if customizations changed
+                sessionGitStatusFiles: {
+                    ...state.sessionGitStatusFiles,
+                    [sessionId]: files,
+                },
+            })),
+        applyFileCache: (
+            sessionId: string,
+            filePath: string,
+            content: string | null,
+            diff: string | null,
+            isBinary: boolean,
+            totalSize?: number,
+            truncated?: boolean,
+            version?: string,
+        ) =>
+            set((state) => ({
+                ...state,
+                sessionFileCache: applyBoundedFilePreviewCache(state.sessionFileCache, sessionId, filePath, {
+                    content,
+                    diff,
+                    isBinary,
+                    totalSize,
+                    truncated,
+                    cachedAt: Date.now(),
+                    version,
+                }),
+            })),
+        touchFileCache: (sessionId: string, filePath: string) =>
+            set((state) => ({
+                ...state,
+                sessionFileCache: touchFilePreviewCache(state.sessionFileCache, sessionId, filePath, Date.now()),
+            })),
+        applyNativeUpdateStatus: (status: { available: boolean; updateUrl?: string } | null) =>
+            set((state) => ({
+                ...state,
+                nativeUpdateStatus: status,
+            })),
+        setSocketStatus: (status: 'disconnected' | 'connecting' | 'connected' | 'error') =>
+            set((state) => {
+                const now = Date.now();
+                const updates: Partial<StorageState> = {
+                    socketStatus: status,
+                };
+
+                // Update timestamp based on status
+                if (status === 'connected') {
+                    updates.socketLastConnectedAt = now;
+                } else if (status === 'disconnected' || status === 'error') {
+                    updates.socketLastDisconnectedAt = now;
+                }
+
+                return {
+                    ...state,
+                    ...updates,
+                };
+            }),
+        updateSessionDraft: (sessionId: string, draft: string | null) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                if (!session) return state;
+
+                // Don't store empty strings, convert to null
+                const normalizedDraft = draft?.trim() ? draft : null;
+
+                // Collect all drafts for persistence
+                const allDrafts: Record<string, string> = {};
+                Object.entries(state.sessions).forEach(([id, sess]) => {
+                    if (id === sessionId) {
+                        if (normalizedDraft) {
+                            allDrafts[id] = normalizedDraft;
+                        }
+                    } else if (sess.draft) {
+                        allDrafts[id] = sess.draft;
+                    }
+                });
+
+                // Persist drafts
+                saveSessionDrafts(allDrafts);
+
+                const updatedSessions = {
+                    ...state.sessions,
+                    [sessionId]: {
+                        ...session,
+                        draft: normalizedDraft,
+                    },
+                };
+
+                return {
+                    ...state,
+                    sessions: updatedSessions,
+                    sessionListViewData: buildSessionListViewData(
+                        updatedSessions,
+                        state.settings.hideInactiveSessions,
+                        buildCurrentViewStateMap(state),
+                    ),
+                };
+            }),
+        updateSessionPermissionMode: (sessionId: string, mode: string) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                if (!session) return state;
+
+                // Update the session with the new permission mode
+                const updatedSessions = {
+                    ...state.sessions,
+                    [sessionId]: {
+                        ...session,
+                        permissionMode: mode,
+                    },
+                };
+
+                // Collect all permission modes for persistence
+                const allModes: Record<string, string> = {};
+                Object.entries(updatedSessions).forEach(([id, sess]) => {
+                    if (sess.permissionMode && sess.permissionMode !== 'default') {
+                        allModes[id] = sess.permissionMode;
+                    }
+                });
+
+                // Persist permission modes (only non-default values to save space)
+                saveSessionPermissionModes(allModes);
+
+                // No need to rebuild sessionListViewData since permission mode doesn't affect the list display
+                return {
+                    ...state,
+                    sessions: updatedSessions,
+                };
+            }),
+        updateSessionModelMode: (sessionId: string, mode: string) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                if (!session) return state;
+
+                // Update the session with the new model mode
+                const updatedSessions = {
+                    ...state.sessions,
+                    [sessionId]: {
+                        ...session,
+                        modelMode: mode,
+                    },
+                };
+
+                // Persist model modes so the selection survives app restart (#1028).
+                // Only non-default values are kept — matches the permissionMode pattern above.
+                const allModes: Record<string, string> = {};
+                Object.entries(updatedSessions).forEach(([id, sess]) => {
+                    if (sess.modelMode && sess.modelMode !== 'default') {
+                        allModes[id] = sess.modelMode;
+                    }
+                });
+                saveSessionModelModes(allModes);
+
+                // No need to rebuild sessionListViewData since model mode doesn't affect the list display
+                return {
+                    ...state,
+                    sessions: updatedSessions,
+                };
+            }),
+        updateSessionEffortLevel: (sessionId: string, level: string) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                if (!session) return state;
+
+                const updatedSessions = {
+                    ...state.sessions,
+                    [sessionId]: {
+                        ...session,
+                        effortLevel: level,
+                    },
+                };
+
+                // Persist effort levels so the selection survives app restart (#1028).
+                const allLevels: Record<string, string> = {};
+                Object.entries(updatedSessions).forEach(([id, sess]) => {
+                    if (sess.effortLevel) {
+                        allLevels[id] = sess.effortLevel;
+                    }
+                });
+                saveSessionEffortLevels(allLevels);
+
+                return {
+                    ...state,
+                    sessions: updatedSessions,
+                };
+            }),
+        markSessionViewed: (sessionId: string) =>
+            set((state) => {
+                const session = state.sessions[sessionId];
+                if (!session) return state;
+
+                const viewedAt = Math.max(
+                    Date.now(),
+                    session.updatedAt ?? 0,
+                    state.sessionUnviewedCompletionAt[sessionId] ?? 0,
+                );
+                const viewedState = buildSessionRowData(session).state;
+                const nextSessionLastViewedAt = {
+                    ...state.sessionLastViewedAt,
+                    [sessionId]: viewedAt,
+                };
+                sessionLastViewedAt = nextSessionLastViewedAt;
+                saveSessionLastViewedAt(nextSessionLastViewedAt);
+
+                const nextSessionLastViewedState = {
+                    ...state.sessionLastViewedState,
+                    [sessionId]: viewedState,
+                };
+                sessionLastViewedState = nextSessionLastViewedState;
+                saveSessionLastViewedState(nextSessionLastViewedState);
+
+                const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
+                if (!busySessionStates.has(viewedState)) {
+                    delete nextSessionUnviewedCompletionAt[sessionId];
+                    sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
+                    saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
+                }
+
+                const viewStateMap = buildViewStateMap(nextSessionLastViewedAt, nextSessionUnviewedCompletionAt);
+                const sessionListViewData = buildSessionListViewData(
+                    state.sessions,
+                    state.settings.hideInactiveSessions,
+                    viewStateMap,
+                );
                 const projectListViewData = buildProjectListViewData(
                     state.sessions,
                     state.machines,
-                    settings.projectCustomizations,
+                    state.settings.projectCustomizations,
                     (sid) => projectManager.getSessionProjectGitStatus(sid),
-                    settings.hideInactiveSessions,
+                    state.settings.hideInactiveSessions,
                     Object.values(state.officialCodexThreads).flat(),
-                    buildCurrentViewStateMap(state),
+                    viewStateMap,
                 );
+
                 return {
                     ...state,
-                    settings,
-                    settingsVersion: version,
+                    sessionLastViewedAt: nextSessionLastViewedAt,
+                    sessionLastViewedState: nextSessionLastViewedState,
+                    sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
+                    sessionListViewData,
                     projectListViewData,
                 };
-            } else {
-                return state;
-            }
-        }),
-        applyLocalSettings: (delta: Partial<LocalSettings>) => set((state) => {
-            const updatedLocalSettings = applyLocalSettings(state.localSettings, delta);
-            saveLocalSettings(updatedLocalSettings);
-            return {
-                ...state,
-                localSettings: updatedLocalSettings
-            };
-        }),
-        applyProfile: (profile: Profile) => set((state) => {
-            // Always save and update profile
-            saveProfile(profile);
-            return {
-                ...state,
-                profile
-            };
-        }),
-        applySessionUsage: (sessionId: string, usage: LatestSessionUsage) => set((state) => {
-            const session = state.sessions[sessionId];
-            const sessionMessages = state.sessionMessages[sessionId];
-            const currentUsage = sessionMessages?.reducerState.latestUsage ?? session?.latestUsage ?? null;
-
-            if (!session && !sessionMessages) {
-                return state;
-            }
-            if (currentUsage && usage.timestamp <= currentUsage.timestamp) {
-                return state;
-            }
-
-            const sessions = session ? {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    latestUsage: { ...usage },
-                },
-            } : state.sessions;
-
-            const sessionMessagesById = sessionMessages ? {
-                ...state.sessionMessages,
-                [sessionId]: {
-                    ...sessionMessages,
-                    reducerState: {
-                        ...sessionMessages.reducerState,
-                        latestUsage: { ...usage },
-                    },
-                },
-            } : state.sessionMessages;
-
-            return {
-                ...state,
-                sessions,
-                sessionMessages: sessionMessagesById,
-            };
-        }),
-        applyGitStatus: (sessionId: string, status: GitStatus | null) => set((state) => {
-            syncProjectManagerSessions(state.sessions, state.machines);
-            // Update project git status as well
-            projectManager.updateSessionProjectGitStatus(sessionId, status);
-            const projectListViewData = rebuildProjectListViewData(
-                state.sessions,
-                state.machines,
-                state.settings,
-                state.officialCodexThreads,
-                state.sessionLastViewedAt,
-                state.sessionUnviewedCompletionAt,
-            );
-
-            return {
-                ...state,
-                projectListViewData,
-                sessionGitStatus: {
-                    ...state.sessionGitStatus,
-                    [sessionId]: status
-                }
-            };
-        }),
-        applyGitStatusFiles: (sessionId: string, files: GitStatusFiles | null) => set((state) => ({
-            ...state,
-            sessionGitStatusFiles: {
-                ...state.sessionGitStatusFiles,
-                [sessionId]: files
-            }
-        })),
-        applyFileCache: (sessionId: string, filePath: string, content: string | null, diff: string | null, isBinary: boolean, totalSize?: number, truncated?: boolean, version?: string) => set((state) => ({
-            ...state,
-            sessionFileCache: applyBoundedFilePreviewCache(
-                state.sessionFileCache,
-                sessionId,
-                filePath,
-                { content, diff, isBinary, totalSize, truncated, cachedAt: Date.now(), version },
-            ),
-        })),
-        touchFileCache: (sessionId: string, filePath: string) => set((state) => ({
-            ...state,
-            sessionFileCache: touchFilePreviewCache(state.sessionFileCache, sessionId, filePath, Date.now()),
-        })),
-        applyNativeUpdateStatus: (status: { available: boolean; updateUrl?: string } | null) => set((state) => ({
-            ...state,
-            nativeUpdateStatus: status
-        })),
-        setSocketStatus: (status: 'disconnected' | 'connecting' | 'connected' | 'error') => set((state) => {
-            const now = Date.now();
-            const updates: Partial<StorageState> = {
-                socketStatus: status
-            };
-
-            // Update timestamp based on status
-            if (status === 'connected') {
-                updates.socketLastConnectedAt = now;
-            } else if (status === 'disconnected' || status === 'error') {
-                updates.socketLastDisconnectedAt = now;
-            }
-
-            return {
-                ...state,
-                ...updates
-            };
-        }),
-        updateSessionDraft: (sessionId: string, draft: string | null) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            // Don't store empty strings, convert to null
-            const normalizedDraft = draft?.trim() ? draft : null;
-
-            // Collect all drafts for persistence
-            const allDrafts: Record<string, string> = {};
-            Object.entries(state.sessions).forEach(([id, sess]) => {
-                if (id === sessionId) {
-                    if (normalizedDraft) {
-                        allDrafts[id] = normalizedDraft;
-                    }
-                } else if (sess.draft) {
-                    allDrafts[id] = sess.draft;
-                }
-            });
-
-            // Persist drafts
-            saveSessionDrafts(allDrafts);
-
-            const updatedSessions = {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    draft: normalizedDraft
-                }
-            };
-
-            return {
-                ...state,
-                sessions: updatedSessions,
-                sessionListViewData: buildSessionListViewData(
-                    updatedSessions,
-                    state.settings.hideInactiveSessions,
-                    buildCurrentViewStateMap(state),
-                )
-            };
-        }),
-        updateSessionPermissionMode: (sessionId: string, mode: string) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            // Update the session with the new permission mode
-            const updatedSessions = {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    permissionMode: mode
-                }
-            };
-
-            // Collect all permission modes for persistence
-            const allModes: Record<string, string> = {};
-            Object.entries(updatedSessions).forEach(([id, sess]) => {
-                if (sess.permissionMode && sess.permissionMode !== 'default') {
-                    allModes[id] = sess.permissionMode;
-                }
-            });
-
-            // Persist permission modes (only non-default values to save space)
-            saveSessionPermissionModes(allModes);
-
-            // No need to rebuild sessionListViewData since permission mode doesn't affect the list display
-            return {
-                ...state,
-                sessions: updatedSessions
-            };
-        }),
-        updateSessionModelMode: (sessionId: string, mode: string) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            // Update the session with the new model mode
-            const updatedSessions = {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    modelMode: mode
-                }
-            };
-
-            // Persist model modes so the selection survives app restart (#1028).
-            // Only non-default values are kept — matches the permissionMode pattern above.
-            const allModes: Record<string, string> = {};
-            Object.entries(updatedSessions).forEach(([id, sess]) => {
-                if (sess.modelMode && sess.modelMode !== 'default') {
-                    allModes[id] = sess.modelMode;
-                }
-            });
-            saveSessionModelModes(allModes);
-
-            // No need to rebuild sessionListViewData since model mode doesn't affect the list display
-            return {
-                ...state,
-                sessions: updatedSessions
-            };
-        }),
-        updateSessionEffortLevel: (sessionId: string, level: string) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            const updatedSessions = {
-                ...state.sessions,
-                [sessionId]: {
-                    ...session,
-                    effortLevel: level
-                }
-            };
-
-            // Persist effort levels so the selection survives app restart (#1028).
-            const allLevels: Record<string, string> = {};
-            Object.entries(updatedSessions).forEach(([id, sess]) => {
-                if (sess.effortLevel) {
-                    allLevels[id] = sess.effortLevel;
-                }
-            });
-            saveSessionEffortLevels(allLevels);
-
-            return {
-                ...state,
-                sessions: updatedSessions
-            };
-        }),
-        markSessionViewed: (sessionId: string) => set((state) => {
-            const session = state.sessions[sessionId];
-            if (!session) return state;
-
-            const viewedAt = Math.max(Date.now(), session.updatedAt ?? 0, state.sessionUnviewedCompletionAt[sessionId] ?? 0);
-            const viewedState = buildSessionRowData(session).state;
-            const nextSessionLastViewedAt = {
-                ...state.sessionLastViewedAt,
-                [sessionId]: viewedAt,
-            };
-            sessionLastViewedAt = nextSessionLastViewedAt;
-            saveSessionLastViewedAt(nextSessionLastViewedAt);
-
-            const nextSessionLastViewedState = {
-                ...state.sessionLastViewedState,
-                [sessionId]: viewedState,
-            };
-            sessionLastViewedState = nextSessionLastViewedState;
-            saveSessionLastViewedState(nextSessionLastViewedState);
-
-            const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
-            if (!busySessionStates.has(viewedState)) {
-                delete nextSessionUnviewedCompletionAt[sessionId];
-                sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
-                saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
-            }
-
-            const viewStateMap = buildViewStateMap(nextSessionLastViewedAt, nextSessionUnviewedCompletionAt);
-            const sessionListViewData = buildSessionListViewData(
-                state.sessions,
-                state.settings.hideInactiveSessions,
-                viewStateMap,
-            );
-            const projectListViewData = buildProjectListViewData(
-                state.sessions,
-                state.machines,
-                state.settings.projectCustomizations,
-                (sid) => projectManager.getSessionProjectGitStatus(sid),
-                state.settings.hideInactiveSessions,
-                Object.values(state.officialCodexThreads).flat(),
-                viewStateMap,
-            );
-
-            return {
-                ...state,
-                sessionLastViewedAt: nextSessionLastViewedAt,
-                sessionLastViewedState: nextSessionLastViewedState,
-                sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
-                sessionListViewData,
-                projectListViewData,
-            };
-        }),
+            }),
         // Project management methods
         getProjects: () => projectManager.getProjects(),
         getProject: (projectId: string) => projectManager.getProject(projectId),
@@ -1073,230 +1189,239 @@ export const storage = create<StorageState>()((set, get) => {
                 ),
             }));
         },
-        applyMachines: (machines: Machine[], replace: boolean = false) => set((state) => {
-            // Either replace all machines or merge updates
-            let mergedMachines: Record<string, Machine>;
+        applyMachines: (machines: Machine[], replace: boolean = false) =>
+            set((state) => {
+                // HTTP snapshots and socket deltas race. The encrypted fields have independent revisions.
+                const mergedMachines: Record<string, Machine> = replace ? {} : { ...state.machines };
+                for (const machine of machines) {
+                    const previous = mergedMachines[machine.id] ?? state.machines[machine.id];
+                    const next = { ...machine };
+                    if (previous && previous.daemonStateVersion > machine.daemonStateVersion) {
+                        next.daemonState = previous.daemonState;
+                        next.daemonStateVersion = previous.daemonStateVersion;
+                    }
+                    if (previous && previous.metadataVersion > machine.metadataVersion) {
+                        next.metadata = previous.metadata;
+                        next.metadataVersion = previous.metadataVersion;
+                    }
+                    mergedMachines[machine.id] = next;
+                }
 
-            if (replace) {
-                // Replace entire machine state (used by fetchMachines)
-                mergedMachines = {};
-                machines.forEach(machine => {
-                    mergedMachines[machine.id] = machine;
-                });
-            } else {
-                // Merge individual updates (used by update-machine)
-                mergedMachines = { ...state.machines };
-                machines.forEach(machine => {
-                    mergedMachines[machine.id] = machine;
-                });
-            }
-
-            // Rebuild sessionListViewData to reflect machine changes
-            const sessionListViewData = buildSessionListViewData(
-                state.sessions,
-                state.settings.hideInactiveSessions,
-                buildCurrentViewStateMap(state),
-            );
-            const projectListViewData = buildProjectListViewData(
-                state.sessions,
-                mergedMachines,
-                state.settings.projectCustomizations,
-                (sid) => projectManager.getSessionProjectGitStatus(sid),
-                state.settings.hideInactiveSessions,
-                Object.values(state.officialCodexThreads).flat(),
-                buildCurrentViewStateMap(state),
-            );
-
-            return {
-                ...state,
-                machines: mergedMachines,
-                sessionListViewData,
-                projectListViewData,
-            };
-        }),
-        deleteMachine: (machineId: string) => set((state) => {
-            if (!state.machines[machineId]) {
-                return state;
-            }
-            const { [machineId]: _removed, ...remaining } = state.machines;
-            const sessionListViewData = buildSessionListViewData(
-                state.sessions,
-                state.settings.hideInactiveSessions,
-                buildCurrentViewStateMap(state),
-            );
-            const projectListViewData = buildProjectListViewData(
-                state.sessions,
-                remaining,
-                state.settings.projectCustomizations,
-                (sid) => projectManager.getSessionProjectGitStatus(sid),
-                state.settings.hideInactiveSessions,
-                Object.values(state.officialCodexThreads).flat(),
-                buildCurrentViewStateMap(state),
-            );
-            return {
-                ...state,
-                machines: remaining,
-                sessionListViewData,
-                projectListViewData,
-            };
-        }),
-        // Artifact methods
-        applyArtifacts: (artifacts: DecryptedArtifact[]) => set((state) => {
-            const mergedArtifacts = { ...state.artifacts };
-            artifacts.forEach(artifact => {
-                mergedArtifacts[artifact.id] = artifact;
-            });
-
-            return {
-                ...state,
-                artifacts: mergedArtifacts
-            };
-        }),
-        addArtifact: (artifact: DecryptedArtifact) => set((state) => {
-            const updatedArtifacts = {
-                ...state.artifacts,
-                [artifact.id]: artifact
-            };
-            
-            return {
-                ...state,
-                artifacts: updatedArtifacts
-            };
-        }),
-        updateArtifact: (artifact: DecryptedArtifact) => set((state) => {
-            const updatedArtifacts = {
-                ...state.artifacts,
-                [artifact.id]: artifact
-            };
-            
-            return {
-                ...state,
-                artifacts: updatedArtifacts
-            };
-        }),
-        deleteArtifact: (artifactId: string) => set((state) => {
-            const { [artifactId]: _, ...remainingArtifacts } = state.artifacts;
-            
-            return {
-                ...state,
-                artifacts: remainingArtifacts
-            };
-        }),
-        deleteSession: (sessionId: string) => set((state) => {
-            // Remove session from sessions
-            const { [sessionId]: deletedSession, ...remainingSessions } = state.sessions;
-            
-            // Remove session messages if they exist
-            const { [sessionId]: deletedMessages, ...remainingSessionMessages } = state.sessionMessages;
-            
-            // Remove session git status if it exists
-            const { [sessionId]: deletedGitStatus, ...remainingGitStatus } = state.sessionGitStatus;
-            const { [sessionId]: _gitStatusFiles, ...remainingGitStatusFiles } = state.sessionGitStatusFiles;
-            const { [sessionId]: _fileCache, ...remainingFileCache } = state.sessionFileCache;
-
-            // Clear drafts, permission modes, model modes, effort levels from persistent storage
-            const drafts = loadSessionDrafts();
-            delete drafts[sessionId];
-            saveSessionDrafts(drafts);
-
-            const modes = loadSessionPermissionModes();
-            delete modes[sessionId];
-            saveSessionPermissionModes(modes);
-
-            const modelModes = loadSessionModelModes();
-            delete modelModes[sessionId];
-            saveSessionModelModes(modelModes);
-
-            const effortLevels = loadSessionEffortLevels();
-            delete effortLevels[sessionId];
-            saveSessionEffortLevels(effortLevels);
-
-            const nextSessionLastViewedAt = { ...state.sessionLastViewedAt };
-            delete nextSessionLastViewedAt[sessionId];
-            sessionLastViewedAt = nextSessionLastViewedAt;
-            saveSessionLastViewedAt(nextSessionLastViewedAt);
-
-            const nextSessionLastViewedState = { ...state.sessionLastViewedState };
-            delete nextSessionLastViewedState[sessionId];
-            sessionLastViewedState = nextSessionLastViewedState;
-            saveSessionLastViewedState(nextSessionLastViewedState);
-
-            const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
-            delete nextSessionUnviewedCompletionAt[sessionId];
-            sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
-            saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
-            
-            // Rebuild sessionListViewData without the deleted session
-            const viewStateMap = buildViewStateMap(nextSessionLastViewedAt, nextSessionUnviewedCompletionAt);
-            const sessionListViewData = buildSessionListViewData(
-                remainingSessions,
-                state.settings.hideInactiveSessions,
-                viewStateMap,
-            );
-            const projectListViewData = buildProjectListViewData(
-                remainingSessions,
-                state.machines,
-                state.settings.projectCustomizations,
-                (sid) => projectManager.getSessionProjectGitStatus(sid),
-                state.settings.hideInactiveSessions,
-                Object.values(state.officialCodexThreads).flat(),
-                viewStateMap,
-            );
-
-            return {
-                ...state,
-                sessions: remainingSessions,
-                sessionMessages: remainingSessionMessages,
-                sessionGitStatus: remainingGitStatus,
-                sessionGitStatusFiles: remainingGitStatusFiles,
-                sessionFileCache: remainingFileCache,
-                sessionLastViewedAt: nextSessionLastViewedAt,
-                sessionLastViewedState: nextSessionLastViewedState,
-                sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
-                sessionListViewData,
-                projectListViewData,
-            };
-        }),
-        applyOfficialCodexThreads: (machineId: string, threads: OfficialCodexThread[]) => set((state) => {
-            if (equal(state.officialCodexThreads[machineId] ?? [], threads)) {
-                return state;
-            }
-            const officialCodexThreads = {
-                ...state.officialCodexThreads,
-                [machineId]: threads,
-            };
-
-            return {
-                ...state,
-                officialCodexThreads,
-                projectListViewData: rebuildProjectListViewData(
+                // Rebuild sessionListViewData to reflect machine changes
+                const sessionListViewData = buildSessionListViewData(
                     state.sessions,
+                    state.settings.hideInactiveSessions,
+                    buildCurrentViewStateMap(state),
+                );
+                const projectListViewData = buildProjectListViewData(
+                    state.sessions,
+                    mergedMachines,
+                    state.settings.projectCustomizations,
+                    (sid) => projectManager.getSessionProjectGitStatus(sid),
+                    state.settings.hideInactiveSessions,
+                    Object.values(state.officialCodexThreads).flat(),
+                    buildCurrentViewStateMap(state),
+                );
+
+                return {
+                    ...state,
+                    machines: mergedMachines,
+                    sessionListViewData,
+                    projectListViewData,
+                };
+            }),
+        deleteMachine: (machineId: string) =>
+            set((state) => {
+                if (!state.machines[machineId]) {
+                    return state;
+                }
+                const { [machineId]: _removed, ...remaining } = state.machines;
+                const sessionListViewData = buildSessionListViewData(
+                    state.sessions,
+                    state.settings.hideInactiveSessions,
+                    buildCurrentViewStateMap(state),
+                );
+                const projectListViewData = buildProjectListViewData(
+                    state.sessions,
+                    remaining,
+                    state.settings.projectCustomizations,
+                    (sid) => projectManager.getSessionProjectGitStatus(sid),
+                    state.settings.hideInactiveSessions,
+                    Object.values(state.officialCodexThreads).flat(),
+                    buildCurrentViewStateMap(state),
+                );
+                return {
+                    ...state,
+                    machines: remaining,
+                    sessionListViewData,
+                    projectListViewData,
+                };
+            }),
+        // Artifact methods
+        applyArtifacts: (artifacts: DecryptedArtifact[]) =>
+            set((state) => {
+                const mergedArtifacts = { ...state.artifacts };
+                artifacts.forEach((artifact) => {
+                    mergedArtifacts[artifact.id] = artifact;
+                });
+
+                return {
+                    ...state,
+                    artifacts: mergedArtifacts,
+                };
+            }),
+        addArtifact: (artifact: DecryptedArtifact) =>
+            set((state) => {
+                const updatedArtifacts = {
+                    ...state.artifacts,
+                    [artifact.id]: artifact,
+                };
+
+                return {
+                    ...state,
+                    artifacts: updatedArtifacts,
+                };
+            }),
+        updateArtifact: (artifact: DecryptedArtifact) =>
+            set((state) => {
+                const updatedArtifacts = {
+                    ...state.artifacts,
+                    [artifact.id]: artifact,
+                };
+
+                return {
+                    ...state,
+                    artifacts: updatedArtifacts,
+                };
+            }),
+        deleteArtifact: (artifactId: string) =>
+            set((state) => {
+                const { [artifactId]: _, ...remainingArtifacts } = state.artifacts;
+
+                return {
+                    ...state,
+                    artifacts: remainingArtifacts,
+                };
+            }),
+        deleteSession: (sessionId: string) =>
+            set((state) => {
+                // Remove session from sessions
+                const { [sessionId]: deletedSession, ...remainingSessions } = state.sessions;
+
+                // Remove session messages if they exist
+                const { [sessionId]: deletedMessages, ...remainingSessionMessages } = state.sessionMessages;
+
+                // Remove session git status if it exists
+                const { [sessionId]: deletedGitStatus, ...remainingGitStatus } = state.sessionGitStatus;
+                const { [sessionId]: _gitStatusFiles, ...remainingGitStatusFiles } = state.sessionGitStatusFiles;
+                const { [sessionId]: _fileCache, ...remainingFileCache } = state.sessionFileCache;
+
+                // Clear drafts, permission modes, model modes, effort levels from persistent storage
+                const drafts = loadSessionDrafts();
+                delete drafts[sessionId];
+                saveSessionDrafts(drafts);
+
+                const modes = loadSessionPermissionModes();
+                delete modes[sessionId];
+                saveSessionPermissionModes(modes);
+
+                const modelModes = loadSessionModelModes();
+                delete modelModes[sessionId];
+                saveSessionModelModes(modelModes);
+
+                const effortLevels = loadSessionEffortLevels();
+                delete effortLevels[sessionId];
+                saveSessionEffortLevels(effortLevels);
+
+                const nextSessionLastViewedAt = { ...state.sessionLastViewedAt };
+                delete nextSessionLastViewedAt[sessionId];
+                sessionLastViewedAt = nextSessionLastViewedAt;
+                saveSessionLastViewedAt(nextSessionLastViewedAt);
+
+                const nextSessionLastViewedState = { ...state.sessionLastViewedState };
+                delete nextSessionLastViewedState[sessionId];
+                sessionLastViewedState = nextSessionLastViewedState;
+                saveSessionLastViewedState(nextSessionLastViewedState);
+
+                const nextSessionUnviewedCompletionAt = { ...state.sessionUnviewedCompletionAt };
+                delete nextSessionUnviewedCompletionAt[sessionId];
+                sessionUnviewedCompletionAt = nextSessionUnviewedCompletionAt;
+                saveSessionUnviewedCompletionAt(nextSessionUnviewedCompletionAt);
+
+                // Rebuild sessionListViewData without the deleted session
+                const viewStateMap = buildViewStateMap(nextSessionLastViewedAt, nextSessionUnviewedCompletionAt);
+                const sessionListViewData = buildSessionListViewData(
+                    remainingSessions,
+                    state.settings.hideInactiveSessions,
+                    viewStateMap,
+                );
+                const projectListViewData = buildProjectListViewData(
+                    remainingSessions,
                     state.machines,
-                    state.settings,
+                    state.settings.projectCustomizations,
+                    (sid) => projectManager.getSessionProjectGitStatus(sid),
+                    state.settings.hideInactiveSessions,
+                    Object.values(state.officialCodexThreads).flat(),
+                    viewStateMap,
+                );
+
+                return {
+                    ...state,
+                    sessions: remainingSessions,
+                    sessionMessages: remainingSessionMessages,
+                    sessionGitStatus: remainingGitStatus,
+                    sessionGitStatusFiles: remainingGitStatusFiles,
+                    sessionFileCache: remainingFileCache,
+                    sessionLastViewedAt: nextSessionLastViewedAt,
+                    sessionLastViewedState: nextSessionLastViewedState,
+                    sessionUnviewedCompletionAt: nextSessionUnviewedCompletionAt,
+                    sessionListViewData,
+                    projectListViewData,
+                };
+            }),
+        applyOfficialCodexThreads: (machineId: string, threads: OfficialCodexThread[]) =>
+            set((state) => {
+                if (equal(state.officialCodexThreads[machineId] ?? [], threads)) {
+                    return state;
+                }
+                const officialCodexThreads = {
+                    ...state.officialCodexThreads,
+                    [machineId]: threads,
+                };
+
+                return {
+                    ...state,
                     officialCodexThreads,
-                    state.sessionLastViewedAt,
-                    state.sessionUnviewedCompletionAt,
-                ),
-            };
-        }),
-        startOfficialResumeSession: (sessionId: string, threadId: string, title?: string | null) => set((state) => ({
-            ...state,
-            officialResumeSessions: {
-                ...state.officialResumeSessions,
-                [sessionId]: { threadId, title, startedAt: Date.now() },
-            },
-        })),
-        clearOfficialResumeSession: (sessionId: string) => set((state) => {
-            if (!state.officialResumeSessions[sessionId]) {
-                return state;
-            }
-            const { [sessionId]: _removed, ...rest } = state.officialResumeSessions;
-            return {
+                    projectListViewData: rebuildProjectListViewData(
+                        state.sessions,
+                        state.machines,
+                        state.settings,
+                        officialCodexThreads,
+                        state.sessionLastViewedAt,
+                        state.sessionUnviewedCompletionAt,
+                    ),
+                };
+            }),
+        startOfficialResumeSession: (sessionId: string, threadId: string, title?: string | null) =>
+            set((state) => ({
                 ...state,
-                officialResumeSessions: rest,
-            };
-        }),
-    }
+                officialResumeSessions: {
+                    ...state.officialResumeSessions,
+                    [sessionId]: { threadId, title, startedAt: Date.now() },
+                },
+            })),
+        clearOfficialResumeSession: (sessionId: string) =>
+            set((state) => {
+                if (!state.officialResumeSessions[sessionId]) {
+                    return state;
+                }
+                const { [sessionId]: _removed, ...rest } = state.officialResumeSessions;
+                return {
+                    ...state,
+                    officialResumeSessions: rest,
+                };
+            }),
+    };
 });
 
 export * from './storageHooks';

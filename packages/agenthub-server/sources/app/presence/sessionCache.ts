@@ -1,10 +1,13 @@
+import { SESSION_IDLE_TIMEOUT_MS } from './timeoutPolicy';
 import { db } from "@/storage/db";
 import { log } from "@/utils/log";
 import { sessionCacheCounter, databaseUpdatesSkippedCounter } from "@/app/monitoring/metrics2";
 
 interface SessionCacheEntry {
+    runnerEpoch: number;
     validUntil: number;
     lastUpdateSent: number;
+    lastSeen: number;
     pendingUpdate: number | null;
     userId: string;
     thinking: boolean;
@@ -16,12 +19,16 @@ interface SessionCacheEntry {
 interface MachineCacheEntry {
     validUntil: number;
     lastUpdateSent: number;
+    lastSeen: number;
     pendingUpdate: number | null;
     userId: string;
 }
 
 export class ActivityCache {
     private sessionCache = new Map<string, SessionCacheEntry>();
+    // Only in-flight readers retain a generation. Invalidation must fence
+    // a delayed DB read even if another runner resumes in the same tick.
+    private sessionReads = new Map<string, { readers: number }>();
     private machineCache = new Map<string, MachineCacheEntry>();
     /** Sessions whose stop/archive/delete window must reject in-flight heartbeats. */
     private stoppedSessions = new Map<string, number>();
@@ -61,7 +68,7 @@ export class ActivityCache {
         }, this.BATCH_INTERVAL);
     }
 
-    async isSessionValid(sessionId: string, userId: string): Promise<boolean> {
+    async isSessionValid(sessionId: string, userId: string, runnerHeartbeat?: number, connected?: () => boolean, runnerEpoch?: number): Promise<boolean> {
         const now = Date.now();
         if (this.isSessionStopped(sessionId, now)) {
             sessionCacheCounter.inc({ operation: 'session_validation', result: 'stopped' });
@@ -70,30 +77,61 @@ export class ActivityCache {
         const cached = this.sessionCache.get(sessionId);
         
         // Check cache first
-        if (cached && cached.validUntil > now && cached.userId === userId) {
+        if (cached && cached.validUntil > now && cached.userId === userId && (runnerEpoch === undefined || cached.runnerEpoch === runnerEpoch)) {
             sessionCacheCounter.inc({ operation: 'session_validation', result: 'hit' });
             return true;
         }
         
         sessionCacheCounter.inc({ operation: 'session_validation', result: 'miss' });
         
-        // Cache miss - check database
+        const generation = this.sessionReads.get(sessionId) ?? { readers: 0 };
+        generation.readers++;
+        this.sessionReads.set(sessionId, generation);
+        const currentRead = () => this.sessionReads.get(sessionId) === generation && (connected?.() ?? true);
         try {
-            const session = await db.session.findUnique({
-                where: { id: sessionId, accountId: userId, active: true }
+            let session = await db.session.findUnique({
+                where: { id: sessionId, accountId: userId }
             });
+
+            if (!currentRead() || (runnerEpoch !== undefined && runnerEpoch !== (session?.runnerEpoch ?? 0))) return false;
+            // Only a fresh heartbeat from the same scoped runner can revive a
+            // timed-out row. Explicit ends stamp both fields together. Compare
+            // both timestamps again at write time in case an archive raced us.
+            if (session?.active === false && !session.thinking && session.thinkingAt
+                && runnerHeartbeat !== undefined && Number.isFinite(runnerHeartbeat)
+                && runnerHeartbeat <= now && runnerHeartbeat > now - this.CACHE_TTL
+                && runnerHeartbeat > session.thinkingAt.getTime()
+                && session.thinkingAt.getTime() - session.lastActiveAt.getTime() >= SESSION_IDLE_TIMEOUT_MS
+                && !this.isSessionStopped(sessionId, Date.now())) {
+                const lastActiveAt = new Date(runnerHeartbeat);
+                const updated = await db.session.updateMany({
+                    where: { id: sessionId, accountId: userId, active: false, runnerEpoch: session.runnerEpoch,
+                        lastActiveAt: session.lastActiveAt, thinkingAt: session.thinkingAt },
+                    data: { active: true, lastActiveAt },
+                });
+                if (updated.count === 1) session = { ...session, active: true, lastActiveAt };
+            }
 
             if (session?.active === true) {
                 // The stop/archive/delete may have started while the DB read was
                 // in flight. Do not repopulate the cache from that stale result.
-                if (this.isSessionStopped(sessionId, Date.now())) {
+                if (!currentRead() || this.isSessionStopped(sessionId, Date.now())) {
                     sessionCacheCounter.inc({ operation: 'session_validation', result: 'stopped' });
                     return false;
                 }
-                // Cache the result
+                // A TTL refresh or a second concurrent validation must not replace
+                // the object owned by a pending batch.
+                const current = this.sessionCache.get(sessionId);
+                const stored = session.lastActiveAt.getTime();
+                if (current?.userId === userId && current.runnerEpoch === (session.runnerEpoch ?? 0) && current.lastSeen >= stored) {
+                    current.validUntil = Date.now() + this.CACHE_TTL;
+                    return true;
+                }
                 this.sessionCache.set(sessionId, {
+                    runnerEpoch: session.runnerEpoch ?? 0,
                     validUntil: now + this.CACHE_TTL,
-                    lastUpdateSent: session.lastActiveAt.getTime(),
+                    lastUpdateSent: stored,
+                    lastSeen: stored,
                     pendingUpdate: null,
                     userId,
                     thinking: session.thinking === true,
@@ -108,6 +146,10 @@ export class ActivityCache {
         } catch (error) {
             log({ module: 'session-cache', level: 'error' }, `Error validating session ${sessionId}: ${error}`);
             return false;
+        } finally {
+            if (--generation.readers === 0 && this.sessionReads.get(sessionId) === generation) {
+                this.sessionReads.delete(sessionId);
+            }
         }
     }
 
@@ -135,10 +177,16 @@ export class ActivityCache {
             });
             
             if (machine) {
-                // Cache the result
+                const current = this.machineCache.get(machineId);
+                const stored = machine.lastActiveAt?.getTime() || 0;
+                if (current?.userId === userId && current.lastSeen >= stored) {
+                    current.validUntil = Date.now() + this.CACHE_TTL;
+                    return true;
+                }
                 this.machineCache.set(machineId, {
                     validUntil: now + this.CACHE_TTL,
-                    lastUpdateSent: machine.lastActiveAt?.getTime() || 0,
+                    lastUpdateSent: stored,
+                    lastSeen: stored,
                     pendingUpdate: null,
                     userId
                 });
@@ -158,6 +206,7 @@ export class ActivityCache {
      * write for up to CACHE_TTL after the database row was deactivated.
      */
     invalidateSession(sessionId: string, userId: string): boolean {
+        this.sessionReads.delete(sessionId);
         const cached = this.sessionCache.get(sessionId);
         if (!cached || cached.userId !== userId) {
             return false;
@@ -172,6 +221,7 @@ export class ActivityCache {
      * finishes and would otherwise re-cache the session or queue active=true.
      */
     clearSessionUpdates(sessionId: string): void {
+        this.sessionReads.delete(sessionId);
         this.sessionCache.delete(sessionId);
         this.stoppedSessions.set(sessionId, Date.now() + this.STOPPED_TTL);
     }
@@ -191,15 +241,24 @@ export class ActivityCache {
         return true;
     }
 
+    hasRecentSessionHeartbeat(id: string, cutoff: number): boolean {
+        return (this.sessionCache.get(id)?.lastSeen ?? 0) > cutoff;
+    }
+
+    hasRecentMachineHeartbeat(id: string, cutoff: number): boolean {
+        return (this.machineCache.get(id)?.lastSeen ?? 0) > cutoff;
+    }
+
+    // Return whether the heartbeat is safe to broadcast. Throttling only
+    // affects persistence, never the live heartbeat stream.
     queueSessionUpdate(sessionId: string, timestamp: number, thinking: boolean = false): boolean {
         if (this.isSessionStopped(sessionId, Date.now())) {
             databaseUpdatesSkippedCounter.inc({ type: 'session' });
             return false;
         }
         const cached = this.sessionCache.get(sessionId);
-        if (!cached) {
-            return false; // Should validate first
-        }
+        if (!cached || !Number.isFinite(timestamp) || timestamp < cached.lastSeen) return false;
+        cached.lastSeen = timestamp;
         
         const nextThinking = thinking === true;
         const effectiveThinking = cached.pendingThinking ?? cached.thinking;
@@ -207,7 +266,7 @@ export class ActivityCache {
         const thinkingChanged = effectiveThinking !== nextThinking;
 
         // Queue if time difference is significant or if thinking changed.
-        const timeDiff = Math.abs(timestamp - cached.lastUpdateSent);
+        const timeDiff = timestamp - cached.lastUpdateSent;
         if (timeDiff > this.UPDATE_THRESHOLD || thinkingChanged) {
             cached.pendingUpdate = timestamp;
             cached.pendingThinking = nextThinking;
@@ -218,24 +277,23 @@ export class ActivityCache {
         }
         
         databaseUpdatesSkippedCounter.inc({ type: 'session' });
-        return false; // No update needed
+        return true; // Valid, no database write needed
     }
 
     queueMachineUpdate(machineId: string, timestamp: number): boolean {
         const cached = this.machineCache.get(machineId);
-        if (!cached) {
-            return false; // Should validate first
-        }
+        if (!cached || !Number.isFinite(timestamp) || timestamp < cached.lastSeen) return false;
+        cached.lastSeen = timestamp;
         
         // Only queue if time difference is significant
-        const timeDiff = Math.abs(timestamp - cached.lastUpdateSent);
+        const timeDiff = timestamp - cached.lastUpdateSent;
         if (timeDiff > this.UPDATE_THRESHOLD) {
             cached.pendingUpdate = timestamp;
             return true;
         }
         
         databaseUpdatesSkippedCounter.inc({ type: 'machine' });
-        return false; // No update needed
+        return true; // Valid, no database write needed
     }
 
     async flushPendingUpdates(): Promise<void> {
@@ -290,10 +348,10 @@ export class ActivityCache {
         if (sessionUpdates.length > 0) {
             const flushed = await Promise.all(sessionUpdates.map(async update => {
                 try {
-                    await db.session.updateMany({
+                    const result = await db.session.updateMany({
                         // A heartbeat must never resurrect a row archived after
                         // it was queued but before this batch flushed.
-                        where: { id: update.id, active: true },
+                        where: { id: update.id, runnerEpoch: update.entry.runnerEpoch, active: true, lastActiveAt: { lte: new Date(update.timestamp) } },
                         data: {
                             lastActiveAt: new Date(update.timestamp),
                             active: true,
@@ -308,6 +366,10 @@ export class ActivityCache {
                     // If a newer heartbeat arrived while awaiting the database, leave
                     // that newer pending value untouched for the next batch.
                     const current = this.sessionCache.get(update.id);
+                    if (!result.count) {
+                        if (current === update.entry && current.pendingUpdate === update.timestamp) this.sessionCache.delete(update.id);
+                        return false;
+                    }
                     if (current === update.entry &&
                         current.pendingUpdate === update.timestamp &&
                         current.pendingThinking === update.thinking &&
@@ -338,17 +400,20 @@ export class ActivityCache {
         if (machineUpdates.length > 0) {
             const flushed = await Promise.all(machineUpdates.map(async update => {
                 try {
-                    await db.machine.update({
+                    const result = await db.machine.updateMany({
                         where: {
-                            accountId_id: {
-                                accountId: update.userId,
-                                id: update.id
-                            }
+                            accountId: update.userId,
+                            id: update.id,
+                            lastActiveAt: { lte: new Date(update.timestamp) }
                         },
-                        data: { lastActiveAt: new Date(update.timestamp) }
+                        data: { active: true, lastActiveAt: new Date(update.timestamp) }
                     });
 
                     const current = this.machineCache.get(update.id);
+                    if (!result.count) {
+                        if (current === update.entry && current.pendingUpdate === update.timestamp) this.machineCache.delete(update.id);
+                        return false;
+                    }
                     if (current === update.entry && current.pendingUpdate === update.timestamp) {
                         current.lastUpdateSent = update.timestamp;
                         current.pendingUpdate = null;
@@ -372,13 +437,13 @@ export class ActivityCache {
         const now = Date.now();
         
         for (const [sessionId, entry] of this.sessionCache.entries()) {
-            if (entry.validUntil < now) {
+            if (entry.validUntil < now && (entry.pendingUpdate === null || now - entry.validUntil > 10 * 60_000)) {
                 this.sessionCache.delete(sessionId);
             }
         }
         
         for (const [machineId, entry] of this.machineCache.entries()) {
-            if (entry.validUntil < now) {
+            if (entry.validUntil < now && (entry.pendingUpdate === null || now - entry.validUntil > 10 * 60_000)) {
                 this.machineCache.delete(machineId);
             }
         }
@@ -394,8 +459,10 @@ export class ActivityCache {
             this.batchTimer = null;
         }
         
-        // Flush any remaining updates
+        // A running batch has already captured its snapshot. Drain later
+        // arrivals once more after that batch settles.
         try {
+            if (this.flushPromise) await this.flushPromise;
             await this.flushPendingUpdates();
         } catch (error) {
             log({ module: 'session-cache', level: 'error' }, `Error flushing final updates: ${error}`);

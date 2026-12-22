@@ -1,6 +1,9 @@
+import { canPruneEmptyArchive } from './emptyArchive';
+import { createSyncBootstrap } from './syncBootstrap';
+import { postOutboxMessages } from './outboxTransport';
 import Constants from 'expo-constants';
 import { apiSocket, getAgentHubClientId } from '@/sync/apiSocket';
-import { AuthCredentials } from '@/auth/tokenStorage';
+import type { AuthCredentials } from '@/auth/tokenStorage';
 import { Encryption } from '@/sync/encryption/encryption';
 import { decodeBase64 } from '@/encryption/base64';
 import { encryptBlob } from '@/encryption/blob';
@@ -28,10 +31,7 @@ import { NormalizedMessage, normalizeRawMessage } from './typesRaw';
 import { Settings, settingsDefaults } from './settings';
 import { Profile } from './profile';
 import { loadPendingSettings, savePendingSettings } from './persistence';
-import {
-    initializeTracking,
-    trackMessageSent,
-} from '@/track';
+import { trackMessageSent } from '@/track';
 import type { MessageSentSource } from '@/track';
 import { parseToken } from '@/utils/parseToken';
 import { getServerUrl } from './serverConfig';
@@ -44,11 +44,12 @@ import { systemPrompt } from './prompt/systemPrompt';
 import { fetchArtifact, createArtifact, updateArtifact } from './apiArtifacts';
 import { DecryptedArtifact, Artifact } from './artifactTypes';
 import { ArtifactEncryption } from './encryption/artifactEncryption';
+import { matchesTakeoverModes, type TakeoverModes } from './sessionModes';
 import { resolveSendMessageContext } from './sendMessageContext';
 import { MessageIngestService } from './messageIngestService';
-import { OutboxService } from './outboxService';
+import { encryptedOutboxStorage } from './persistence';
+import { OutboxService, type OutboxMessage } from './outboxService';
 import { AccountLifecycle, type AccountRequest } from './accountLifecycle';
-import { RecoverableInitializationGate } from './initializationGate';
 import { fileSearchCache } from './suggestionFile';
 import { useFileTransferStore } from './fileTransferStore';
 import { httpClient } from './authenticatedHttpClient';
@@ -73,11 +74,7 @@ import { decryptSessionSnapshot, type SessionSnapshotRecord } from './sessionSna
 import { loadSessionSnapshot } from './sessionSnapshotLoadLifecycle';
 import { type MachineSnapshotRecord } from './machineSnapshotApplication';
 import { runSessionOlderMessagesFetch } from './sessionOlderMessagesFetchLifecycle';
-import {
-    runArtifactBodyFetch,
-    runArtifactCreate,
-    runArtifactUpdate,
-} from './artifactCrudLifecycle';
+import { runArtifactBodyFetch, runArtifactCreate, runArtifactUpdate } from './artifactCrudLifecycle';
 import { applyArtifactBodyFetch } from './artifactBodyFetchApplication';
 import { applyArtifactCreate } from './artifactCreateApplication';
 import { applyArtifactUpdateRequest } from './artifactUpdateRequestApplication';
@@ -92,7 +89,6 @@ import { runPushTokenSync } from './pushTokenSyncLifecycle';
 import { runNativeUpdateSync } from './nativeUpdateSyncLifecycle';
 import { scheduleMissingSessionRefresh } from './missingSessionRefreshApplication';
 import { applyPendingOutboxFailure } from './outboxFailureApplication';
-import { runSyncInitializationApplication } from './syncInitializationApplication';
 import { BackgroundSendWatchdog } from './backgroundSendWatchdog';
 import { retrySessionMessages, runSessionVisibility } from './sessionVisibilityLifecycle';
 import { applyAppStateChange } from './appStateLifecycle';
@@ -104,7 +100,9 @@ import { stopAccountSyncs } from './syncAccountLifecycle';
 import { shutdownAccount } from './syncShutdownLifecycle';
 import { runArtifactListSync } from './artifactListSyncLifecycle';
 import { bindSyncRealtimeEvents } from './syncRealtimeSubscriptionLifecycle';
+import { SnapshotRetry } from './snapshotRetry';
 import { runSessionSnapshotSync } from './sessionSnapshotSyncLifecycle';
+import { createSessionSnapshotPageFetcher } from './sessionSnapshotPageRequest';
 import { runMachineSnapshotSync } from './machineSnapshotSyncLifecycle';
 import { runSettingsSyncLifecycle } from './settingsSyncLifecycle';
 import { runSessionOutboxLifecycle } from './sessionOutboxLifecycle';
@@ -119,6 +117,8 @@ type V3GetSessionMessagesResponse = {
 };
 
 type SendMessageOptions = {
+    takeoverModes?: TakeoverModes;
+    onAttachmentFailure?: (index: number) => void;
     displayText?: string;
     fileReferences?: string[];
     images?: Array<{
@@ -151,8 +151,38 @@ class Sync {
     private sendSync = new Map<string, InvalidateSync>();
     private readonly messagePagination = new MessagePaginationState();
     private olderMessagesSync = new Map<string, InvalidateSync>();
+    private readonly sessionRetry = new SnapshotRetry();
+    private readonly machineRetry = new SnapshotRetry();
     private olderMessagesRetryGuard = new PaginationRetryGuard();
     private outbox = new OutboxService();
+    readonly subscribeOutbox = this.outbox.subscribe;
+    readonly outboxVersion = this.outbox.version;
+    pendingSessionAction = (id: string) => this.outbox.action(id);
+    deferSessionAction = (id: string, kind: 'archive' | 'delete', seq: number) =>
+        this.outbox.deferAction(id, kind, seq);
+    deferControlRelease = (id: string, seq: number, epoch: number) => this.outbox.deferRelease(id, seq, epoch);
+    cancelSessionAction = (id: string) => this.outbox.cancelAction(id);
+    outboxStatus = (id: string) => this.outbox.snapshot(id);
+    retrySend = (id: string) => {
+        this.outbox.markError(id, undefined);
+        this.getSendSync(id).invalidate();
+    };
+    discardSend = (id: string, group: string) => {
+        if (this.outbox.discard(id, group)) this.getSendSync(id).invalidate();
+    };
+    private readonly visibleSessions = new Set<string>();
+    watchVisibleSession = (sessionId: string) => {
+        this.visibleSessions.add(sessionId);
+        return () => {
+            this.visibleSessions.delete(sessionId);
+        };
+    };
+    private refreshVisibleSessions() {
+        for (const id of this.visibleSessions) {
+            this.getMessagesSync(id).invalidate();
+            gitStatusSync.getSync(id).invalidate();
+        }
+    }
     private messageIngest = new MessageIngestService((sessionId, messages) => this.applyMessages(sessionId, messages));
     private missingSessionRefreshes = new Set<string>();
     private readonly dataKeys = new DataKeyRegistry();
@@ -189,20 +219,21 @@ class Sync {
             setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
             clearTimeout: (handle) => clearTimeout(handle),
             hasPending: () => this.hasPendingOutboxMessages(),
-            scheduleNotification: () => Notifications.scheduleNotificationAsync({
-                content: {
-                    title: 'Message not sent',
-                    body: 'A message is still sending in the background. It will fail in 30 seconds if not delivered.',
-                    sound: true,
-                },
-                trigger: {
-                    type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-                    seconds: Math.ceil(Sync.BACKGROUND_SEND_TIMEOUT_MS / 1000),
-                },
-            }),
+            scheduleNotification: () =>
+                Notifications.scheduleNotificationAsync({
+                    content: {
+                        title: 'Message pending',
+                        body: 'Your message is queued. AgentHub will retry automatically.',
+                        sound: true,
+                    },
+                    trigger: {
+                        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+                        seconds: Math.ceil(Sync.BACKGROUND_SEND_TIMEOUT_MS / 1000),
+                    },
+                }),
             cancelNotification: (notificationId) => Notifications.cancelScheduledNotificationAsync(notificationId),
             notifyFailure: () => this.notifyMessageSendFailed(),
-            failPending: (reason) => this.failPendingOutboxMessages(reason),
+            failPending: () => this.failPendingOutboxMessages('Message queued. Retrying automatically.'),
             log: (message) => log.log(message),
         });
 
@@ -227,8 +258,11 @@ class Sync {
             isAccountActive: () => this.accountLifecycle.isActive(),
             onActive: () => {
                 void this.backgroundSendWatchdog.handleAppActive(() => this.hasPendingOutboxMessages());
+                for (const id of this.outbox.pendingSessionIds()) this.getSendSync(id).invalidate();
+                this.refreshVisibleSessions();
                 log.log('📱 App became active');
                 this.profileSync.invalidate();
+                this.settingsSync.invalidate();
                 this.machinesSync.invalidate();
                 this.pushTokenSync.invalidate();
                 this.sessionsSync.invalidate();
@@ -316,6 +350,9 @@ class Sync {
     }
 
     private stopAccountSyncs() {
+        this.visibleSessions.clear();
+        this.sessionRetry.reset();
+        this.machineRetry.reset();
         // Activity updates are debounced outside the keyed sync maps. Clear the
         // accumulator before switching/ending an account so an old timer cannot
         // project stale session activity into the next account.
@@ -334,11 +371,7 @@ class Sync {
                 this.nativeUpdateSync,
                 this.artifactsSync,
             ],
-            keyedSyncs: [
-                ...this.messagesSync.values(),
-                ...this.sendSync.values(),
-                ...this.olderMessagesSync.values(),
-            ],
+            keyedSyncs: [...this.messagesSync.values(), ...this.sendSync.values(), ...this.olderMessagesSync.values()],
         });
     }
 
@@ -355,7 +388,7 @@ class Sync {
             },
             stopAccountSyncs: () => this.stopAccountSyncs(),
             stopBackgroundWatchdog: () => this.backgroundSendWatchdog.stop(),
-            failOutbox: () => this.outbox.failAll(),
+            failOutbox: () => this.outbox.failAll(true),
             clearMessageIngest: () => this.messageIngest.clearAll(),
             resetActivityAccumulator: () => this.activityAccumulator.reset(),
             clearSyncMaps: () => {
@@ -388,6 +421,9 @@ class Sync {
     }
 
     async #init(options: { deferBackgroundSyncs: boolean; generation: number }) {
+        const scope = JSON.stringify([getServerUrl(), this.serverID, this.anonID]);
+        const restored = this.outbox.attach(encryptedOutboxStorage, scope);
+        for (const id of restored) this.getSendSync(id).invalidate();
         this.cancelStartupSyncs = initializeAccountSyncs({
             generation: options.generation,
             deferBackgroundSyncs: options.deferBackgroundSyncs,
@@ -413,9 +449,10 @@ class Sync {
         });
     }
 
-
     onSessionVisible = (sessionId: string) => {
-        const generation = this.requireAccountGeneration();
+        // A route can mount before account restore or while sign-out is clearing navigation.
+        const generation = this.getAccountGeneration();
+        if (generation === null) return;
         runSessionVisibility({
             sessionId,
             clearMessageError: (id) => storage.getState().applyMessagesLoadError(id, null),
@@ -426,7 +463,7 @@ class Sync {
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
             warn: (message, error) => console.warn(message, error),
         });
-    }
+    };
 
     retryMessages = (sessionId: string) => {
         retrySessionMessages({
@@ -434,7 +471,7 @@ class Sync {
             clearMessageError: (id) => storage.getState().applyMessagesLoadError(id, null),
             invalidateMessages: (id) => this.getMessagesSync(id).invalidate(),
         });
-    }
+    };
 
     private getMessagesSync(sessionId: string): InvalidateSync {
         let sync = this.messagesSync.get(sessionId);
@@ -471,7 +508,7 @@ class Sync {
             this.olderMessagesSync.set(sessionId, sync);
         }
         sync.invalidate();
-    }
+    };
 
     private enqueueMessages(sessionId: string, messages: NormalizedMessage[]) {
         this.messageIngest.enqueue(sessionId, messages);
@@ -496,11 +533,11 @@ class Sync {
         try {
             await Notifications.scheduleNotificationAsync({
                 content: {
-                    title: 'Message failed',
-                    body: 'A message failed to send while the app was in background. Open AgentHub and retry.',
-                    sound: true
+                    title: 'Message pending',
+                    body: 'Your message is queued. AgentHub will retry automatically.',
+                    sound: true,
                 },
-                trigger: null
+                trigger: null,
             });
         } catch (error) {
             log.log(`Failed to schedule message failure notification: ${error}`);
@@ -509,7 +546,7 @@ class Sync {
 
     private failPendingOutboxMessages(reasonText: string) {
         applyPendingOutboxFailure({
-            failAll: () => this.outbox.failAll(),
+            failAll: () => this.outbox.pendingSessionIds(),
             enqueueMessages: (sessionId, messages) => this.enqueueMessages(sessionId, messages),
             now: Date.now(),
             reasonText,
@@ -526,45 +563,60 @@ class Sync {
             prepare: async () => {
                 const preparation = await prepareSendMessage({
                     initialControl: sessionControlStore.getState().get(sessionId),
-                    ensureControl: (initial) => ensureSendControl({
-                        initial,
-                        getCurrent: () => sessionControlStore.getState().get(sessionId),
-                        getRemoteState: () => getSessionControl(sessionId),
-                        claimRemote: () => claimSessionControl(sessionId),
-                        apply: (state) => sessionControlStore.getState().apply(state),
-                        isCurrent,
-                    }),
+                    ensureControl: (initial) =>
+                        ensureSendControl({
+                            initial,
+                            getCurrent: () => sessionControlStore.getState().get(sessionId),
+                            getRemoteState: () => getSessionControl(sessionId),
+                            claimRemote: () => claimSessionControl(sessionId),
+                            apply: (state) => sessionControlStore.getState().apply(state),
+                            isCurrent,
+                        }),
                     getEncryption: () => this.encryption.getSessionEncryption(sessionId),
                     getSession: () => storage.getState().sessions[sessionId],
                     initialFailureCount,
-                    onControlError: (error) => console.warn('Failed to establish session control before sending:', error),
+                    onControlError: (error) =>
+                        console.warn('Failed to establish session control before sending:', error),
                     isCurrent,
                 });
                 if (preparation.kind === 'control-denied') {
-                    return { kind: 'failed' as const, result: { sent: false, failedAttachments: 0, controlDenied: true } };
+                    return {
+                        kind: 'failed' as const,
+                        result: { sent: false, failedAttachments: 0, controlDenied: true },
+                    };
                 }
                 if (preparation.kind === 'missing-encryption') {
                     console.error(`Session ${sessionId} not found`);
-                    return { kind: 'failed' as const, result: { sent: false, failedAttachments: preparation.failedAttachments } };
+                    return {
+                        kind: 'failed' as const,
+                        result: { sent: false, failedAttachments: preparation.failedAttachments },
+                    };
                 }
                 if (preparation.kind === 'missing-session') {
                     console.error(`Session ${sessionId} not found in storage`);
-                    return { kind: 'failed' as const, result: { sent: false, failedAttachments: preparation.failedAttachments } };
+                    return {
+                        kind: 'failed' as const,
+                        result: { sent: false, failedAttachments: preparation.failedAttachments },
+                    };
                 }
                 return { kind: 'ready' as const, value: preparation };
             },
             dispatch: async ({ encryption, session }) => {
-                const {
-                    permissionMode,
-                    model,
-                    effort,
-                    displayText,
-                    fileReferences,
-                    images,
-                    source,
-                } = resolveSendMessageContext({ session, options });
+                const { permissionMode, model, effort, displayText, fileReferences, images, source } =
+                    resolveSendMessageContext({
+                        session: options?.takeoverModes ? { ...session, ...options.takeoverModes } : session,
+                        options,
+                    });
+                if (
+                    options?.takeoverModes &&
+                    !matchesTakeoverModes(options.takeoverModes, { permissionMode, model, effort })
+                ) {
+                    return { sent: false, failedAttachments: 0 };
+                }
 
                 const sentFrom = resolveSentFrom(Platform.OS, Platform.OS === 'ios' && isRunningOnMac());
+                const batch: OutboxMessage[] = [];
+                const projected: NormalizedMessage[] = [];
                 return dispatchSendMessage({
                     text,
                     images,
@@ -578,68 +630,82 @@ class Sync {
                         source,
                         metadata: session.metadata,
                     },
-                    uploadAttachments: async (imageInputs) => uploadImageAttachments({
-                        sessionId,
-                        images: imageInputs,
-                        credentials: this.credentials,
-                        blobKey: this.encryption.getSessionBlobKey(sessionId),
-                        decodeBase64,
-                        encryptBlob,
-                        requestUpload: requestAttachmentUpload,
-                        uploadEncrypted: uploadEncryptedAttachment,
-                        logFailure: (message) => {
-                            if (message.startsWith('Upload unavailable for session')) {
-                                log.log(`[attachments] ${message}`);
-                            } else {
-                                log.log(`[attachments] Image upload failed (${message})`);
-                            }
-                        },
-                        isCurrent,
-                    }),
-                    enqueueAttachments: (attachments) => enqueueUploadedAttachments({
-                        sessionId,
-                        attachments,
-                        createId: randomUUID,
-                        now: Date.now,
-                        encryptRawRecord: (record) => encryption.encryptRawRecord(record),
-                        normalizeRawMessage,
-                        enqueueMessages: (targetSessionId, messages) => this.enqueueMessages(targetSessionId, messages),
-                        enqueueOutbox: (targetSessionId, message) => this.outbox.enqueue(targetSessionId, message),
-                        isCurrent,
-                    }),
-                    buildContent: (context) => buildUserMessageContent({
-                        text,
-                        displayText: context.displayText,
-                        fileReferences: context.fileReferences,
-                        sentFrom: context.sentFrom,
-                        turnOriginDevice: getOrCreateDeviceId(),
-                        permissionMode: context.permissionMode,
-                        model: context.model,
-                        effort: context.effort,
-                        appendSystemPrompt: systemPrompt,
-                    }),
-                    enqueueText: (content) => enqueueTextMessage({
-                        sessionId,
-                        content,
-                        createId: randomUUID,
-                        now: Date.now,
-                        encryptRawRecord: (record) => encryption.encryptRawRecord(record),
-                        normalizeRawMessage,
-                        enqueueMessages: (targetSessionId, messages) => this.enqueueMessages(targetSessionId, messages),
-                        enqueueOutbox: (targetSessionId, message) => this.outbox.enqueue(targetSessionId, message),
-                        isCurrent,
-                    }).then(() => undefined),
-                    complete: () => completeSendMessage({
-                        source,
-                        metadata: session.metadata,
-                        track: trackMessageSent,
-                        invalidate: () => this.getSendSync(sessionId).invalidate(),
-                        startWatchdog: () => this.backgroundSendWatchdog.maybeStart({
-                            isWeb: Platform.OS === 'web',
-                            isActive: this.appState === 'active',
-                            hasPending: this.hasPendingOutboxMessages(),
+                    uploadAttachments: async (imageInputs) =>
+                        this.accountLifecycle.runRequest(generation, async (request) =>
+                            uploadImageAttachments({
+                                sessionId,
+                                images: imageInputs,
+                                onFailure: options?.onAttachmentFailure,
+                                credentials: this.credentials,
+                                blobKey: this.encryption.getSessionBlobKey(sessionId),
+                                decodeBase64,
+                                encryptBlob,
+                                requestUpload: requestAttachmentUpload,
+                                uploadEncrypted: uploadEncryptedAttachment,
+                                logFailure: (message) => {
+                                    if (message.startsWith('Upload unavailable for session')) {
+                                        log.log(`[attachments] ${message}`);
+                                    } else {
+                                        log.log(`[attachments] Image upload failed (${message})`);
+                                    }
+                                },
+                                isCurrent,
+                                signal: request.signal,
+                            }),
+                        ),
+                    enqueueAttachments: (attachments) =>
+                        enqueueUploadedAttachments({
+                            sessionId,
+                            attachments,
+                            createId: randomUUID,
+                            now: Date.now,
+                            encryptRawRecord: (record) => encryption.encryptRawRecord(record),
+                            normalizeRawMessage,
+                            enqueueMessages: (_id, messages) => projected.push(...messages),
+                            enqueueOutbox: (_id, message) => batch.push(message),
+                            isCurrent,
                         }),
-                    }),
+                    buildContent: (context, uploaded) =>
+                        buildUserMessageContent({
+                            imageReferences: uploaded.map(({ ref, name }) => ({ ref, name })),
+                            text,
+                            displayText: context.displayText,
+                            fileReferences: context.fileReferences,
+                            sentFrom: context.sentFrom,
+                            turnOriginDevice: getOrCreateDeviceId(),
+                            permissionMode: context.permissionMode,
+                            model: context.model,
+                            effort: context.effort,
+                            appendSystemPrompt: systemPrompt,
+                        }),
+                    enqueueText: (content) =>
+                        enqueueTextMessage({
+                            sessionId,
+                            content,
+                            createId: randomUUID,
+                            now: Date.now,
+                            encryptRawRecord: (record) => encryption.encryptRawRecord(record),
+                            normalizeRawMessage,
+                            enqueueMessages: (_id, messages) => projected.push(...messages),
+                            enqueueOutbox: (_id, message) => batch.push(message),
+                            isCurrent,
+                        }).then(() => undefined),
+                    complete: () => {
+                        this.outbox.enqueueGroup(sessionId, batch);
+                        this.enqueueMessages(sessionId, projected);
+                        completeSendMessage({
+                            source,
+                            metadata: session.metadata,
+                            track: trackMessageSent,
+                            invalidate: () => this.getSendSync(sessionId).invalidate(),
+                            startWatchdog: () =>
+                                this.backgroundSendWatchdog.maybeStart({
+                                    isWeb: Platform.OS === 'web',
+                                    isActive: this.appState === 'active',
+                                    hasPending: this.hasPendingOutboxMessages(),
+                                }),
+                        });
+                    },
                     isCurrent,
                 });
             },
@@ -654,7 +720,7 @@ class Sync {
             pendingSettings: this.pendingSettings,
             apply: (settings, settingsVersion) => storage.getState().applySettings(settings, settingsVersion),
         });
-    }
+    };
 
     applySettings = (delta: Partial<Settings>) => {
         this.pendingSettings = applyLocalSettingsUpdate({
@@ -664,11 +730,11 @@ class Sync {
             save: savePendingSettings,
             invalidate: () => this.settingsSync.invalidate(),
         });
-    }
+    };
 
     refreshProfile = async () => {
         await this.profileSync.invalidateAndAwait();
-    }
+    };
 
     //
     // Private
@@ -679,35 +745,64 @@ class Sync {
         if (!credentials) return;
         const existingSessionIdsAtStart = Object.keys(storage.getState().sessions);
 
-        await runSessionSnapshotSync({
+        const snapshot = await runSessionSnapshotSync({
             generation,
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
             existingSessions: storage.getState().sessions,
             existingSessionIdsAtStart,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
-            fetchPage: async (cursor, signal) => {
-                const queryPath: string = cursor ? `?limit=200&cursor=${encodeURIComponent(cursor)}` : '?limit=200';
-                const response: { status: number; data: { sessions: ApiSessionRecord[]; nextCursor: string | null; hasNext: boolean } } = await httpClient.request(
-                    credentials,
-                    `/v2/sessions${queryPath}`,
-                    { signal },
-                );
-                return {
-                    items: response.data.sessions,
-                    nextCursor: response.data.nextCursor,
-                    hasNext: response.data.hasNext,
-                };
-            },
+            getCurrentSessions: () => storage.getState().sessions,
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
+            fetchPage: createSessionSnapshotPageFetcher(credentials, httpClient.request),
             encryption: this.encryption,
             applySessions: (sessions, persist) => this.applySessions(sessions, persist),
-            scheduleRetry: () => this.sessionsSync.invalidate(),
-            onIgnoredEmptySnapshot: () => console.warn(
-                'Ignored an unexpected empty session snapshot; keeping the last known session list',
-            ),
+            scheduleRetry: () =>
+                this.sessionRetry.schedule(() => {
+                    if (this.accountLifecycle.isCurrent(generation)) this.sessionsSync.invalidate();
+                }),
+            onIgnoredEmptySnapshot: () =>
+                console.warn('Ignored an unexpected empty session snapshot; keeping the last known session list'),
             log: (message) => log.log(message),
         });
-
-    }
+        if (this.accountLifecycle.isCurrent(generation) && !snapshot?.shouldRetry) this.sessionRetry.reset();
+        if (
+            !snapshot ||
+            snapshot.shouldRetry ||
+            snapshot.ignoredEmptySnapshot ||
+            !this.accountLifecycle.isCurrent(generation)
+        )
+            return;
+        const state = storage.getState();
+        const parentIds = new Set(snapshot.reconciledSessions.map((row) => row.metadata?.parentSessionId));
+        for (const { id } of snapshot.reconciledSessions) {
+            const session = state.sessions[id];
+            if (
+                !session ||
+                parentIds.has(id) ||
+                !canPruneEmptyArchive(session, Date.now()) ||
+                state.sessionMessages[id]?.messages.length ||
+                this.outbox.snapshot(id).ids.length ||
+                this.outbox.action(id)
+            )
+                continue;
+            // A dedicated route makes old servers fail closed. The committed deletion arrives via the outbox.
+            void this.accountLifecycle
+                .runRequest(generation, ({ signal }) =>
+                    httpClient.request(credentials, `/v1/sessions/${encodeURIComponent(id)}/prune-empty`, {
+                        method: 'POST',
+                        signal,
+                        body: {
+                            metadataVersion: session.metadataVersion,
+                            runnerEpoch: session.runnerEpoch,
+                            agentStateVersion: session.agentStateVersion,
+                        },
+                    }),
+                )
+                .catch(() => {
+                    /* Retry on a later complete snapshot. */
+                });
+        }
+    };
 
     private refreshMissingSession = (sessionId: string) => {
         const generation = this.requireAccountGeneration();
@@ -720,19 +815,21 @@ class Sync {
             refresh: () => this.fetchSessions(generation),
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
             onCurrentError: (error) => {
-                log.log(`Failed to refresh missing session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+                log.log(
+                    `Failed to refresh missing session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+                );
                 this.sessionsSync.invalidate();
             },
         });
-    }
+    };
 
     public refreshMachines = async () => {
         return this.fetchMachines(this.requireAccountGeneration());
-    }
+    };
 
     public refreshSessions = async () => {
         return this.sessionsSync.invalidateAndAwait();
-    }
+    };
 
     public ensureSessionLoaded = async (sessionId: string) => {
         const credentials = this.credentials;
@@ -742,29 +839,35 @@ class Sync {
 
         return ensureSessionLoadedApplication({
             existing,
-            load: () => loadSessionSnapshot<ApiSessionRecord, Omit<Session, 'presence'> & { presence?: Session['presence'] }>({
-                runRequest: (operation) => this.accountLifecycle.runRequest(generation, operation),
-                fetch: (signal) => httpClient.request<{ session?: ApiSessionRecord } | { missing?: boolean }>(credentials, `/v1/sessions/${sessionId}`, {
-                    signal,
-                    acceptedStatuses: [404],
+            load: () =>
+                loadSessionSnapshot<ApiSessionRecord, Omit<Session, 'presence'> & { presence?: Session['presence'] }>({
+                    runRequest: (operation) => this.accountLifecycle.runRequest(generation, operation),
+                    fetch: (signal) =>
+                        httpClient.request<{ session?: ApiSessionRecord } | { missing?: boolean }>(
+                            credentials,
+                            `/v1/sessions/${sessionId}`,
+                            {
+                                signal,
+                                acceptedStatuses: [404],
+                            },
+                        ),
+                    decrypt: async (session, request) => {
+                        const [result] = await decryptSessionSnapshot({
+                            sessions: [session],
+                            existingSessions: storage.getState().sessions,
+                            encryption: this.encryption,
+                            request,
+                        });
+                        return result ?? null;
+                    },
                 }),
-                decrypt: async (session, request) => {
-                    const [result] = await decryptSessionSnapshot({
-                        sessions: [session],
-                        existingSessions: storage.getState().sessions,
-                        encryption: this.encryption,
-                        request,
-                    });
-                    return result ?? null;
-                },
-            }),
             apply: (decrypted) => {
                 this.accountLifecycle.assertCurrent(generation);
                 this.applySessions([decrypted]);
                 return storage.getState().sessions[sessionId] ?? null;
             },
         });
-    }
+    };
 
     public getCredentials() {
         return this.credentials;
@@ -781,11 +884,22 @@ class Sync {
         return this.artifactOperations.fetchBody(artifactId);
     }
 
-    public createArtifact(title: string | null, body: string | null, sessions?: string[], draft?: boolean): Promise<string> {
+    public createArtifact(
+        title: string | null,
+        body: string | null,
+        sessions?: string[],
+        draft?: boolean,
+    ): Promise<string> {
         return this.artifactOperations.create(title, body, sessions, draft);
     }
 
-    public updateArtifact(artifactId: string, title: string | null, body: string | null, sessions?: string[], draft?: boolean): Promise<void> {
+    public updateArtifact(
+        artifactId: string,
+        title: string | null,
+        body: string | null,
+        sessions?: string[],
+        draft?: boolean,
+    ): Promise<void> {
         return this.artifactOperations.update(artifactId, title, body, sessions, draft);
     }
 
@@ -795,23 +909,29 @@ class Sync {
         if (!credentials || !encryption) return;
         const existingMachineIdsAtStart = Object.keys(storage.getState().machines);
 
-        await runMachineSnapshotSync({
+        const snapshot = await runMachineSnapshotSync({
             generation,
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
             existingMachines: storage.getState().machines,
             existingMachineIdsAtStart,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
-            fetchMachines: async (signal) => (await httpClient.request<MachineSnapshotRecord[]>(credentials, '/v1/machines', { signal })).data,
+            getCurrentMachines: () => storage.getState().machines,
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
+            fetchMachines: async (signal) =>
+                (await httpClient.request<MachineSnapshotRecord[]>(credentials, '/v1/machines', { signal })).data,
             encryption,
             setDataKey: (machineId, key) => this.dataKeys.set('machine', machineId, key),
             applyMachines: (machines, persist) => storage.getState().applyMachines(machines, persist),
-            scheduleRetry: () => this.machinesSync.invalidate(),
-            onIgnoredEmptySnapshot: () => console.warn(
-                'Ignored an unexpected empty machine snapshot; keeping the last known machine list',
-            ),
+            scheduleRetry: () =>
+                this.machineRetry.schedule(() => {
+                    if (this.accountLifecycle.isCurrent(generation)) this.machinesSync.invalidate();
+                }),
+            onIgnoredEmptySnapshot: () =>
+                console.warn('Ignored an unexpected empty machine snapshot; keeping the last known machine list'),
             log: (message) => log.log(message),
         });
-    }
+        if (this.accountLifecycle.isCurrent(generation) && !snapshot?.shouldRetry) this.machineRetry.reset();
+    };
 
     private syncSettings = async (generation: number) => {
         const credentials = this.credentials;
@@ -829,12 +949,15 @@ class Sync {
             },
             encryptSettings: (settings) => encryption.encryptRaw(settings),
             postSettings: async (encryptedSettings, expectedVersion, request) => {
-                const response = await httpClient.request<{
-                    success: false;
-                    error: string;
-                    currentVersion: number;
-                    currentSettings: string | null;
-                } | { success: true }>(credentials, '/v1/account/settings', {
+                const response = await httpClient.request<
+                    | {
+                          success: false;
+                          error: string;
+                          currentVersion: number;
+                          currentSettings: string | null;
+                      }
+                    | { success: true }
+                >(credentials, '/v1/account/settings', {
                     method: 'POST',
                     signal: request.signal,
                     body: { settings: encryptedSettings, expectedVersion },
@@ -850,18 +973,20 @@ class Sync {
                 });
                 return response.data;
             },
-            decodeServerSettings: async (value, version) => decodeAccountSettingsSnapshot({
-                value,
-                version,
-                defaults: settingsDefaults,
-                decrypt: (encryptedValue) => encryption.decryptRaw(encryptedValue),
-            }),
+            decodeServerSettings: async (value, version) =>
+                decodeAccountSettingsSnapshot({
+                    value,
+                    version,
+                    defaults: settingsDefaults,
+                    decrypt: (encryptedValue) => encryption.decryptRaw(encryptedValue),
+                }),
             applyServerSettings: this.applyServerSettings,
             savePendingSettings,
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
         });
-    }
+    };
 
     private fetchProfile = async (generation: number) => {
         const credentials = this.credentials;
@@ -870,86 +995,92 @@ class Sync {
         await runProfileSync({
             generation,
             credentials,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
-            fetchProfile: async (profileCredentials, signal) => (await httpClient.request(profileCredentials, '/v1/account/profile', { signal })).data,
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
+            fetchProfile: async (profileCredentials, signal) =>
+                (await httpClient.request(profileCredentials, '/v1/account/profile', { signal })).data,
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
             applyProfile: (profile) => storage.getState().applyProfile(profile),
         });
-    }
+    };
 
     private fetchNativeUpdate = async (generation: number) => {
         const platform = Platform.OS;
         const version = Constants.expoConfig?.version;
-        const appId = platform === 'ios'
-            ? Constants.expoConfig?.ios?.bundleIdentifier
-            : Constants.expoConfig?.android?.package;
+        const appId =
+            platform === 'ios' ? Constants.expoConfig?.ios?.bundleIdentifier : Constants.expoConfig?.android?.package;
 
         await runNativeUpdateSync({
             generation,
             platform,
             version,
             appId,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
-            fetchUpdate: (request) => fetchNativeUpdateStatus({
-                request,
-                serverUrl: getServerUrl(),
-                platform: platform as 'android' | 'ios',
-                version: version!,
-                appId: appId!,
-                clientId: getAgentHubClientId(),
-            }),
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
+            fetchUpdate: (request) =>
+                fetchNativeUpdateStatus({
+                    request,
+                    serverUrl: getServerUrl(),
+                    platform: platform as 'android' | 'ios',
+                    version: version!,
+                    appId: appId!,
+                    clientId: getAgentHubClientId(),
+                }),
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
             applyStatus: (status) => storage.getState().applyNativeUpdateStatus(status),
             reportError: (error) => console.warn('[fetchNativeUpdate] Error:', error),
         });
-    }
+    };
 
     private flushOutbox = async (sessionId: string, generation: number) => {
         const credentials = this.credentials;
         if (!credentials) return;
         const pending = this.outbox.getPending(sessionId);
+        if (pending?.[0]?.failure === 'blocked') return;
         await runSessionOutboxLifecycle({
             generation,
             pending,
             hasPending: () => this.hasPendingOutboxMessages(),
             startSend: () => this.outbox.startSend(sessionId),
-            finishSend: (controller) => this.outbox.finishSend(sessionId, controller),
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
-            postMessages: async (messages, signal) => {
-                const response = await httpClient.request<{ messages: Array<{ seq: number }> }>(credentials, `/v3/sessions/${sessionId}/messages`, {
-                    method: 'POST',
-                    body: {
-                        messages: messages.map((message) => ({
-                            localId: message.localId,
-                            content: message.content,
-                        })),
-                    },
-                    signal,
-                });
-                return response.data;
+            finishSend: (controller) => {
+                if (this.accountLifecycle.isCurrent(generation)) this.outbox.finishSend(sessionId, controller);
             },
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
+            postMessages: (messages, signal) =>
+                postOutboxMessages({
+                    credentials,
+                    sessionId,
+                    messages,
+                    signal,
+                    generation,
+                    accountLifecycle: this.accountLifecycle,
+                    outbox: this.outbox,
+                }),
             assertCurrent: () => this.accountLifecycle.assertCurrent(generation),
-            currentLastSeq: () => this.messagePagination.getLastSeq(sessionId) ?? 0,
-            setLastSeq: (seq) => this.messagePagination.setLastSeq(sessionId, seq),
+            onRemaining: () => this.getSendSync(sessionId).invalidate(),
             deletePending: () => this.outbox.deletePending(sessionId),
             onIdle: async () => {
                 await this.backgroundSendWatchdog.stop();
             },
-            isCurrent: () => this.accountLifecycle.isCurrent(generation),
-            onCurrentError: () => this.backgroundSendWatchdog.maybeStart({
-                isWeb: Platform.OS === 'web',
-                isActive: this.appState === 'active',
-                hasPending: this.hasPendingOutboxMessages(),
-            }),
+            isCurrent: () =>
+                this.accountLifecycle.isCurrent(generation) && this.outbox.getPending(sessionId) === pending,
+            onCurrentError: () =>
+                this.backgroundSendWatchdog.maybeStart({
+                    isWeb: Platform.OS === 'web',
+                    isActive: this.appState === 'active',
+                    hasPending: this.hasPendingOutboxMessages(),
+                }),
             isBackground: () => this.appState !== 'active',
-            onBackgroundPending: () => this.backgroundSendWatchdog.maybeStart({
-                isWeb: Platform.OS === 'web',
-                isActive: this.appState === 'active',
-                hasPending: this.hasPendingOutboxMessages(),
-            }),
+            onBackgroundPending: () =>
+                this.backgroundSendWatchdog.maybeStart({
+                    isWeb: Platform.OS === 'web',
+                    isActive: this.appState === 'active',
+                    hasPending: this.hasPendingOutboxMessages(),
+                }),
         });
-    }
+    };
 
     private fetchMessages = async (sessionId: string, generation: number) => {
         const credentials = this.credentials;
@@ -959,25 +1090,31 @@ class Sync {
             generation,
             sessionId,
             credentials,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
             runInLock: (operation) => this.messageIngest.lock(sessionId).inLock(operation),
             getSessionEncryption: () => this.encryption.getSessionEncryption(sessionId),
             getLastSeq: () => this.messagePagination.getLastSeq(sessionId) ?? 0,
             hasLocalMessages: () => !!storage.getState().sessionMessages[sessionId]?.messages.length,
             fetchPage: async (path, pageRequest, pageCredentials) => {
-                const data = (await httpClient.request<V3GetSessionMessagesResponse>(pageCredentials, path, { signal: pageRequest.signal })).data;
+                const data = (
+                    await httpClient.request<V3GetSessionMessagesResponse>(pageCredentials, path, {
+                        signal: pageRequest.signal,
+                    })
+                ).data;
                 return {
                     messages: Array.isArray(data.messages) ? data.messages : [],
                     hasMore: !!data.hasMore,
                 };
             },
-            processPage: (messages, pageRequest) => runMessagePageLifecycle({
-                sessionId,
-                messages,
-                request: pageRequest,
-                accountEncryption: this._encryption,
-                processPage: processMessagePage,
-            }),
+            processPage: (messages, pageRequest) =>
+                runMessagePageLifecycle({
+                    sessionId,
+                    messages,
+                    request: pageRequest,
+                    accountEncryption: this._encryption,
+                    processPage: processMessagePage,
+                }),
             currentFirstSeq: () => this.messagePagination.getFirstSeq(sessionId),
             currentLastSeq: () => this.messagePagination.getLastSeq(sessionId),
             applyMessages: (messages) => this.applyMessages(sessionId, messages),
@@ -992,10 +1129,16 @@ class Sync {
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
             applyLoadError: (loadError) => storage.getState().applyMessagesLoadError(sessionId, loadError),
             onMissingEncryption: (message) => log.log(`💬 fetchMessages: ${message}, will retry`),
-            onCompleted: (mode, processedCount) => log.log(`💬 fetchMessages completed ${mode} page for session ${sessionId} - processed ${processedCount} messages`),
-            logStalled: () => log.log(`💬 fetchMessages: pagination stalled or regressed for ${sessionId}, stopping to avoid infinite loop`),
+            onCompleted: (mode, processedCount) =>
+                log.log(
+                    `💬 fetchMessages completed ${mode} page for session ${sessionId} - processed ${processedCount} messages`,
+                ),
+            logStalled: () =>
+                log.log(
+                    `💬 fetchMessages: pagination stalled or regressed for ${sessionId}, stopping to avoid infinite loop`,
+                ),
         });
-    }
+    };
 
     private fetchOlderMessages = async (sessionId: string, generation: number) => {
         const credentials = this.credentials;
@@ -1012,22 +1155,25 @@ class Sync {
             sessionId,
             beforeSeq,
             credentials,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
             runInLock: (operation) => this.messageIngest.lock(sessionId).inLock(operation),
             fetchPage: async (path, signal, pageCredentials) => {
-                const data = (await httpClient.request<V3GetSessionMessagesResponse>(pageCredentials, path, { signal })).data;
+                const data = (await httpClient.request<V3GetSessionMessagesResponse>(pageCredentials, path, { signal }))
+                    .data;
                 return {
                     messages: Array.isArray(data.messages) ? data.messages : [],
                     hasMore: !!data.hasMore,
                 };
             },
-            processPage: (messages, request) => runMessagePageLifecycle({
-                sessionId,
-                messages,
-                request,
-                accountEncryption: this._encryption,
-                processPage: processMessagePage,
-            }),
+            processPage: (messages, request) =>
+                runMessagePageLifecycle({
+                    sessionId,
+                    messages,
+                    request,
+                    accountEncryption: this._encryption,
+                    processPage: processMessagePage,
+                }),
             currentFirstSeq: () => this.messagePagination.getFirstSeq(sessionId),
             currentLastSeq: () => this.messagePagination.getLastSeq(sessionId),
             applyMessages: (messages) => this.applyMessages(sessionId, messages),
@@ -1048,7 +1194,7 @@ class Sync {
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
         });
         log.log(`💬 fetchOlderMessages completed for session ${sessionId} - processed ${processedCount} messages`);
-    }
+    };
 
     private applyLifecycleThinkingState(sessionId: string, lifecycleThinkingState: boolean | null) {
         const updatedSession = buildLifecycleThinkingSessionUpdate(
@@ -1070,12 +1216,13 @@ class Sync {
         await runPushTokenSync({
             generation,
             credentials,
-            runRequest: (requestGeneration, operation) => this.accountLifecycle.runRequest(requestGeneration, operation),
+            runRequest: (requestGeneration, operation) =>
+                this.accountLifecycle.runRequest(requestGeneration, operation),
             syncPushToken: (pushCredentials, signal) => syncCurrentPushToken(pushCredentials, signal),
             log: (message) => log.log(message),
             warn: (message) => console.warn(message),
         });
-    }
+    };
 
     private subscribeToUpdates = (generation: number) => {
         this.cancelRealtimeSubscriptions?.();
@@ -1102,12 +1249,15 @@ class Sync {
                         }
                     },
                 });
-                if (applied) log.log('🔌 Socket reconnected');
+                if (applied) {
+                    this.refreshVisibleSessions();
+                    log.log('🔌 Socket reconnected');
+                }
             },
             isCurrent: () => this.accountLifecycle.isCurrent(generation),
             reportError: (error) => console.error('Failed to handle account update:', error),
         });
-    }
+    };
 
     private handleUpdate = async (update: unknown, generation: number) => {
         const contexts = createSyncRealtimeUpdateContexts({
@@ -1124,8 +1274,10 @@ class Sync {
                 setLastSeq: (sessionId, seq) => this.messagePagination.setLastSeq(sessionId, seq),
                 isMutableToolCall: (sessionId, toolUseId) => storage.getState().isMutableToolCall(sessionId, toolUseId),
                 invalidateGitStatus: (sessionId) => gitStatusSync.invalidate(sessionId),
-                onDecryptError: (error, sessionId) => console.error(`Failed to decrypt realtime message for ${sessionId}:`, error),
-                onEmptyDecryption: (sessionId) => console.error(`Realtime message decryption returned no payload for ${sessionId}`),
+                onDecryptError: (error, sessionId) =>
+                    console.error(`Failed to decrypt realtime message for ${sessionId}:`, error),
+                onEmptyDecryption: (sessionId) =>
+                    console.error(`Realtime message decryption returned no payload for ${sessionId}`),
                 onUnreadMessage: notifyUnreadMessage,
             },
             session: {
@@ -1140,16 +1292,20 @@ class Sync {
                 deleteSession: (sessionId) => storage.getState().deleteSession(sessionId),
                 removeSessionEncryption: (sessionId) => this.encryption.removeSessionEncryption(sessionId),
                 removeProjectSession: (sessionId) => projectManager.removeSession(sessionId),
-                cleanupResources: (sessionId) => cleanupDeletedSession(sessionId, {
-                    clearGitStatus: (cleanupId) => gitStatusSync.clearForSession(cleanupId),
-                    deleteMessagesSync: (cleanupId) => this.messagesSync.delete(cleanupId),
-                    deleteSendSync: (cleanupId) => this.sendSync.delete(cleanupId),
-                    deleteOlderMessagesSync: (cleanupId) => this.olderMessagesSync.delete(cleanupId),
-                    clearOlderMessagesRetryGuard: (cleanupId) => this.olderMessagesRetryGuard.clear(cleanupId),
-                    deletePendingOutbox: (cleanupId) => this.outbox.deletePending(cleanupId),
-                    clearMessagePagination: (cleanupId) => this.messagePagination.clearSession(cleanupId),
-                    clearMessageIngest: (cleanupId) => this.messageIngest.clearSession(cleanupId),
-                }),
+                cleanupResources: (sessionId) =>
+                    cleanupDeletedSession(sessionId, {
+                        clearGitStatus: (cleanupId) => gitStatusSync.clearForSession(cleanupId),
+                        deleteMessagesSync: (cleanupId) => this.messagesSync.delete(cleanupId),
+                        deleteSendSync: (cleanupId) => this.sendSync.delete(cleanupId),
+                        deleteOlderMessagesSync: (cleanupId) => this.olderMessagesSync.delete(cleanupId),
+                        clearOlderMessagesRetryGuard: (cleanupId) => this.olderMessagesRetryGuard.clear(cleanupId),
+                        deletePendingOutbox: (cleanupId) => {
+                            this.outbox.clearSession(cleanupId);
+                            this.outbox.cancelAction(cleanupId);
+                        },
+                        clearMessagePagination: (cleanupId) => this.messagePagination.clearSession(cleanupId),
+                        clearMessageIngest: (cleanupId) => this.messageIngest.clearSession(cleanupId),
+                    }),
                 log: (message) => log.log(message),
                 logError: (message, error) => console.error(message, error),
             },
@@ -1203,7 +1359,7 @@ class Sync {
             warnInvalid: (message) => console.warn(message),
             errorInvalid: (message, detail) => console.error(message, detail),
         });
-    }
+    };
 
     private flushActivityUpdates = (updates: Map<string, ApiEphemeralActivityUpdate>) => {
         runActivityFlushLifecycle({
@@ -1211,7 +1367,7 @@ class Sync {
             getSessions: () => storage.getState().sessions,
             applySessions: (sessions) => this.applySessions(sessions),
         });
-    }
+    };
 
     private handleEphemeralUpdate = (update: unknown, generation: number) => {
         const context = createSyncEphemeralUpdateContext({
@@ -1229,7 +1385,7 @@ class Sync {
             error: (message, detail) => console.error(message, detail),
         });
         dispatchEphemeralRealtimeUpdate(update, generation, context);
-    }
+    };
 
     //
     // Apply store
@@ -1237,74 +1393,19 @@ class Sync {
 
     private applyMessages = (sessionId: string, messages: NormalizedMessage[]) => {
         storage.getState().applyMessages(sessionId, messages);
-    }
+    };
 
-    private applySessions = (sessions: (Omit<Session, "presence"> & {
-        presence?: "online" | number;
-    })[], replace = false) => {
+    private applySessions = (
+        sessions: (Omit<Session, 'presence'> & {
+            presence?: 'online' | number;
+        })[],
+        replace = false,
+    ) => {
         storage.getState().applySessions(sessions, replace);
-    }
-
+    };
 }
 
 // Global singleton instance
 export const sync = new Sync();
 
-//
-// Init sequence
-//
-
-const initializationLifecycle = new AccountLifecycle();
-const initializationGate = new RecoverableInitializationGate();
-
-function runSyncInitialization(credentials: AuthCredentials, restore: boolean): Promise<void> {
-    const initializationGeneration = initializationLifecycle.begin();
-    return syncInit(credentials, restore, initializationGeneration).finally(() => {
-        if (initializationLifecycle.isCurrent(initializationGeneration)) {
-            initializationLifecycle.end();
-        }
-    });
-}
-
-export async function syncCreate(credentials: AuthCredentials) {
-    await initializationGate.run(
-        () => runSyncInitialization(credentials, false),
-        () => sync.shutdown(),
-    );
-}
-
-export async function syncRestore(credentials: AuthCredentials) {
-    await initializationGate.run(
-        () => runSyncInitialization(credentials, true),
-        () => sync.shutdown(),
-    );
-}
-
-export async function syncShutdown(): Promise<void> {
-    initializationLifecycle.end();
-    await initializationGate.reset(() => sync.shutdown());
-}
-
-export const syncResetAccount = syncShutdown;
-
-async function syncInit(credentials: AuthCredentials, restore: boolean, initializationGeneration: number) {
-    await runSyncInitializationApplication({
-        credentials,
-        restore,
-        endpoint: getServerUrl(),
-        deviceId: getOrCreateDeviceId(),
-        appState: AppState.currentState,
-        decodeSecret: (secret) => decodeBase64(secret, 'base64url'),
-        createEncryption: (secretKey) => initializationLifecycle.runRequest(
-            initializationGeneration,
-            () => Encryption.create(secretKey),
-        ),
-        assertCurrent: () => initializationLifecycle.assertCurrent(initializationGeneration),
-        initializeTracking,
-        initializeSocket: (options, encryption) => apiSocket.initialize(options, encryption),
-        onSocketStatusChange: (listener) => apiSocket.onStatusChange(listener),
-        setSocketStatus: (status) => storage.getState().setSocketStatus(status),
-        createAccount: (accountCredentials, encryption) => sync.create(accountCredentials, encryption),
-        restoreAccount: (accountCredentials, encryption) => sync.restore(accountCredentials, encryption),
-    });
-}
+export const { syncCreate, syncRestore, syncShutdown, syncResetAccount } = createSyncBootstrap(sync);

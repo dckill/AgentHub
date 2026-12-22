@@ -13,6 +13,7 @@ export interface MachineSnapshotSyncOptions {
     assertCurrent: () => void;
     existingMachines: Record<string, Machine>;
     existingMachineIdsAtStart: string[];
+    getCurrentMachines?: () => Record<string, Machine>;
     runRequest: <T>(
         generation: number,
         operation: (request: AccountRequest) => Promise<T>,
@@ -39,7 +40,7 @@ export async function runMachineSnapshotSync(
 
     const appliedSnapshot = applyMachineSnapshotSync({
         result,
-        existingMachines: options.existingMachines,
+        existingMachines: options.getCurrentMachines?.() ?? options.existingMachines,
         existingMachineIdsAtStart: options.existingMachineIdsAtStart,
         setDataKey: options.setDataKey,
         applyMachines: options.applyMachines,

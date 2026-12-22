@@ -46,6 +46,18 @@ describe('configuration', () => {
         expect(configuration.disableCaffeinate).toBe(true);
     });
 
+    it('does not rewrite permissions of already private history files', async () => {
+        const home = join(tempRoot, 'unchanged');
+        mkdirSync(home, { recursive: true, mode: 0o700 });
+        const file = join(home, 'session.json');
+        writeFileSync(file, '{}', { mode: 0o600 });
+        const before = statSync(file, {bigint: true}).ctimeNs;
+        process.env.AGENTHUB_HOME_DIR = home;
+        await new Promise(resolve => setTimeout(resolve, 15));
+        await import('./configuration');
+        expect(statSync(file, {bigint: true}).ctimeNs).toBe(before);
+    });
+
     it('creates and repairs private runtime directories to mode 0700', async () => {
         const home = join(tempRoot, 'runtime-home');
         mkdirSync(join(home, 'logs'), { recursive: true, mode: 0o777 });

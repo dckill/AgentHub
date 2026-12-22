@@ -14,8 +14,8 @@ vi.mock('@/text', () => ({ t: (key: string) => key }));
 describe('message surface visuals', () => {
     it('uses amber glass for user messages', () => {
         expect(getUserMessageVisuals(darkTheme)).toEqual({
-            backgroundColor: 'rgba(255, 178, 46, 0.105)',
-            borderColor: darkTheme.colors.glass.edgeWarm,
+            backgroundColor: '#513914',
+            borderColor: '#936930',
             textColor: darkTheme.colors.userMessageText,
         });
     });

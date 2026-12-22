@@ -76,3 +76,19 @@ describe('reconcileDisconnectedCodexTurns', () => {
         expect(onError).toHaveBeenCalledWith(error);
     });
 });
+
+it('reconciles a failed and an interrupted turn once, preserving the error and ignoring unfinished work',async()=>{
+    const disconnectedTurnIds=new Set(['a','b','c']);
+    const emitEvent=vi.fn();
+    const options={threadId:'thread',disconnectedTurnIds,completedTurnIds:new Set<string>(),
+        readThread:async()=>({thread:{turns:[{id:'a',items:[],status:'failed',error:{message:'failed'}},
+            {id:'b',items:[],status:'interrupted'},{id:'c',items:[],status:'inProgress'}]}}),
+        emitEvent,markRecoveredTurnId:vi.fn(),rememberCompletedTurnId:vi.fn()};
+    await reconcileDisconnectedCodexTurns(options);
+    await reconcileDisconnectedCodexTurns(options);
+    expect([...disconnectedTurnIds]).toEqual(['c']);
+    expect(emitEvent.mock.calls.map(([event])=>event)).toEqual([
+        {type:'task_complete',status:'failed',error:{message:'failed'},turn_id:'a',recovered:true},
+        {type:'turn_aborted',status:'interrupted',turn_id:'b',recovered:true},
+    ]);
+});

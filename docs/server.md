@@ -18,6 +18,7 @@
 | `app/api/routes` | REST API 路由。 |
 | `app/api/socket` | Socket.IO 事件处理器。 |
 | `app/events/eventRouter.ts` | 按账号、会话、机器连接类型转发事件。 |
+| `app/api/utils` | 认证挂载、安全头、请求/Socket 资源限制、账号配额和分布式限流。 |
 | `app/kv` | 用户级 KV 读写。 |
 | `app/presence` | 活跃 session/machine 的短期状态。 |
 | `storage/db.ts` | Prisma/PGlite 数据库适配。 |
@@ -40,6 +41,7 @@ Prisma schema 中当前核心模型包括：
 - `UsageReport`：用量上报。
 - `AccountPushToken`：移动端推送 token。
 - `UploadedFile`：上传文件及图片信息。
+- `ExternalShare`：带有效期和撤销状态的客户端密文分享。
 
 ## CORS 与认证
 
@@ -47,6 +49,8 @@ Prisma schema 中当前核心模型包括：
 - REST 请求使用 `Authorization: Bearer <token>`。
 - Socket.IO 在 handshake 的 `auth.token` 中传 token，并可附带 `clientType`、`sessionId`、`machineId`。
 - 认证成功后，服务端在 request/socket 上注入 `userId`。
+- 安全中间件统一处理安全头、请求体/字段大小、来源和错误响应；账号级资源配额覆盖会话、Artifacts、Credentials、KV、Access Keys、Push tokens 和 External Shares 等持久化对象。
+- 单实例限流使用内存状态；配置 Redis 后，关键 HTTP/Socket 资源限制可在多副本间共享。
 
 ## 多进程
 
@@ -56,3 +60,9 @@ Prisma schema 中当前核心模型包括：
 
 - 本地存储模式下，服务端开放 `/files/*` 读取本地文件目录，并做路径逃逸检查。
 - S3/MinIO 相关配置见 [部署](./deployment.md)。
+
+## 在线转发能力
+
+- RPC registry 只把调用转发给当前账号下注册了对应方法的在线 session/machine socket。
+- 文件传输由 Server 在 App 与目标 machine socket 之间转发分块，不持久化文件正文，详见 [文件传输](./file-transfers.md)。
+- 加密外部分享只持久化 ciphertext 和最小元数据；公开读取不需要账号 token，但受有效期、撤销和 no-store/noindex 约束，详见 [加密外部分享](./external-sharing.md)。

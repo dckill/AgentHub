@@ -15,7 +15,10 @@ export function createAbortScope(callerSignal: AbortSignal | null | undefined, t
     const abortFromCaller = () => controller.abort(callerSignal?.reason);
     if (callerSignal?.aborted) abortFromCaller();
     else callerSignal?.addEventListener('abort', abortFromCaller, { once: true });
-    const timeout = setTimeout(() => controller.abort(timeoutError(`HTTP request timed out after ${timeoutMs}ms`)), timeoutMs);
+    const timeout = setTimeout(
+        () => controller.abort(timeoutError(`HTTP request timed out after ${timeoutMs}ms`)),
+        timeoutMs,
+    );
     return {
         signal: controller.signal,
         cleanup: () => {
@@ -30,7 +33,11 @@ async function readResponseBody(response: Response): Promise<unknown> {
     if (typeof response.text === 'function') {
         const text = await response.text();
         if (!text) return undefined;
-        try { return JSON.parse(text); } catch { return text; }
+        try {
+            return JSON.parse(text);
+        } catch {
+            return text;
+        }
     }
     if (typeof response.json === 'function') return response.json();
     return undefined;
@@ -69,6 +76,12 @@ function createHttpClientCore(dependencies: HttpClientDependencies) {
             const method = options.method ?? 'GET';
             const canRetry = options.idempotent === true || ['GET', 'HEAD', 'DELETE'].includes(method);
             const execute = async () => {
+                // Cancellation may have arrived while the retry timer was pending.
+                if (options.signal?.aborted) {
+                    const error = new Error('Request aborted', { cause: options.signal.reason });
+                    error.name = 'AbortError';
+                    throw error;
+                }
                 const abortScope = createAbortScope(options.signal, options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS);
                 try {
                     const response = await fetchImpl(`${getBaseUrl()}${path}`, {
@@ -84,9 +97,10 @@ function createHttpClientCore(dependencies: HttpClientDependencies) {
                     });
                     const data = await readResponseBody(response);
                     if (!response.ok && !options.acceptedStatuses?.includes(response.status)) {
-                        const message = data && typeof data === 'object' && 'error' in data
-                            ? String((data as { error: unknown }).error)
-                            : `Request failed: ${response.status}`;
+                        const message =
+                            data && typeof data === 'object' && 'error' in data
+                                ? String((data as { error: unknown }).error)
+                                : `Request failed: ${response.status}`;
                         throw new HttpStatusError(response.status, message);
                     }
                     return {
@@ -105,17 +119,14 @@ function createHttpClientCore(dependencies: HttpClientDependencies) {
 export function createAuthenticatedHttpClient(dependencies: HttpClientDependencies) {
     const core = createHttpClientCore(dependencies);
     return {
-        request: <T = unknown>(credentials: AuthCredentials, path: string, options: HttpRequestOptions<T> = {}) => (
-            core.request(credentials, path, options)
-        ),
+        request: <T = unknown>(credentials: AuthCredentials, path: string, options: HttpRequestOptions<T> = {}) =>
+            core.request(credentials, path, options),
     };
 }
 
 export function createPublicHttpClient(dependencies: HttpClientDependencies) {
     const core = createHttpClientCore(dependencies);
     return {
-        request: <T = unknown>(path: string, options: HttpRequestOptions<T> = {}) => (
-            core.request(null, path, options)
-        ),
+        request: <T = unknown>(path: string, options: HttpRequestOptions<T> = {}) => core.request(null, path, options),
     };
 }

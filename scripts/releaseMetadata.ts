@@ -32,43 +32,8 @@ export function checkPinnedDockerBaseImages(content: string): string[] {
   return unpinnedExternalImages;
 }
 
-export function checkOperationalDocumentation(documents: {
-  devSkill: string;
-  releaseSkill: string;
-  privacy: string;
-}): MetadataIssue[] {
+export function checkOperationalDocumentation(documents: { privacy: string }): MetadataIssue[] {
   const issues: MetadataIssue[] = [];
-  const devSkillIsCurrent = [
-    "com.artsum.agenthub.dev",
-    "com.artsum.agenthub.preview",
-    "com.artsum.agenthub",
-    "Remote GitLab jobs are outside the current hardening completion target",
-    "Remote CI evidence belongs to release operations",
-  ].every((required) => documents.devSkill.includes(required))
-    && !/TeamCity|GitHub releases|asia\.yzsd\.agenthub|Protected integration jobs remain required release gates/.test(documents.devSkill);
-  if (!devSkillIsCurrent) {
-    issues.push({
-      code: "dev-skill-drift",
-      message: "dev skill must use current App identifiers and keep remote CI outside the local hardening completion target",
-    });
-  }
-
-  const releaseSkillIsCurrent = documents.releaseSkill.includes("protected GitLab")
-    && documents.releaseSkill.includes("master")
-    && [
-      "com.artsum.agenthub.dev",
-      "com.artsum.agenthub.preview",
-      "com.artsum.agenthub",
-    ].every((required) => documents.releaseSkill.includes(required))
-    && /self-hosted documentation/i.test(documents.releaseSkill)
-    && !/TeamCity|GitHub Pages|origin\/main|Branch:\s+main|asia\.yzsd\.agenthub/.test(documents.releaseSkill);
-  if (!releaseSkillIsCurrent) {
-    issues.push({
-      code: "release-skill-drift",
-      message: "release skill must use protected GitLab/master, current App identifiers, and self-hosted documentation",
-    });
-  }
-
   if (!documents.privacy.includes("https://agenthub.yzsd.asia/support")
       || /github\.com\/slopus\/(?:agenthub|happy)\/issues/i.test(documents.privacy)) {
     issues.push({
@@ -89,14 +54,12 @@ export function checkReleaseMetadata(repoRoot = root): MetadataIssue[] {
   const verification = fs.readFileSync(path.join(repoRoot, "docs/verification-matrix.md"), "utf8");
   const deployment = fs.readFileSync(path.join(repoRoot, "packages/agenthub-server/deploy/base/agenthub.yaml"), "utf8");
   const webDeployment = readTextOrEmpty(path.join(repoRoot, "packages/agenthub-app/deploy/agenthub-app.yaml"));
-  const releaseSkill = readTextOrEmpty(path.join(repoRoot, ".agents/skills/release/SKILL.md"));
-  const devSkill = readTextOrEmpty(path.join(repoRoot, ".agents/skills/dev/SKILL.md"));
   const privacy = readTextOrEmpty(path.join(repoRoot, "PRIVACY.md"));
   const ci = fs.readFileSync(path.join(repoRoot, ".gitlab-ci.yml"), "utf8");
   const providerManifestPath = path.join(repoRoot, "scripts/provider-tools/package.json");
   const providerManifest = fs.existsSync(providerManifestPath) ? readJson(providerManifestPath) : {};
   const providerLock = readTextOrEmpty(path.join(repoRoot, "scripts/provider-tools/pnpm-lock.yaml"));
-  issues.push(...checkOperationalDocumentation({ devSkill, releaseSkill, privacy }));
+  issues.push(...checkOperationalDocumentation({ privacy }));
   for (const dockerfile of ["Dockerfile", "Dockerfile.server", "Dockerfile.webapp"]) {
     const content = fs.readFileSync(path.join(repoRoot, dockerfile), "utf8");
     if (checkPinnedDockerBaseImages(content).length > 0) {
@@ -127,24 +90,6 @@ export function checkReleaseMetadata(repoRoot = root): MetadataIssue[] {
   const webDigestSentinel = `image: agenthub-app@sha256:${"0".repeat(64)}`;
   if (!webDeployment.includes(webDigestSentinel) || webDeployment.includes("{version}")) {
     issues.push({ code: "web-image-template", message: "Web Kubernetes deployment must use the immutable agenthub-app digest sentinel" });
-  }
-  const staleReleaseSkill = /TeamCity|Lab_AgentHub|handy-server|docker\.korshakov\.com@|deploy@artsum|origin\/main|Branch:\s+main/;
-  for (const required of [
-    "GitLab",
-    "master",
-    "scripts/runSignedKubernetesRelease.cjs",
-    "--component web",
-    "--component server",
-    "External Secrets stable `external-secrets.io/v1`",
-    "packages/agenthub-app/deploy/agenthub-app.yaml",
-    "packages/agenthub-server/deploy/base/agenthub.yaml",
-  ]) {
-    if (!releaseSkill.includes(required)) {
-      issues.push({ code: "release-skill-drift", message: `release skill missing current deployment reference: ${required}` });
-    }
-  }
-  if (staleReleaseSkill.test(releaseSkill)) {
-    issues.push({ code: "release-skill-drift", message: "release skill still references a legacy branch, CI system, image or manifest" });
   }
   const admissionPolicy = path.join(repoRoot, "packages/agenthub-server/deploy/policies/require-immutable-agenthub-images.yaml");
   const signaturePolicy = path.join(repoRoot, "packages/agenthub-server/deploy/policies/require-signed-agenthub-images.yaml");

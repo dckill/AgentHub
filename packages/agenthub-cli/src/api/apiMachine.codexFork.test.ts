@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiMachineClient } from './apiMachine';
 import { decodeBase64, decrypt, encodeBase64, encrypt } from './encryption';
+import { randomUUID } from 'node:crypto';
+import { getRpcRoute, parseRpcResponseEnvelopeWire, serializeRpcRequestEnvelope } from '@artsum/agenthub-wire';
 
 const mocks = vi.hoisted(() => ({
     connect: vi.fn(),
@@ -17,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/codex/codexAppServerClient', () => ({
     CodexAppServerClient: vi.fn().mockImplementation(() => ({
+        supportsRollback: true,
         connect: mocks.connect,
         disconnect: mocks.disconnect,
         forkThread: mocks.forkThread,
@@ -65,12 +68,28 @@ function rpcClient(stopSession: ReturnType<typeof vi.fn> = vi.fn(), spawnSession
 }
 
 async function callRpc(client: ApiMachineClient, method: string, params: unknown) {
-    const encoded = encodeBase64(encrypt(machine.encryptionKey, machine.encryptionVariant, params));
+    const issuedAt = Date.now();
+    const requestId = randomUUID();
+    const encoded = encodeBase64(encrypt(machine.encryptionKey, machine.encryptionVariant, serializeRpcRequestEnvelope({
+        scope: machine.id,
+        method,
+        requestId,
+        issuedAt,
+        expiresAt: issuedAt + 30_000,
+        payload: params,
+    })));
     const response = await (client as any).rpcHandlerManager.handleRequest({
-        method: `${machine.id}:${method}`,
+        method: getRpcRoute(machine.id, method),
         params: encoded,
     });
-    return decrypt(machine.encryptionKey, machine.encryptionVariant, decodeBase64(response));
+    return parseRpcResponseEnvelopeWire(
+        decrypt(machine.encryptionKey, machine.encryptionVariant, decodeBase64(response)),
+        {
+            expectedScope: machine.id,
+            expectedMethod: method,
+            expectedRequestId: requestId,
+        },
+    ).payload;
 }
 
 describe('ApiMachineClient Codex fork RPC handlers', () => {
@@ -107,8 +126,8 @@ describe('ApiMachineClient Codex fork RPC handlers', () => {
             environmentVariables: { AWS_SECRET_ACCESS_KEY: 'must-not-cross-machine-boundary' },
         })).resolves.toMatchObject({
             __rpcError: {
-                code: 'INTERNAL_ERROR',
-                message: expect.stringMatching(/non-allowlisted key/),
+                code: 'RESULT_UNKNOWN',
+                message: expect.stringMatching(/outcome is unknown/),
             },
         });
         expect(spawnSession).not.toHaveBeenCalled();
@@ -121,8 +140,8 @@ describe('ApiMachineClient Codex fork RPC handlers', () => {
             cutAfterUuid: '../../outside-session',
         })).resolves.toMatchObject({
             __rpcError: {
-                code: 'INTERNAL_ERROR',
-                message: 'valid cutAfterUuid is required',
+                code: 'RESULT_UNKNOWN',
+                message: expect.stringMatching(/outcome is unknown/),
             },
         });
     });
@@ -250,6 +269,19 @@ describe('ApiMachineClient Codex fork RPC handlers', () => {
         expect(mocks.disconnect).toHaveBeenCalledTimes(1);
     });
 
+    it('limits catalog history while retaining recently read directories', async () => {
+        const client = rpcClient();
+        mocks.listModels.mockResolvedValue([]);
+        const read = (n:number) => callRpc(client, 'codex-list-models', { directory: '/tmp/repo-' + n });
+        for (let i = 0; i < 64; i++) await read(i);
+        await read(0);
+        await read(64);
+        await read(0);
+        expect(mocks.listModels).toHaveBeenCalledTimes(65);
+        await read(1);
+        expect(mocks.listModels).toHaveBeenCalledTimes(66);
+    });
+
     it('returns a stale model catalog immediately while refreshing it in the background', async () => {
         const client = rpcClient();
         const catalog = [{
@@ -287,6 +319,7 @@ describe('ApiMachineClient Codex fork RPC handlers', () => {
         mocks.connect.mockResolvedValueOnce(undefined);
         mocks.disconnect.mockResolvedValueOnce(undefined);
         mocks.forkThread.mockResolvedValueOnce({ threadId: 'thread-forked', thread });
+        mocks.readThread.mockResolvedValueOnce({ thread: { ...thread, id: 'thread-source' } });
         mocks.rollbackThread.mockResolvedValueOnce({ thread: { id: 'thread-forked', turns: [thread.turns[0]] } });
         mocks.injectItems.mockResolvedValueOnce({});
 

@@ -33,3 +33,20 @@ test('rejects coverage regression and stale test inventory independently', () =>
     'test-count-drift',
   ].sort());
 });
+
+test('reports each executable source file without coverage even if aggregate targets pass', () => {
+  const { checkAppCoverageBaseline } = require('./verifyAppCoverageBaseline.cjs');
+  const coverage = { statements: 70, lines: 70, branches: 80, functions: 70 };
+  const actualInventory = { testFiles: 2, tests: 4 };
+  const issues = checkAppCoverageBaseline({
+    baseline: { ...actualInventory, coverage },
+    actualInventory,
+    actualCoverage: coverage,
+    files: {
+      'uncovered.ts': { lines: { total: 7, covered: 0 } },
+      'empty.ts': { lines: { total: 0, covered: 0 } },
+      'partial.ts': { lines: { total: 8, covered: 1 } },
+    },
+  });
+  assert.deepEqual(issues, [{ code: 'uncovered-file', file: 'uncovered.ts' }]);
+});

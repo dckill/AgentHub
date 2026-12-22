@@ -1,3 +1,4 @@
+import { projectFileListing, type FileListing } from '@artsum/agenthub-wire';
 /**
  * Suggestion file search functionality using ripgrep for fast file discovery
  * Provides fuzzy search capabilities with in-memory caching for autocomplete suggestions
@@ -37,7 +38,7 @@ class FileSearchCache {
                 files: [],
                 fuse: null,
                 lastRefresh: 0,
-                refreshLock: new AsyncLock()
+                refreshLock: new AsyncLock(),
             };
             this.sessions.set(sessionId, cache);
         }
@@ -54,8 +55,8 @@ class FileSearchCache {
 
         const fuseOptions = {
             keys: [
-                { name: 'fileName', weight: 0.7 },  // Higher weight for file/directory name
-                { name: 'fullPath', weight: 0.3 }   // Lower weight for full path
+                { name: 'fileName', weight: 0.7 }, // Higher weight for file/directory name
+                { name: 'fullPath', weight: 0.3 }, // Lower weight for full path
             ],
             threshold: 0.3,
             includeScore: true,
@@ -64,7 +65,7 @@ class FileSearchCache {
             ignoreLocation: true,
             useExtendedSearch: true,
             // Allow fuzzy matching on slashes for directories
-            distance: 100
+            distance: 100,
         };
 
         cache.fuse = new Fuse(cache.files, fuseOptions);
@@ -73,7 +74,7 @@ class FileSearchCache {
     private async ensureCacheValid(sessionId: string): Promise<void> {
         const cache = this.getOrCreateSessionCache(sessionId);
         const now = Date.now();
-        
+
         // Check if cache needs refresh
         if (now - cache.lastRefresh <= this.cacheTimeout && cache.files.length > 0) {
             return; // Cache is still valid
@@ -83,30 +84,25 @@ class FileSearchCache {
         await cache.refreshLock.inLock(async () => {
             // Double-check after acquiring lock
             const currentTime = Date.now();
-            if (currentTime - cache.lastRefresh < 1000) { // Skip if refreshed within last second
+            if (currentTime - cache.lastRefresh < 1000) {
+                // Skip if refreshed within last second
                 return;
             }
 
-            const response = await sessionRipgrep(
-                sessionId,
-                ['--files', '--follow'],
-                undefined
-            );
+            const response = await sessionRipgrep(sessionId, ['--files', '--follow'], undefined);
 
             if (!response.success || !response.stdout) {
                 return;
             }
 
             // Parse the output into file items
-            const filePaths = response.stdout
-                .split('\n')
-                .filter(path => path.trim().length > 0);
+            const filePaths = response.stdout.split('\n').filter((path) => path.trim().length > 0);
 
             // Clear existing files
             cache.files = [];
 
             // Add all files
-            filePaths.forEach(path => {
+            filePaths.forEach((path) => {
                 const parts = path.split('/');
                 const fileName = parts[parts.length - 1] || path;
                 const filePath = parts.slice(0, -1).join('/') || '';
@@ -115,13 +111,13 @@ class FileSearchCache {
                     fileName,
                     filePath: filePath ? filePath + '/' : '',
                     fullPath: path,
-                    fileType: 'file' as const
+                    fileType: 'file' as const,
                 });
             });
 
             // Add unique directories with trailing slash
             const directories = new Set<string>();
-            filePaths.forEach(path => {
+            filePaths.forEach((path) => {
                 const parts = path.split('/');
                 for (let i = 1; i <= parts.length - 1; i++) {
                     const dirPath = parts.slice(0, i).join('/');
@@ -131,16 +127,16 @@ class FileSearchCache {
                 }
             });
 
-            directories.forEach(dirPath => {
+            directories.forEach((dirPath) => {
                 const parts = dirPath.split('/');
-                const dirName = parts[parts.length - 1] + '/';  // Add trailing slash to directory name
+                const dirName = parts[parts.length - 1] + '/'; // Add trailing slash to directory name
                 const parentPath = parts.slice(0, -1).join('/');
 
                 cache.files.push({
                     fileName: dirName,
                     filePath: parentPath ? parentPath + '/' : '',
-                    fullPath: dirPath + '/',  // Add trailing slash to full path
-                    fileType: 'folder'
+                    fullPath: dirPath + '/', // Add trailing slash to full path
+                    fileType: 'folder',
                 });
             });
 
@@ -167,11 +163,11 @@ class FileSearchCache {
         // Perform fuzzy search
         const searchOptions = {
             limit,
-            threshold
+            threshold,
         };
 
         const results = cache.fuse.search(query, searchOptions);
-        return results.map(result => result.item);
+        return results.map((result) => result.item);
     }
 
     getAllFiles(sessionId: string): FileItem[] {
@@ -197,14 +193,27 @@ class FileSearchCache {
 export const fileSearchCache = new FileSearchCache();
 
 // Main export: search files with fuzzy matching
-export async function searchFiles(
-    sessionId: string,
-    query: string,
-    options: SearchOptions = {}
-): Promise<FileItem[]> {
+export async function searchFiles(sessionId: string, query: string, options: SearchOptions = {}): Promise<FileItem[]> {
     return fileSearchCache.search(sessionId, query, options);
 }
 
 export async function loadAllFiles(sessionId: string): Promise<FileItem[]> {
     return fileSearchCache.loadAllFiles(sessionId);
+}
+
+// Browsing does not need the full fuzzy-search index. Older runners may
+// ignore the optional projection, so bound their responses locally too.
+export async function listVisibleFiles(sessionId: string, listing: FileListing): Promise<FileItem[]> {
+    const result = await sessionRipgrep(sessionId, ['--files', '--follow'], undefined, listing);
+    if (!result.success) throw new Error(result.error ?? 'File listing failed');
+    return projectFileListing(result.stdout ?? '', listing).map((fullPath) => {
+        const folder = fullPath.endsWith('/');
+        const split = fullPath.lastIndexOf('/', fullPath.length - (folder ? 2 : 1)) + 1;
+        return {
+            fullPath,
+            fileName: fullPath.slice(split),
+            filePath: fullPath.slice(0, split),
+            fileType: folder ? 'folder' : 'file',
+        };
+    });
 }

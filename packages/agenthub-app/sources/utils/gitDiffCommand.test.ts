@@ -31,6 +31,11 @@ describe('gitDiffCommand', () => {
 
     it('treats a malicious worktree path as one literal argument', () => {
         const path = '/repo/.dev/worktree/$(touch${IFS}PWNED)';
-        expect(buildGitWorktreeRemoveExec(path)).toEqual({ executable: 'git', args: ['worktree', 'remove', '--force', '--', path] });
+        expect(buildGitWorktreeRemoveExec(path)).toEqual({ executable: 'git', args: ['worktree', 'remove', '--', path] });
     });
+});
+
+it('adds bounded context and whitespace flags before literal paths', () => {
+    expect(buildGitFileDiffExec('文件.ts', 'staged', { expanded: true, ignoreWhitespace: true }).args)
+        .toEqual(['diff', '--cached', '--no-ext-diff', '--unified=12', '--ignore-all-space', '--', '文件.ts']);
 });

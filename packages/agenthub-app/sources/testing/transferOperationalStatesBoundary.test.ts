@@ -10,7 +10,9 @@ describe('transfer operational states boundary', () => {
         const customModal = readSource('sources/modal/components/CustomModal.tsx');
 
         expect(types).toContain('accessibilityLabel?: string;');
-        expect(customModal.match(/accessibilityLabel=\{config\.accessibilityLabel\}/g)?.length).toBeGreaterThanOrEqual(2);
+        expect(customModal.match(/accessibilityLabel=\{config\.accessibilityLabel\}/g)?.length).toBeGreaterThanOrEqual(
+            2,
+        );
     });
 
     it('names the transfer detail and removal dialogs at the modal boundary', () => {
@@ -24,7 +26,7 @@ describe('transfer operational states boundary', () => {
         const transfers = readSource('sources/app/(app)/transfers.tsx');
 
         expect(transfers).toContain("import { getSpaceKeyActivationProps } from '@/components/keyboardActivation';");
-        expect(transfers).toContain('{...getSpaceKeyActivationProps(() => setDeleteLocalFile(value => !value))}');
+        expect(transfers).toContain('{...getSpaceKeyActivationProps(() => setDeleteLocalFile((value) => !value))}');
     });
 
     it('gives the visible transfer main region its own localized level-one heading', () => {
@@ -50,7 +52,9 @@ describe('transfer operational states boundary', () => {
     it('makes the scrollable transfer detail region keyboard focusable and named', () => {
         const transfers = readSource('sources/app/(app)/transfers.tsx');
 
-        expect(transfers).toMatch(/<ScrollView[\s\S]{0,220}accessibilityLabel=\{t\('transferManager\.detailTitle'\)\}[\s\S]{0,120}role="region"[\s\S]{0,80}tabIndex=\{0\}/);
+        expect(transfers).toMatch(
+            /<ScrollView[\s\S]{0,220}accessibilityLabel=\{t\('transferManager\.detailTitle'\)\}[\s\S]{0,120}role="region"[\s\S]{0,80}tabIndex=\{0\}/,
+        );
     });
 
     it('presents failed transfers as retry actions instead of resume actions', () => {

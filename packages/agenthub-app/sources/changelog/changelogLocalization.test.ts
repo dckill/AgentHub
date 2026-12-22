@@ -8,6 +8,10 @@ import type { ChangelogCatalog } from './types';
 
 const appRoot = path.resolve(__dirname, '../..');
 const englishSourcePath = path.join(appRoot, 'CHANGELOG.en.md');
+const sourceVersions = Array.from(
+    fs.readFileSync(englishSourcePath, 'utf8').matchAll(/^## Version (\d+) - /gm),
+    (match) => Number(match[1]),
+);
 const generatedCatalogPath = path.join(__dirname, 'changelog.json');
 
 const containsHan = (value: string): boolean => /[\u3400-\u9fff]/u.test(value);
@@ -18,7 +22,7 @@ describe('localized changelog contract', () => {
 
         const source = fs.readFileSync(englishSourcePath, 'utf8');
         expect(source).toContain('# Changelog');
-        expect(source).toContain('## Version 19 - 2026-07-18');
+        expect(source).toContain('## Version 20 - 2026-12-12');
         expect(containsHan(source)).toBe(false);
     });
 
@@ -30,8 +34,8 @@ describe('localized changelog contract', () => {
 
         expect(catalog.defaultLocale).toBe('en');
         expect(Object.keys(catalog.locales ?? {})).toEqual(['en', 'zh-Hans']);
-        expect(catalog.locales?.en.latestVersion).toBe(19);
-        expect(catalog.locales?.['zh-Hans'].latestVersion).toBe(19);
+        expect(catalog.locales?.en.latestVersion).toBe(sourceVersions[0]);
+        expect(catalog.locales?.['zh-Hans'].latestVersion).toBe(sourceVersions[0]);
         expect(JSON.stringify(catalog)).not.toContain('entries');
     });
 
@@ -41,7 +45,7 @@ describe('localized changelog contract', () => {
         const traditionalChineseFallback = await getChangelogEntries('zh-Hant');
         const japaneseFallback = await getChangelogEntries('ja');
 
-        expect(englishEntries).toHaveLength(18);
+        expect(englishEntries.map((entry) => entry.version)).toEqual(sourceVersions);
         expect(containsHan(JSON.stringify(englishEntries))).toBe(false);
         expect(containsHan(JSON.stringify(simplifiedChineseEntries))).toBe(true);
         expect(traditionalChineseFallback).toEqual(englishEntries);
@@ -72,10 +76,12 @@ describe('localized changelog contract', () => {
     it('rejects locale drift instead of publishing partially translated history', () => {
         const catalog = generateChangelogCatalog();
         const driftedCatalog = structuredClone(catalog) as ChangelogCatalog;
-        driftedCatalog.locales['zh-Hans'].entries[0].changes.pop();
+        const latest = driftedCatalog.locales['zh-Hans'].entries[0];
+        const expected = catalog.locales.en.entries[0].changes.length;
+        latest.changes.pop();
 
         expect(() => assertLocaleParity('en', driftedCatalog)).toThrow(
-            'zh-Hans: version 19 has 7 changes; expected 8',
+            `zh-Hans: version ${latest.version} has ${expected - 1} changes; expected ${expected}`,
         );
     });
 });

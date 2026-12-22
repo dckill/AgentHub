@@ -14,24 +14,19 @@ export type OfficialCandidateLike = {
     cwd?: string | null;
 };
 
-export function getOfficialCandidateKey(
-    provider: OfficialProvider,
-    externalId: string,
-): OfficialCandidateKey {
+export function getOfficialCandidateKey(provider: OfficialProvider, externalId: string): OfficialCandidateKey {
     return `${provider}:${externalId}`;
 }
 
 function normalizePath(path: string): string {
+    if (/^[a-z]:[\\/]|^\\\\/i.test(path)) return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
     if (path === '/') {
         return '/';
     }
     return path.replace(/\/+$/u, '');
 }
 
-export function isPathInProjectScope(
-    candidatePath: string | undefined | null,
-    projectPath: string,
-): boolean {
+export function isPathInProjectScope(candidatePath: string | undefined | null, projectPath: string): boolean {
     if (!candidatePath) {
         return false;
     }

@@ -7,6 +7,7 @@ export interface MessageFetchModeInput {
 
 /** Selects the initial latest-page load versus incremental message catch-up. */
 export function getMessageFetchMode(input: MessageFetchModeInput): MessageFetchMode {
-    const afterSeq = input.afterSeq ?? 0;
-    return afterSeq === 0 && !input.hasLocalMessages ? 'latest' : 'catchup';
+    // Cursor state can outlive the bounded message cache. Catch-up alone
+    // would return an empty page for an idle conversation with an old cursor.
+    return input.hasLocalMessages ? 'catchup' : 'latest';
 }

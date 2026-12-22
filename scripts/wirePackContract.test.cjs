@@ -68,15 +68,15 @@ test('published Wire tarball preserves ESM, CJS, and TypeScript contracts in a c
     ));
     const dependencyTarballs = {
       '@paralleldrive/cuid2': packDirectory(cuidPackageRoot, temporaryRoot),
-      '@noble/hashes': packDirectory(
+      '@noble/ciphers': packDirectory(fs.realpathSync(path.join(wirePackageRoot, 'node_modules/@noble/ciphers')), temporaryRoot),
+      '@noble/hashes': packDirectory(fs.realpathSync(path.join(wirePackageRoot, 'node_modules/@noble/hashes')), temporaryRoot),
+      zod: packDirectory(fs.realpathSync(path.join(wirePackageRoot, 'node_modules/zod')), temporaryRoot),
+    };
+    // cuid2 uses hashes v1. Wire uses v2, whose exports are incompatible with v1.
+    const cuidHashes = packDirectory(
         path.dirname(require.resolve('@noble/hashes/crypto', { paths: [cuidPackageRoot] })),
         temporaryRoot,
-      ),
-      zod: packDirectory(
-        fs.realpathSync(path.join(wirePackageRoot, 'node_modules/zod')),
-        temporaryRoot,
-      ),
-    };
+    );
 
     const localDependencies = Object.fromEntries([
       ['@artsum/agenthub-wire', wireTarball],
@@ -88,8 +88,11 @@ test('published Wire tarball preserves ESM, CJS, and TypeScript contracts in a c
       type: 'module',
       dependencies: localDependencies,
       pnpm: {
-        overrides: Object.fromEntries(Object.entries(dependencyTarballs)
-          .map(([name, tarball]) => [name, `file:${tarball}`])),
+        overrides: {
+          ...Object.fromEntries(Object.entries(dependencyTarballs)
+            .map(([name, tarball]) => [name, `file:${tarball}`])),
+          '@paralleldrive/cuid2>@noble/hashes': `file:${cuidHashes}`,
+        },
       },
     }));
     runPnpm([
@@ -146,7 +149,7 @@ test('consumer tarballs replace workspace protocol with the published Wire versi
         tarball,
         path.join(temporaryRoot, packageName.replaceAll('/', '-').replaceAll('@', '')),
       );
-      assert.equal(manifest.dependencies['@artsum/agenthub-wire'], '1.0.0');
+      assert.equal(manifest.dependencies['@artsum/agenthub-wire'], require('../packages/agenthub-wire/package.json').version);
       assert.doesNotMatch(JSON.stringify(manifest), /workspace:/);
     }
   } finally {

@@ -90,3 +90,16 @@ describe('fileTransferHandler', () => {
         expect(chunkResponse).toHaveBeenCalledWith({ ok: true });
     });
 });
+
+it('does not acknowledge lost chunks when the receiver has left the room', async () => {
+    const { fileTransferHandler } = await import('./fileTransferHandler');
+    const machine = createSocket('daemon', {clientType:'machine-scoped',machineId:'m'});
+    const io = {to: () => ({timeout: () => ({emitWithAck: async () => []})})};
+    fileTransferHandler('u',machine as any,io as any);
+    const ack = vi.fn();
+    await machine.handlers.get('file-transfer-chunk')!({
+        transferId:'t',targetSocketId:'file-transfer:u:m:t:a',
+        metadata:{transferId:'t',attemptId:'a',done:true},
+    },ack);
+    expect(ack).toHaveBeenCalledWith(expect.objectContaining({ok:false}));
+});

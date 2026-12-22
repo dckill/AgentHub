@@ -1,3 +1,4 @@
+import { z } from 'zod';
 /**
  * Codex Permission Handler
  *
@@ -10,7 +11,17 @@ import { logger } from "@/ui/logger";
 import { ApiSessionClient } from "@/api/apiSession";
 import type { AgentState } from "@/api/types";
 
+const inputQuestions = z.array(z.object({
+    id: z.string().min(1),
+    question: z.string().min(1),
+    header: z.string(),
+    isSecret: z.boolean().optional(),
+    isOther: z.boolean().optional(),
+    options: z.array(z.object({ label: z.string(), description: z.string() })).nullish(),
+})).min(1);
+
 export interface PermissionResponse {
+    updatedInput?: { answers?: Record<string, string> };
     id: string;
     approved: boolean;
     decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort';
@@ -24,6 +35,7 @@ export interface PendingRequest {
 }
 
 export interface PermissionResult {
+    answers?: Record<string, string>;
     decision: 'approved' | 'approved_for_session' | 'denied' | 'abort';
 }
 
@@ -96,6 +108,9 @@ export class CodexPermissionHandler {
                     ? { decision: response.decision === 'approved_for_session' ? 'approved_for_session' : 'approved' }
                     : { decision: response.decision === 'denied' ? 'denied' : 'abort' };
 
+                if (response.approved && pending.toolName === 'AskUserQuestion') {
+                    result.answers = response.updatedInput?.answers;
+                }
                 pending.resolve(result);
 
                 this.session.updateAgentState((currentState) => {
@@ -255,13 +270,46 @@ export class CodexPermissionHandler {
         return false;
     }
 
+    cancelRequest(id: string) {
+        const pending = this.pendingRequests.get(id);
+        if (!pending) return;
+        this.pendingRequests.delete(id);
+        pending.resolve({ decision: 'abort' });
+        this.session.updateAgentState(state => {
+            const requests = { ...state.requests };
+            const entry = requests[id];
+            if (!entry) return state;
+            delete requests[id];
+            return { ...state, requests, completedRequests: { ...state.completedRequests,
+                [id]: { ...entry, status: 'canceled' as const, completedAt: Date.now() } } };
+        });
+    }
+
+    async requestUserInput(callId: string, raw: unknown) {
+        const parsed = inputQuestions.safeParse(raw);
+        if (!parsed.success || parsed.data.some(question => question.isSecret)) return { answers: {} };
+        const questions = parsed.data.map(question => ({
+            ...question,
+            options: question.options ?? [],
+            multiSelect: false,
+            allowText: question.isOther || !question.options?.length,
+        }));
+        const result = await this.handleToolCall(callId, 'AskUserQuestion', { questions });
+        const answers: Record<string, { answers: string[] }> = Object.create(null);
+        for (const question of questions) {
+            const answer = result.answers?.[question.id];
+            if (typeof answer === 'string' && answer.trim()) answers[question.id] = { answers: [answer] };
+        }
+        return { answers };
+    }
+
     /** Handle a Codex tool permission request. */
     async handleToolCall(
         toolCallId: string,
         toolName: string,
         input: unknown
     ): Promise<PermissionResult> {
-        if (this.shouldAutoApprove(toolName, toolCallId)) {
+        if (toolName !== 'AskUserQuestion' && this.shouldAutoApprove(toolName, toolCallId)) {
             logger.debug(`${this.getLogPrefix()} Auto-approving tool ${toolName} (${toolCallId})`);
 
             this.session.updateAgentState((currentState) => ({

@@ -17,10 +17,7 @@ const dictionaries = { defaults, ca, en, es, it: itLocale, ja, pl, pt, ru, zhHan
 
 describe('transfer manager i18n boundary', () => {
     it('does not ship Chinese-only copy in the production transfer manager', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         expect(source).not.toMatch(/[\u3400-\u9fff]/u);
     });
 
@@ -36,47 +33,41 @@ describe('transfer manager i18n boundary', () => {
     });
 
     it('does not disguise the English fallback as a localized transfer manager', () => {
-        const englishEntries = Object.entries((defaults as any).transferManager)
-            .filter(([, value]) => typeof value === 'string');
+        const englishEntries = Object.entries((defaults as any).transferManager).filter(
+            ([, value]) => typeof value === 'string',
+        );
 
         for (const [locale, dictionary] of Object.entries(dictionaries)) {
             if (locale === 'defaults' || locale === 'en') continue;
             const localized = (dictionary as any).transferManager;
-            const translatedCount = englishEntries.filter(([key, englishValue]) => localized[key] !== englishValue).length;
+            const translatedCount = englishEntries.filter(
+                ([key, englishValue]) => localized[key] !== englishValue,
+            ).length;
             expect(translatedCount / englishEntries.length, locale).toBeGreaterThanOrEqual(0.7);
         }
     });
 
     it('gives the transfer row icon actions explicit button names', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         expect(source).toContain('accessibilityRole="button"');
         expect(source.match(/accessibilityLabel=\{t\('transferManager\./g)?.length).toBeGreaterThanOrEqual(6);
     });
 
     it('exposes the non-empty transfer journey as named controls and live progress', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         expect(source).toContain('accessibilityRole="tablist"');
         expect(source).toContain('aria-selected={selected}');
         expect(source).toContain('accessibilityRole="progressbar"');
         expect(source).toContain('accessibilityValue={{ min: 0, max: 100, now: progressPercent }}');
-        expect(source).toContain("aria-valuenow={progressPercent}");
-        expect(source).toContain("aria-valuemin={0}");
-        expect(source).toContain("aria-valuemax={100}");
+        expect(source).toContain('aria-valuenow={progressPercent}');
+        expect(source).toContain('aria-valuemin={0}');
+        expect(source).toContain('aria-valuemax={100}');
         expect(source).toContain('accessibilityLabel={taskAccessibilityLabel}');
         expect(source).toContain('accessibilityLiveRegion="polite"');
     });
 
     it('does not expose raw platform transfer errors in localized rows or details', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         const rowStart = source.indexOf('function TransferTaskRow');
         const rowEnd = source.indexOf('function IconButton', rowStart);
         const row = rowStart >= 0 && rowEnd > rowStart ? source.slice(rowStart, rowEnd) : '';
@@ -91,41 +82,33 @@ describe('transfer manager i18n boundary', () => {
     });
 
     it('names every interactive detail and removal control', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         expect(source).toContain('accessibilityLabel={label}');
-        expect(source).toContain('accessibilityLabel={t(\'transferManager.deleteLocalFile\')}');
+        expect(source).toContain("accessibilityLabel={t('transferManager.deleteLocalFile')}");
         expect(source.match(/accessibilityRole="button"/g)?.length).toBeGreaterThanOrEqual(4);
     });
 
     it('opens a task detail once when navigation supplies taskId', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         expect(source).toContain('findTransferTaskById(tasks, params.taskId)');
         expect(source).toContain('openedTaskIdRef.current = task.id');
     });
 
     it('keeps every status filter visible and every transfer action at least 44 points', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/transfers.tsx'), 'utf8');
         const filterStart = source.indexOf('function TransferFilterTabs');
         const filterEnd = source.indexOf('function DetailRow', filterStart);
         const filters = filterStart >= 0 && filterEnd > filterStart ? source.slice(filterStart, filterEnd) : '';
-        const emptyItem = source.match(/<Item\s+[\s\S]*?title=\{t\('transferManager\.noTasks'\)\}[\s\S]*?\/>/)?.[0] ?? '';
+        const emptyItem =
+            source.match(/<Item\s+[\s\S]*?title=\{t\('transferManager\.noTasks'\)\}[\s\S]*?\/>/)?.[0] ?? '';
 
         expect(filters).not.toContain('<ScrollView');
         expect(filters).toContain('styles.tabsScroller');
         expect(filters).toContain('minHeight: s(44)');
-        expect(filters).toContain('numberOfLines={2}');
+        expect(filters).toContain('numberOfLines={1}');
         expect(filters).toContain('const compactFilters = width < 480;');
-        expect(filters).toContain("flexBasis: compactFilters ? '45%' : '30%'");
-        expect(source).toMatch(/tabsScroller:\s*\{[\s\S]{0,160}flexWrap: 'wrap',/);
+        expect(filters).toContain('flexBasis: 0');
+        expect(source).toMatch(/tabsScroller:\s*\{[\s\S]{0,160}flexWrap: 'nowrap',/);
         expect(source).toMatch(/headerMenuButton:\s*\{[\s\S]{0,100}width: 44,[\s\S]{0,60}height: 44,/);
         expect(source).toContain('<ItemList role="main">');
         expect(emptyItem).toContain('titleLines={0}');

@@ -457,3 +457,12 @@ describe('MessageQueue2', () => {
         expect(batch3?.mode.type).toBe('B');
     });
 });
+it('keeps attachments with their own prompt even when models match', async () => {
+    const queue = new MessageQueue2<string>(() => 'same');
+    queue.push('before', 'a');
+    queue.push('photo', 'b', { separate: true });
+    queue.push('after', 'c');
+    for (const message of ['before', 'photo', 'after']) {
+        expect((await queue.waitForMessagesAndGetAsString())?.message).toBe(message);
+    }
+});

@@ -1,8 +1,8 @@
 import { db } from "@/storage/db";
-import { inTx, afterTx } from "@/storage/inTx";
+import { inTx } from "@/storage/inTx";
 import { allocateUserSeq } from "@/storage/seq";
-import { randomKeyNaked } from "@/utils/randomKeyNaked";
-import { eventRouter, buildKVBatchUpdateUpdate } from "@/app/events/eventRouter";
+import { buildKVBatchUpdateUpdate } from "@/app/events/eventRouter";
+import { enqueueUpdate } from "@/app/events/outbox";
 import * as privacyKit from "privacy-kit";
 import { AccountQuotaError, readAccountQuotas } from "@/app/api/utils/accountQuotas";
 
@@ -135,14 +135,12 @@ export async function kvMutate(
             }
         }
 
-        // Send single bundled notification for all changes
-        afterTx(tx, async () => {
-            const updateSeq = await allocateUserSeq(ctx.uid);
-            eventRouter.emitUpdate({
-                userId: ctx.uid,
-                payload: buildKVBatchUpdateUpdate(changes, updateSeq, randomKeyNaked(12)),
-                recipientFilter: { type: 'user-scoped-only' }
-            });
+        // Keep the assigned sequence and notification in the same commit as the mutation.
+        const updateSeq = await allocateUserSeq(ctx.uid, tx);
+        await enqueueUpdate(tx, {
+            userId: ctx.uid,
+            payload: buildKVBatchUpdateUpdate(changes, updateSeq, `outbox:${updateSeq}`),
+            recipientFilter: { type: 'user-scoped-only' },
         });
 
         return { success: true, results };

@@ -32,6 +32,9 @@ AgentHub 使用 Socket.IO 作为实时通道，路径为 `/v1/updates`。HTTP RE
 | `artifact-delete` | client → server | 删除 artifact。 |
 | `access-key-get` | client → server | 查询会话/机器 access key。 |
 | `usage-report` | client → server | 上报用量。 |
+| `file-transfer-start` | App → server → daemon | 请求目标机器开始分块读取文件。 |
+| `file-transfer-chunk` | daemon → server → App | 转发带 attempt/offset 的文件块。 |
+| `file-transfer-cancel` | App → server → daemon | 取消当前文件读取尝试。 |
 | `ping` | client → server | 健康检查。 |
 
 服务端广播的核心更新符合 `@artsum/agenthub-wire` 中 `CoreUpdateContainerSchema`：`new-message`、`update-session`、`update-machine`。
@@ -43,9 +46,12 @@ RPC 事件由 `rpcHandler` 管理：
 - `rpc-register`：连接声明自己可处理某个方法。
 - `rpc-unregister`：取消方法注册。
 - `rpc-call`：调用目标方法并通过 callback 返回结果。
+- `rpc-presence`：查询指定方法当前是否有可处理的在线注册者。
 - `rpc-registered` / `rpc-unregistered` / `rpc-error`：注册反馈。
 
 典型用法是 App 或 `agenthub-agent` 调用机器 daemon 的远程 spawn/resume/stop 能力。RPC 不替代 REST 持久化；它只负责在线设备之间的控制请求。
+
+文件传输也依赖在线 socket，但使用独立事件和 chunk ack，不把大文件塞入通用 RPC 响应。Server 只做账号/机器路由和短时转发，详见 [文件传输](./file-transfers.md)。
 
 ## 重连策略
 

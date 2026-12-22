@@ -1,21 +1,16 @@
+import { useIsFocused } from '@react-navigation/native';
+import { SendQueue } from '@/components/SendQueue';
 import { AgentContentView } from '@/components/AgentContentView';
 import { AgentGoalBar, type AgentGoalAction } from '@/components/AgentGoalBar';
 import { AgentInput } from '@/components/AgentInput';
 import { SessionStatusBar } from '@/components/SessionStatusBar';
 import { layout } from '@/components/layout';
-import {
-    getAvailableModels,
-    getAvailablePermissionModes,
-    getDefaultModelKey,
-    getDefaultPermissionModeKey,
-    getEffortLevelsForModel,
-    getDefaultEffortKeyForModel,
-    resolveCurrentOption,
-    EffortLevel,
-} from '@/components/modelModeOptions';
+import type { EffortLevel } from '@/components/modelModeOptions';
+import { resolveSessionModes } from '@/sync/sessionModes';
 import { getSuggestions } from '@/components/autocomplete/suggestions';
 import { resolveVisibleAgentGoalStatus } from '@/components/agentGoalStatus';
 import { ChatHeaderView } from '@/components/ChatHeaderView';
+import { CLIENT_AGENT_LABELS } from '@/sync/agentTypes';
 import { ChatList } from '@/components/ChatList';
 import { Deferred } from '@/components/Deferred';
 import { EmptyMessages } from '@/components/EmptyMessages';
@@ -23,14 +18,28 @@ import { useDraft } from '@/hooks/useDraft';
 import { Modal } from '@/modal';
 import { gitStatusSync } from '@/sync/gitStatusSync';
 import { sessionAbort, sessionGoalAction, sessionPermissionMode } from '@/sync/ops';
-import { storage, useIsDataReady, useLocalSetting, useLocalSettingMutable, useOfficialResumeSession, useSessionGitStatus, useSessionMessages, useSessionUsage, useSetting } from '@/sync/storage';
+import {
+    storage,
+    useIsDataReady,
+    useLocalSetting,
+    useLocalSettingMutable,
+    useOfficialResumeSession,
+    useSessionGitStatus,
+    useSessionMessages,
+    useSessionUsage,
+    useSetting,
+} from '@/sync/storage';
 import { useSession } from '@/sync/storage';
 import { useEnsureSessionLoaded } from '@/hooks/useEnsureSessionLoaded';
 import { Session } from '@/sync/storageTypes';
 import { sync } from '@/sync/sync';
+import { visibleSessionHistory } from '@/sync/visibleSessionHistory';
 import { claimSessionControl, releaseSessionControl } from '@/sync/sessionControlApi';
+import { RuntimeStrip } from '@/components/NativeRuntimeSheet';
 import { useSessionControlStore } from '@/sync/sessionControlStore';
 import { t } from '@/text';
+import { useNewSessionDraft } from '@/hooks/useNewSessionDraft';
+import { historyExcerpt } from '@/sync/emptyArchive';
 import { tracking } from '@/track';
 import { isRunningOnMac } from '@/utils/platform';
 import { useDeviceType, useHeaderHeight, useIsLandscape, useIsTablet } from '@/utils/responsive';
@@ -41,15 +50,23 @@ import { FileReferencePicker } from '@/components/FileReferencePicker';
 import type { LocalFile } from '@/components/AgentInput';
 import { performAgentGoalAction } from './agentGoalActionHandler';
 import { GitFileStatus } from '@/sync/gitStatusFiles';
-import { getResumeCommandBlock, getSessionName, useSessionStatus } from '@/utils/sessionUtils';
+import { getSessionName, useSessionStatus } from '@/utils/sessionUtils';
 import { useSessionQuickActions } from '@/hooks/useSessionQuickActions';
 import { isVersionSupported, MINIMUM_CLI_VERSION } from '@/utils/versionUtils';
-import * as Clipboard from 'expo-clipboard';
+
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import * as React from 'react';
 import { useMemo } from 'react';
-import { ActivityIndicator, Modal as RNModal, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import {
+    ActivityIndicator,
+    Modal as RNModal,
+    Platform,
+    Pressable,
+    Text,
+    View,
+    useWindowDimensions,
+} from 'react-native';
 import Animated, { useSharedValue, useAnimatedStyle, withTiming, Easing } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUnistyles } from 'react-native-unistyles';
@@ -79,35 +96,42 @@ function SessionMessageLoadErrorView(props: { error: SessionMessageLoadError; on
                 paddingVertical: 28,
             }}
         >
-            <View style={{
-                width: 48,
-                height: 48,
-                borderRadius: 24,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: theme.colors.surface,
-                borderWidth: 1,
-                borderColor: theme.colors.divider,
-            }}>
+            <View
+                style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 24,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: theme.colors.surface,
+                    borderWidth: 1,
+                    borderColor: theme.colors.divider,
+                }}
+            >
                 <Ionicons name="cloud-offline-outline" size={24} color={theme.colors.textSecondary} />
             </View>
-            <Text accessibilityRole="header" style={{
-                marginTop: 14,
-                color: theme.colors.text,
-                fontSize: 17,
-                lineHeight: 23,
-                fontWeight: '600',
-                textAlign: 'center',
-            }}>
+            <Text
+                accessibilityRole="header"
+                style={{
+                    marginTop: 14,
+                    color: theme.colors.text,
+                    fontSize: 17,
+                    lineHeight: 23,
+                    fontWeight: '600',
+                    textAlign: 'center',
+                }}
+            >
                 {title}
             </Text>
-            <Text style={{
-                marginTop: 6,
-                color: theme.colors.textSecondary,
-                fontSize: 14,
-                lineHeight: 20,
-                textAlign: 'center',
-            }}>
+            <Text
+                style={{
+                    marginTop: 6,
+                    color: theme.colors.textSecondary,
+                    fontSize: 14,
+                    lineHeight: 20,
+                    textAlign: 'center',
+                }}
+            >
                 {t('errors.tryAgain')}
             </Text>
             <Pressable
@@ -153,11 +177,13 @@ export const SessionView = React.memo((props: { id: string }) => {
     const toggleExplorer = React.useCallback(() => setExplorerOpen((v) => !v), []);
     const closeExplorer = React.useCallback(() => setExplorerOpen(false), []);
 
-    const showSidebar = fileDiffsSidebarEnabled
-        && (isRunningOnMac() || Platform.OS === 'web')
-        && windowWidth >= SIDEBAR_MIN_WINDOW_WIDTH
-        && isDataReady && !!session
-        && session.metadata?.isSideChat !== true;
+    const showSidebar =
+        fileDiffsSidebarEnabled &&
+        (isRunningOnMac() || Platform.OS === 'web') &&
+        windowWidth >= SIDEBAR_MIN_WINDOW_WIDTH &&
+        isDataReady &&
+        !!session &&
+        session.metadata?.isSideChat !== true;
     // Match left sidebar width: 30% of window, clamped to 250–360px
     const sidebarWidth = Math.min(Math.max(Math.floor(windowWidth * 0.3), 250), 360);
 
@@ -186,9 +212,10 @@ export const SessionView = React.memo((props: { id: string }) => {
         setSelectedFile((current) => (current?.fullPath === file.fullPath ? null : file));
     }, []);
     const clearSelectedFile = React.useCallback(() => setSelectedFile(null), []);
-    const renderSideChat = React.useCallback((sideChat: Session) => (
-        <SessionViewLoaded sessionId={sideChat.id} session={sideChat} embedded />
-    ), []);
+    const renderSideChat = React.useCallback(
+        (sideChat: Session) => <SessionViewLoaded sessionId={sideChat.id} session={sideChat} embedded />,
+        [],
+    );
 
     // When sidebar is hidden or disabled, don't keep a stale selection.
     React.useEffect(() => {
@@ -215,18 +242,20 @@ export const SessionView = React.memo((props: { id: string }) => {
 
         const isConnected = session.presence === 'online';
         const flavor = session.metadata?.flavor;
-        const agentLabel = flavor === 'codex' || flavor === 'gpt' || flavor === 'openai'
-            ? t('agentInput.agent.codex')
-            : t('agentInput.agent.claude');
+        const agentKind = flavor === 'codex' || flavor === 'gpt' || flavor === 'openai' ? 'codex' : 'claude';
+        const agentLabel = CLIENT_AGENT_LABELS[agentKind];
         const lifecycleVisual = getSessionLifecycleVisual(session.metadata?.lifecycleState);
-        const lifecycleStatus = lifecycleVisual ? {
-            ...lifecycleVisual,
-            label: t(lifecycleVisual.labelKey),
-        } : undefined;
+        const lifecycleStatus = lifecycleVisual
+            ? {
+                  ...lifecycleVisual,
+                  label: t(lifecycleVisual.labelKey),
+              }
+            : undefined;
         return {
             title: officialResumeSession?.title || getSessionName(session),
             subtitle: undefined,
             agentLabel,
+            agentKind: agentKind as 'codex' | 'claude',
             isConnected: isConnected,
             tintColor: theme.colors.header.tint,
             lifecycleStatus,
@@ -237,34 +266,38 @@ export const SessionView = React.memo((props: { id: string }) => {
         <>
             {/* Status bar shadow for landscape mode */}
             {isLandscape && deviceType === 'phone' && (
-                <View style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: safeArea.top,
-                    backgroundColor: theme.colors.surface,
-                    zIndex: 1000,
-                    shadowColor: theme.colors.shadow.color,
-                    shadowOffset: {
-                        width: 0,
-                        height: 2,
-                    },
-                    shadowOpacity: theme.colors.shadow.opacity,
-                    shadowRadius: 3,
-                    elevation: 5,
-                }} />
+                <View
+                    style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: safeArea.top,
+                        backgroundColor: theme.colors.surface,
+                        zIndex: 1000,
+                        shadowColor: theme.colors.shadow.color,
+                        shadowOffset: {
+                            width: 0,
+                            height: 2,
+                        },
+                        shadowOpacity: theme.colors.shadow.opacity,
+                        shadowRadius: 3,
+                        elevation: 5,
+                    }}
+                />
             )}
 
             {/* Header - always shown on desktop/Mac, hidden in landscape mode only on actual phones */}
             {!(isLandscape && deviceType === 'phone' && Platform.OS !== 'web') && (
-                <View style={{
-                    position: 'absolute',
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    zIndex: 1000
-                }}>
+                <View
+                    style={{
+                        position: 'absolute',
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        zIndex: 1000,
+                    }}
+                >
                     <ChatHeaderView
                         {...headerProps}
                         onBackPress={() => {
@@ -286,7 +319,14 @@ export const SessionView = React.memo((props: { id: string }) => {
             )}
 
             {/* Content based on state */}
-            <View style={{ flex: 1, paddingTop: !(isLandscape && deviceType === 'phone' && Platform.OS !== 'web') ? safeArea.top + headerHeight : 0 }}>
+            <View
+                style={{
+                    flex: 1,
+                    paddingTop: !(isLandscape && deviceType === 'phone' && Platform.OS !== 'web')
+                        ? safeArea.top + headerHeight
+                        : 0,
+                }}
+            >
                 {shouldShowSessionLoadingOverlay({ isDataReady, isEnsuringSession, hasSession: !!session }) ? (
                     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
                         <ActivityIndicator size="small" color={theme.colors.textSecondary} />
@@ -294,8 +334,20 @@ export const SessionView = React.memo((props: { id: string }) => {
                 ) : !session ? (
                     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
                         <Ionicons name="trash-outline" size={48} color={theme.colors.textSecondary} />
-                        <Text style={{ color: theme.colors.text, fontSize: 20, marginTop: 16, fontWeight: '600' }}>{t('errors.sessionDeleted')}</Text>
-                        <Text style={{ color: theme.colors.textSecondary, fontSize: 15, marginTop: 8, textAlign: 'center', paddingHorizontal: 32 }}>{t('errors.sessionDeletedDescription')}</Text>
+                        <Text style={{ color: theme.colors.text, fontSize: 20, marginTop: 16, fontWeight: '600' }}>
+                            {t('errors.sessionDeleted')}
+                        </Text>
+                        <Text
+                            style={{
+                                color: theme.colors.textSecondary,
+                                fontSize: 15,
+                                marginTop: 8,
+                                textAlign: 'center',
+                                paddingHorizontal: 32,
+                            }}
+                        >
+                            {t('errors.sessionDeletedDescription')}
+                        </Text>
                     </View>
                 ) : (
                     <SessionViewLoaded key={sessionId} sessionId={sessionId} session={session} />
@@ -376,7 +428,15 @@ export const SessionView = React.memo((props: { id: string }) => {
 
 const SIDEBAR_MIN_WINDOW_WIDTH = 1100;
 
-export function SessionViewLoaded({ sessionId, session, embedded = false }: { sessionId: string, session: Session, embedded?: boolean }) {
+export function SessionViewLoaded({
+    sessionId,
+    session,
+    embedded = false,
+}: {
+    sessionId: string;
+    session: Session;
+    embedded?: boolean;
+}) {
     const { theme } = useUnistyles();
     const router = useRouter();
     const safeArea = useSafeAreaInsets();
@@ -385,9 +445,18 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
     const isTablet = useIsTablet();
     const sessionControl = useSessionControlStore((state) => state.sessions[sessionId] ?? null);
     const [message, setMessage] = React.useState('');
+    const latestInput = React.useRef({ sessionId, message });
+    latestInput.current = { sessionId, message };
     const [fileReferences, setFileReferences] = React.useState<string[]>([]);
     const [localFiles, setLocalFiles] = React.useState<LocalFile[]>([]);
     const [showFilePicker, setShowFilePicker] = React.useState(false);
+    const uploadInFlight = React.useRef<string | null>(null);
+    const [uploading, setUploading] = React.useState(false);
+    const [attachmentNotice, setAttachmentNotice] = React.useState<string | null>(null);
+    React.useEffect(() => {
+        setAttachmentNotice(null);
+        setUploading(false);
+    }, [sessionId]);
     const chatSubmissionDeduperRef = React.useRef(createChatSubmissionDeduper());
     const { messages, isLoaded, loadError } = useSessionMessages(sessionId);
     const officialResumeSession = useOfficialResumeSession(sessionId);
@@ -402,75 +471,48 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
     const shouldShowCliWarning = isCliOutdated && !isAcknowledged;
     const flavor = session.metadata?.flavor;
     const agentType = flavor === 'codex' || flavor === 'gpt' || flavor === 'openai' ? 'codex' : 'claude';
-    const availableModels = React.useMemo(() => (
-        getAvailableModels(flavor, session.metadata, t)
-    ), [flavor, session.metadata]);
-    const availableModes = React.useMemo(() => (
-        getAvailablePermissionModes(flavor, session.metadata, t)
-    ), [flavor, session.metadata]);
-
-    const permissionMode = React.useMemo<PermissionMode | null>(() => (
-        resolveCurrentOption(availableModes, [
-            session.permissionMode,
-            session.metadata?.currentOperatingModeCode,
-            getDefaultPermissionModeKey(flavor),
-        ])
-    ), [availableModes, session.permissionMode, session.metadata?.currentOperatingModeCode, flavor]);
-
-    const modelMode = React.useMemo<ModelMode | null>(() => (
-        resolveCurrentOption(availableModels, [
-            session.modelMode,
-            session.metadata?.currentModelCode,
-            getDefaultModelKey(flavor),
-        ])
-    ), [availableModels, session.modelMode, session.metadata?.currentModelCode, flavor]);
-
-    // Effort level state
-    const modelKey = modelMode?.key ?? 'default';
-    const availableEffortLevels = React.useMemo<EffortLevel[]>(() => (
-        getEffortLevelsForModel(flavor, modelKey, t, availableModels)
-    ), [flavor, modelKey, availableModels]);
-    const effortLevel = React.useMemo<EffortLevel | null>(() => (
-        resolveCurrentOption(availableEffortLevels, [
-            session.effortLevel,
-            getDefaultEffortKeyForModel(flavor, modelKey, availableModels),
-        ])
-    ), [availableEffortLevels, session.effortLevel, flavor, modelKey, availableModels]);
+    const { availableModels, availableModes, permissionMode, modelMode, availableEffortLevels, effortLevel } =
+        React.useMemo(
+            () => resolveSessionModes(session, t),
+            [session.metadata, session.permissionMode, session.modelMode, session.effortLevel],
+        );
 
     const sessionStatus = useSessionStatus(session);
     const sessionUsage = useSessionUsage(sessionId);
     const sessionGitStatus = useSessionGitStatus(sessionId);
     const alwaysShowContextSize = useSetting('alwaysShowContextSize');
     const sessionStatusBarDisplay = useSetting('sessionStatusBarDisplay');
-    const expResumeSession = useSetting('expResumeSession');
-    const { canResume, resumeSession, resumingSession } = useSessionQuickActions(session);
+
+    const { canResume, canShowResume, resumeSessionSubtitle, resumeSession, resumingSession } =
+        useSessionQuickActions(session);
     const isArchivedSession = session.metadata?.lifecycleState === 'archived';
     const isDisconnected = !sessionStatus.isConnected;
     const isInactiveArchivedSession = isArchivedSession && isDisconnected;
-    const resumeCommandBlock = getResumeCommandBlock(session);
-    const visibleAgentGoal = React.useMemo(() => (
-        resolveVisibleAgentGoalStatus(session)
-    ), [
-        session.agentState?.agentGoalStatus,
-        session.presence,
-        session.metadata?.claudeSessionId,
-        session.metadata?.codexThreadId,
-    ]);
+
+    const visibleAgentGoal = React.useMemo(
+        () => resolveVisibleAgentGoalStatus(session),
+        [
+            session.agentState?.agentGoalStatus,
+            session.presence,
+            session.metadata?.claudeSessionId,
+            session.metadata?.codexThreadId,
+        ],
+    );
     const [goalActionInFlight, setGoalActionInFlight] = React.useState<AgentGoalAction | null>(null);
     const isOfficialResumePending = !!officialResumeSession;
 
     React.useEffect(() => {
         const currentState = storage.getState();
-        const hasUnviewedCompletion = (
-            currentState.sessionUnviewedCompletionAt[sessionId] ?? 0
-        ) > (
-            currentState.sessionLastViewedAt[sessionId] ?? 0
-        );
+        const hasUnviewedCompletion =
+            (currentState.sessionUnviewedCompletionAt[sessionId] ?? 0) >
+            (currentState.sessionLastViewedAt[sessionId] ?? 0);
 
-        if (shouldMarkVisibleSessionCompletionViewed({
-            state: sessionStatus.state,
-            hasUnviewedCompletion,
-        })) {
+        if (
+            shouldMarkVisibleSessionCompletionViewed({
+                state: sessionStatus.state,
+                hasUnviewedCompletion,
+            })
+        ) {
             currentState.markSessionViewed(sessionId);
         }
     }, [sessionId, sessionStatus.state, session.updatedAt, session.thinking]);
@@ -480,11 +522,13 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
             return;
         }
         const now = Date.now();
-        if (!shouldKeepOfficialResumePending({
-            startedAt: officialResumeSession.startedAt,
-            now,
-            messagesLoaded: isLoaded,
-        })) {
+        if (
+            !shouldKeepOfficialResumePending({
+                startedAt: officialResumeSession.startedAt,
+                now,
+                messagesLoaded: isLoaded,
+            })
+        ) {
             storage.getState().clearOfficialResumeSession(sessionId);
             return;
         }
@@ -495,21 +539,25 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
         }, remainingMs);
         return () => clearTimeout(timer);
     }, [isLoaded, officialResumeSession, sessionId]);
-    const handleGoalAction = React.useCallback(async (action: AgentGoalAction) => {
-        await performAgentGoalAction({
-            action,
-            currentGoalText: visibleAgentGoal?.text ?? '',
-            promptEditGoal: (currentGoalText) => Modal.prompt(t('components.agentGoalBar.editGoal'), undefined, {
-                placeholder: t('components.agentGoalBar.currentGoal'),
-                defaultValue: currentGoalText,
-                cancelText: t('common.cancel'),
-                confirmText: t('common.save'),
-            }),
-            dispatchGoalAction: (nextAction, objective) => sessionGoalAction(sessionId, nextAction, objective),
-            setInFlight: setGoalActionInFlight,
-            onError: (error) => console.error('Failed to perform goal action', error),
-        });
-    }, [sessionId, visibleAgentGoal?.text]);
+    const handleGoalAction = React.useCallback(
+        async (action: AgentGoalAction) => {
+            await performAgentGoalAction({
+                action,
+                currentGoalText: visibleAgentGoal?.text ?? '',
+                promptEditGoal: (currentGoalText) =>
+                    Modal.prompt(t('components.agentGoalBar.editGoal'), undefined, {
+                        placeholder: t('components.agentGoalBar.currentGoal'),
+                        defaultValue: currentGoalText,
+                        cancelText: t('common.cancel'),
+                        confirmText: t('common.save'),
+                    }),
+                dispatchGoalAction: (nextAction, objective) => sessionGoalAction(sessionId, nextAction, objective),
+                setInFlight: setGoalActionInFlight,
+                onError: (error) => console.error('Failed to perform goal action', error),
+            });
+        },
+        [sessionId, visibleAgentGoal?.text],
+    );
 
     // Use draft hook for auto-saving message drafts
     const { clearDraft } = useDraft(sessionId, message, setMessage);
@@ -520,63 +568,69 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
             storage.getState().applyLocalSettings({
                 acknowledgedCliVersions: {
                     ...acknowledgedCliVersions,
-                    [machineId]: cliVersion
-                }
+                    [machineId]: cliVersion,
+                },
             });
         }
     }, [machineId, cliVersion, acknowledgedCliVersions]);
 
     // Function to update permission mode
-    const updatePermissionMode = React.useCallback((mode: PermissionMode) => {
-        storage.getState().updateSessionPermissionMode(sessionId, mode.key);
-        // If the agent is mid-turn, push the change to the live query so it takes
-        // effect immediately instead of only on the next message. Fire-and-forget;
-        // idle/local sessions have no handler and it no-ops.
-        const current = storage.getState().sessions[sessionId];
-        if (current?.active && current?.thinking) {
-            void sessionPermissionMode(sessionId, mode.key);
-        }
-    }, [sessionId]);
+    const updatePermissionMode = React.useCallback(
+        (mode: PermissionMode) => {
+            storage.getState().updateSessionPermissionMode(sessionId, mode.key);
+            // If the agent is mid-turn, push the change to the live query so it takes
+            // effect immediately instead of only on the next message. Fire-and-forget;
+            // idle/local sessions have no handler and it no-ops.
+            const current = storage.getState().sessions[sessionId];
+            if (current?.active && current?.thinking) {
+                void sessionPermissionMode(sessionId, mode.key);
+            }
+        },
+        [sessionId],
+    );
 
-    const updateModelMode = React.useCallback((mode: ModelMode) => {
-        storage.getState().updateSessionModelMode(sessionId, mode.key);
-    }, [sessionId]);
+    const updateModelMode = React.useCallback(
+        (mode: ModelMode) => {
+            storage.getState().updateSessionModelMode(sessionId, mode.key);
+        },
+        [sessionId],
+    );
 
-    const updateEffortLevel = React.useCallback((level: EffortLevel) => {
-        storage.getState().updateSessionEffortLevel(sessionId, level.key);
-    }, [sessionId]);
+    const updateEffortLevel = React.useCallback(
+        (level: EffortLevel) => {
+            storage.getState().updateSessionEffortLevel(sessionId, level.key);
+        },
+        [sessionId],
+    );
 
     // Memoize header-dependent styles to prevent re-renders
-    const headerDependentStyles = React.useMemo(() => ({
-        contentContainer: {
-            flex: 1
-        },
-        flatListStyle: {
-            marginTop: 0 // No marginTop needed since header is handled by parent
-        },
-    }), []);
+    const headerDependentStyles = React.useMemo(
+        () => ({
+            contentContainer: {
+                flex: 1,
+            },
+            flatListStyle: {
+                marginTop: 0, // No marginTop needed since header is handled by parent
+            },
+        }),
+        [],
+    );
 
-
-    // Trigger session visibility and initialize git status sync
+    const focused = useIsFocused();
     React.useLayoutEffect(() => {
-
+        if (!focused) return;
+        // Protect the current history before the first storage update. Returning
+        // to a still-mounted screen must also reload any evicted pages.
+        const release = visibleSessionHistory.watch(sessionId, sync);
         if (!embedded) storage.getState().markSessionViewed(sessionId);
-
-        // Trigger session sync
         sync.onSessionVisible(sessionId);
-
-
-        // Initialize git status sync for this session
         gitStatusSync.getSync(sessionId);
-    }, [embedded, sessionId]);
+        return release;
+    }, [embedded, focused, sessionId]);
 
     let content = (
         <>
-            <Deferred>
-                {messages.length > 0 && (
-                    <ChatList session={session} />
-                )}
-            </Deferred>
+            <Deferred>{messages.length > 0 && <ChatList session={session} />}</Deferred>
         </>
     );
     const messagePlaceholder = resolveSessionMessagePlaceholder({
@@ -584,16 +638,14 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
         isLoaded,
         loadError,
     });
-    const placeholder = messagePlaceholder === 'empty' ? (
-        <EmptyMessages session={session} />
-    ) : messagePlaceholder === 'loading' ? (
-        <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-    ) : messagePlaceholder === 'timeout' || messagePlaceholder === 'network' ? (
-        <SessionMessageLoadErrorView
-            error={messagePlaceholder}
-            onRetry={() => sync.retryMessages(sessionId)}
-        />
-    ) : null;
+    const placeholder =
+        messagePlaceholder === 'empty' ? (
+            <EmptyMessages session={session} />
+        ) : messagePlaceholder === 'loading' ? (
+            <ActivityIndicator size="small" color={theme.colors.textSecondary} />
+        ) : messagePlaceholder === 'timeout' || messagePlaceholder === 'network' ? (
+            <SessionMessageLoadErrorView error={messagePlaceholder} onRetry={() => sync.retryMessages(sessionId)} />
+        ) : null;
 
     const composer = (
         <AgentInput
@@ -618,16 +670,28 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
             }}
             connectionStatus={{
                 text: sessionStatus.statusText,
-                color: sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.state === 'waiting' ? theme.colors.success : sessionStatus.statusColor,
-                dotColor: sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.state === 'waiting' ? theme.colors.success : sessionStatus.statusDotColor,
-                isPulsing: sessionStatus.isPulsing
+                color:
+                    sessionStatus.state === 'disconnected'
+                        ? theme.colors.textSecondary
+                        : sessionStatus.state === 'waiting'
+                          ? theme.colors.success
+                          : sessionStatus.statusColor,
+                dotColor:
+                    sessionStatus.state === 'disconnected'
+                        ? theme.colors.textSecondary
+                        : sessionStatus.state === 'waiting'
+                          ? theme.colors.success
+                          : sessionStatus.statusDotColor,
+                isPulsing: sessionStatus.isPulsing,
             }}
-            blockSend={false}
+            blockSend={isOfficialResumePending}
+            isSending={uploading}
             onSend={async () => {
+                if (uploadInFlight.current === sessionId || isOfficialResumePending) return;
                 if (message.trim() || localFiles.length > 0) {
                     const hasRefs = fileReferences.length > 0;
-                    const hasLocalImages = localFiles.some(f => f.mimeType.startsWith('image/'));
-                    const hasLocalTextFiles = localFiles.some(f => !f.mimeType.startsWith('image/'));
+                    const hasLocalImages = localFiles.some((f) => f.mimeType.startsWith('image/'));
+                    const hasLocalTextFiles = localFiles.some((f) => !f.mimeType.startsWith('image/'));
 
                     let textToSend = message;
                     if (hasRefs) {
@@ -635,123 +699,164 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
                     }
                     if (hasLocalTextFiles) {
                         const textFileContents = localFiles
-                            .filter(f => !f.mimeType.startsWith('image/'))
-                            .map(f => `<local-file name="${f.name}">\n${f.data}\n</local-file>`)
+                            .filter((f) => !f.mimeType.startsWith('image/'))
+                            .map((f) => `<local-file name="${f.name}">\n${f.data}\n</local-file>`)
                             .join('\n\n');
                         textToSend = `${textFileContents}\n\n${textToSend}`;
                     }
 
-                    const displayText = (hasRefs || hasLocalTextFiles) ? message : undefined;
+                    const displayText = hasRefs || hasLocalTextFiles ? message : undefined;
                     const images = hasLocalImages
-                        ? localFiles.filter(f => f.mimeType.startsWith('image/')).map(f => ({
-                            data: f.data,
-                            mimeType: f.mimeType,
-                            name: f.name,
-                            width: f.width,
-                            height: f.height,
-                        }))
+                        ? localFiles
+                              .filter((f) => f.mimeType.startsWith('image/'))
+                              .map((f) => ({
+                                  data: f.data,
+                                  mimeType: f.mimeType,
+                                  name: f.name,
+                                  width: f.width,
+                                  height: f.height,
+                              }))
                         : undefined;
 
-                    if (!chatSubmissionDeduperRef.current.accept({
-                        sessionId,
-                        text: textToSend,
-                        displayText,
-                        fileReferences,
-                        localFiles: localFiles.map((file) => ({
-                            name: file.name,
-                            mimeType: file.mimeType,
-                            size: file.size,
-                            data: file.data,
-                        })),
-                    })) {
+                    if (
+                        !chatSubmissionDeduperRef.current.accept({
+                            sessionId,
+                            text: textToSend,
+                            displayText,
+                            fileReferences,
+                            localFiles: localFiles.map((file) => ({
+                                name: file.name,
+                                mimeType: file.mimeType,
+                                size: file.size,
+                                data: file.data,
+                            })),
+                        })
+                    ) {
                         return;
                     }
 
-                    const result = await sync.sendMessage(sessionId, textToSend, {
-                        source: 'chat',
-                        displayText,
-                        fileReferences: hasRefs ? fileReferences : undefined,
-                        images,
-                    });
-                    if (!result.sent) {
-                        if (result.controlDenied) {
-                            await Modal.alert(t('common.sessionControlObserver'), t('common.sessionControlClaimFailed'));
-                        }
-                        if (result.failedAttachments > 0) {
-                            await Modal.alert(t('common.attachmentUploadFailedTitle'), t('common.attachmentUploadFailedMessage'));
-                        }
-                        return;
+                    const submittedImages = localFiles.filter((file) => file.mimeType.startsWith('image/'));
+                    const failedFiles = new Set<LocalFile>();
+                    if (hasLocalImages) {
+                        uploadInFlight.current = sessionId;
+                        setUploading(true);
+                        setAttachmentNotice(null);
                     }
+                    try {
+                        const result = await sync.sendMessage(sessionId, textToSend, {
+                            onAttachmentFailure: (index) => failedFiles.add(submittedImages[index]),
+                            source: 'chat',
+                            displayText,
+                            fileReferences: hasRefs ? fileReferences : undefined,
+                            images,
+                        });
+                        if (latestInput.current.sessionId !== sessionId) return;
+                        if (!result.sent) {
+                            if (result.controlDenied) {
+                                await Modal.alert(
+                                    t('common.sessionControlObserver'),
+                                    t('common.sessionControlClaimFailed'),
+                                );
+                            }
+                            if (result.failedAttachments > 0) {
+                                setAttachmentNotice(t('common.attachmentUploadFailedMessage'));
+                            }
+                            return;
+                        }
 
-                    setMessage('');
-                    setFileReferences([]);
-                    setLocalFiles([]);
-                    clearDraft();
-                    if (result.failedAttachments > 0) {
-                        await Modal.alert(
-                            t('common.attachmentUploadPartialTitle'),
-                            t('common.attachmentUploadPartialMessage', { count: result.failedAttachments }),
+                        if (latestInput.current.message === message) {
+                            setMessage('');
+                            clearDraft();
+                        }
+                        setFileReferences((current) => current.filter((path) => !fileReferences.includes(path)));
+                        setLocalFiles((current) =>
+                            current.filter((file) => !localFiles.includes(file) || failedFiles.has(file)),
                         );
+                        if (result.failedAttachments > 0) {
+                            setAttachmentNotice(
+                                t('common.attachmentUploadPartialMessage', { count: result.failedAttachments }),
+                            );
+                        }
+                    } finally {
+                        if (hasLocalImages && uploadInFlight.current === sessionId) {
+                            uploadInFlight.current = null;
+                            if (latestInput.current.sessionId === sessionId) setUploading(false);
+                        }
                     }
                 }
             }}
             onAbort={isDisconnected || isOfficialResumePending ? undefined : () => sessionAbort(sessionId)}
-            showAbortButton={!isOfficialResumePending && (sessionStatus.state === 'thinking' || sessionStatus.state === 'waiting')}
+            showAbortButton={
+                !isOfficialResumePending && (sessionStatus.state === 'thinking' || sessionStatus.state === 'waiting')
+            }
             autocompletePrefixes={['@', '/']}
             autocompleteSuggestions={(query) => getSuggestions(sessionId, query, { hideCompact: true })}
-            usageData={sessionUsage ? {
-                inputTokens: sessionUsage.inputTokens,
-                outputTokens: sessionUsage.outputTokens,
-                cacheCreation: sessionUsage.cacheCreation,
-                cacheRead: sessionUsage.cacheRead,
-                contextSize: sessionUsage.contextSize,
-                ...(sessionUsage.contextWindow !== undefined ? { contextWindow: sessionUsage.contextWindow } : {})
-            } : session.latestUsage ? {
-                inputTokens: session.latestUsage.inputTokens,
-                outputTokens: session.latestUsage.outputTokens,
-                cacheCreation: session.latestUsage.cacheCreation,
-                cacheRead: session.latestUsage.cacheRead,
-                contextSize: session.latestUsage.contextSize,
-                ...(session.latestUsage.contextWindow !== undefined ? { contextWindow: session.latestUsage.contextWindow } : {})
-            } : undefined}
+            usageData={
+                sessionUsage
+                    ? {
+                          inputTokens: sessionUsage.inputTokens,
+                          outputTokens: sessionUsage.outputTokens,
+                          cacheCreation: sessionUsage.cacheCreation,
+                          cacheRead: sessionUsage.cacheRead,
+                          contextSize: sessionUsage.contextSize,
+                          ...(sessionUsage.contextWindow !== undefined
+                              ? { contextWindow: sessionUsage.contextWindow }
+                              : {}),
+                      }
+                    : session.latestUsage
+                      ? {
+                            inputTokens: session.latestUsage.inputTokens,
+                            outputTokens: session.latestUsage.outputTokens,
+                            cacheCreation: session.latestUsage.cacheCreation,
+                            cacheRead: session.latestUsage.cacheRead,
+                            contextSize: session.latestUsage.contextSize,
+                            ...(session.latestUsage.contextWindow !== undefined
+                                ? { contextWindow: session.latestUsage.contextWindow }
+                                : {}),
+                        }
+                      : undefined
+            }
             alwaysShowContextSize={alwaysShowContextSize}
             attachments={{
-                onFileViewerPress: !isOfficialResumePending ? () => router.push(`/session/${sessionId}/files`) : undefined,
+                onFileViewerPress: !isOfficialResumePending
+                    ? () => router.push(`/session/${sessionId}/files`)
+                    : undefined,
                 fileReferences,
                 onFileReferencesChange: setFileReferences,
                 onFilePickerOpen: () => setShowFilePicker(true),
                 localFiles,
                 onLocalFileRemove: (index) => {
-                setLocalFiles(prev => prev.filter((_, i) => i !== index));
+                    setAttachmentNotice(null);
+                    setLocalFiles((prev) => prev.filter((_, i) => i !== index));
                 },
                 onLocalFilePick: async () => {
-                try {
-                    const { launchImageLibraryAsync, MediaTypeOptions } = await import('expo-image-picker');
-                    const result = await launchImageLibraryAsync({
-                        mediaTypes: MediaTypeOptions.Images,
-                        quality: 0.8,
-                        base64: true,
-                    });
-                    if (!result.canceled && result.assets.length > 0) {
-                        const newFiles: LocalFile[] = result.assets.map(asset => ({
-                            name: asset.fileName || `image_${Date.now()}.jpg`,
-                            mimeType: asset.mimeType || 'image/jpeg',
-                            data: asset.base64 || '',
-                            size: asset.fileSize || 0,
-                            width: asset.width,
-                            height: asset.height,
-                            uri: asset.uri,
-                        }));
-                        setLocalFiles(prev => [...prev, ...newFiles]);
+                    try {
+                        const { launchImageLibraryAsync, MediaTypeOptions } = await import('expo-image-picker');
+                        const result = await launchImageLibraryAsync({
+                            mediaTypes: MediaTypeOptions.Images,
+                            quality: 0.8,
+                            base64: true,
+                        });
+                        if (!result.canceled && result.assets.length > 0) {
+                            const newFiles: LocalFile[] = result.assets.map((asset) => ({
+                                name: asset.fileName || `image_${Date.now()}.jpg`,
+                                mimeType: asset.mimeType || 'image/jpeg',
+                                data: asset.base64 || '',
+                                size: asset.fileSize || 0,
+                                width: asset.width,
+                                height: asset.height,
+                                uri: asset.uri,
+                            }));
+                            setLocalFiles((prev) => [...prev, ...newFiles]);
+                        }
+                    } catch (e) {
+                        console.error('Failed to pick local file:', e);
                     }
-                } catch (e) {
-                    console.error('Failed to pick local file:', e);
-                }
                 },
             }}
             onSlashCommandSelect={(command) => {
                 if (isOfficialResumePending) return;
-                setMessage(prev => prev + command + ' ');
+                setMessage((prev) => prev + command + ' ');
             }}
             hideCompactCommand
             onCompactPress={async () => {
@@ -776,59 +881,117 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
     );
 
     const latestUsage = sessionUsage ?? session.latestUsage;
-    const statusBar = sessionStatusBarDisplay === 'hidden' ? null : (
-        <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
-            <SessionStatusBar
-                gitBranch={resolveStatusBarGitBranch(sessionGitStatus?.branch, null)}
-                modelLabel={modelMode?.name ?? null}
-                modelMode={modelMode}
-                availableModels={availableModels}
-                onModelModeChange={updateModelMode}
-                effortLabel={effortLevel?.name ?? null}
-                effortLevel={effortLevel}
-                availableEffortLevels={availableEffortLevels}
-                onEffortLevelChange={updateEffortLevel}
-                contextSize={latestUsage?.contextSize}
-                contextWindow={latestUsage?.contextWindow ?? session.metadata?.contextWindow}
-                usageLimits={session.agentState?.usageLimits}
-                controlMode={sessionControl?.mode ?? 'unknown'}
-                onControlClaim={async () => {
-                    const generation = sync.getAccountGeneration();
-                    const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-                    if (!isCurrent()) return;
-                    const response = await claimSessionControl(sessionId);
-                    if (!isCurrent()) return;
-                    useSessionControlStore.getState().apply(response);
-                }}
-                onControlRelease={async () => {
-                    const generation = sync.getAccountGeneration();
-                    const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-                    if (!isCurrent()) return;
-                    const response = await releaseSessionControl(sessionId);
-                    if (!isCurrent()) return;
-                    useSessionControlStore.getState().apply(response);
-                }}
-            />
-        </CenteredInputWidth>
-    );
+    const statusBar =
+        sessionStatusBarDisplay === 'hidden' ? null : (
+            <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
+                <SessionStatusBar
+                    gitBranch={resolveStatusBarGitBranch(sessionGitStatus?.branch, null)}
+                    modelLabel={modelMode?.name ?? null}
+                    modelMode={modelMode}
+                    availableModels={availableModels}
+                    onModelModeChange={updateModelMode}
+                    effortLabel={effortLevel?.name ?? null}
+                    effortLevel={effortLevel}
+                    availableEffortLevels={availableEffortLevels}
+                    onEffortLevelChange={updateEffortLevel}
+                    contextSize={latestUsage?.contextSize}
+                    contextWindow={latestUsage?.contextWindow ?? session.metadata?.contextWindow}
+                    usageLimits={session.agentState?.usageLimits}
+                    controlMode={sessionControl?.mode ?? 'unknown'}
+                    onControlClaim={async () => {
+                        const generation = sync.getAccountGeneration();
+                        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+                        if (!isCurrent()) return;
+                        const response = await claimSessionControl(sessionId);
+                        if (!isCurrent()) return;
+                        useSessionControlStore.getState().apply(response);
+                    }}
+                    onControlRelease={async () => {
+                        const generation = sync.getAccountGeneration();
+                        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+                        if (!isCurrent()) return;
+                        if (sessionControl?.mode !== 'controller') return;
+                        if (storage.getState().socketStatus !== 'connected') {
+                            sync.deferControlRelease(sessionId, session.seq, sessionControl.controlEpoch);
+                            Modal.alert(t('status.actionSaved'), t('status.confirmOnline'));
+                            return;
+                        }
+                        const response = await releaseSessionControl(sessionId, sessionControl.controlEpoch);
+                        if (
+                            isCurrent() &&
+                            response.result === 'released' &&
+                            sync.pendingSessionAction(sessionId)?.kind === 'release'
+                        ) {
+                            sync.cancelSessionAction(sessionId);
+                        }
+                        if (!isCurrent()) return;
+                        useSessionControlStore.getState().apply(response);
+                    }}
+                />
+            </CenteredInputWidth>
+        );
     const composerWithStatus = (
         <>
+            {session.active && session.agentState?.native && (
+                <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
+                    <RuntimeStrip sessionId={sessionId} state={session.agentState.native} />
+                </CenteredInputWidth>
+            )}
             {sessionStatusBarDisplay === 'above' ? statusBar : null}
+            <SendQueue key={sessionId} sessionId={sessionId} />
+            {attachmentNotice && localFiles.length > 0 && (
+                <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
+                    <Text
+                        accessibilityLiveRegion="polite"
+                        style={{ color: theme.colors.warning, fontSize: 13, paddingVertical: 6 }}
+                    >
+                        {attachmentNotice}
+                    </Text>
+                </CenteredInputWidth>
+            )}
             {composer}
             {sessionStatusBarDisplay === 'below' ? statusBar : null}
         </>
     );
 
-    const archivedHint = isInactiveArchivedSession ? (
-        <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
-            <InactiveArchivedHint
-                resumeCommandBlock={expResumeSession ? resumeCommandBlock : null}
-                canResume={canResume}
-                resuming={resumingSession}
-                onResume={resumeSession}
-            />
-        </CenteredInputWidth>
-    ) : null;
+    const missingThread =
+        !session.metadata?.claudeSessionId &&
+        !session.metadata?.codexThreadId &&
+        !session.metadata?.officialMirror &&
+        !!session.metadata?.machineId &&
+        (session.metadata.flavor === 'codex' || session.metadata.flavor === 'claude');
+    const excerpt = missingThread && isDisconnected && !session.active && isLoaded ? historyExcerpt(messages) : '';
+    const startFromHistory = () => {
+        const metadata = session.metadata;
+        if (!metadata?.machineId || !excerpt) return;
+        const draft = useNewSessionDraft.getState();
+        if (draft.input) {
+            Modal.alert(t('session.existingDraftTitle'), t('session.existingDraftHint'));
+            return;
+        }
+        draft.setMachineId(metadata.machineId);
+        draft.setPath(metadata.path);
+        draft.setSessionType('simple');
+        draft.setAgentType(metadata.flavor === 'claude' ? 'claude' : 'codex');
+        draft.setModelMode('default');
+        draft.setPermissionMode('default');
+        draft.setInput(t('session.historyDraftIntro') + '\n\n' + excerpt + '\n\n');
+        router.push('/new');
+    };
+
+    const archivedHint =
+        isDisconnected && canShowResume && !isOfficialResumePending ? (
+            <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
+                <InactiveArchivedHint
+                    subtitle={excerpt ? t('session.historyDraftHint') : resumeSessionSubtitle}
+                    historyLabel={excerpt ? t('session.startFromHistory') : undefined}
+                    archived={isArchivedSession}
+                    canResume={canResume || !!excerpt}
+                    resuming={resumingSession}
+                    onResume={excerpt ? startFromHistory : resumeSession}
+                />
+            </CenteredInputWidth>
+        ) : null;
 
     const input = isInactiveArchivedSession ? (
         <>
@@ -837,11 +1000,7 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
         </>
     ) : (
         <>
-            {expResumeSession && isDisconnected && resumeCommandBlock && (
-                <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
-                    <ResumeCommandHint resumeCommandBlock={resumeCommandBlock} />
-                </CenteredInputWidth>
-            )}
+            {archivedHint}
             {visibleAgentGoal && (
                 <CenteredInputWidth horizontalPadding={sessionInputHorizontalPadding}>
                     <AgentGoalBar
@@ -854,7 +1013,6 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
             {composerWithStatus}
         </>
     );
-
 
     return (
         <>
@@ -881,11 +1039,13 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
                     }}
                 >
                     <Ionicons name="warning-outline" size={14} color="#FF9500" style={{ marginRight: 6 }} />
-                    <Text style={{
-                        fontSize: 12,
-                        color: '#856404',
-                        fontWeight: '600'
-                    }}>
+                    <Text
+                        style={{
+                            fontSize: 12,
+                            color: '#856404',
+                            fontWeight: '600',
+                        }}
+                    >
                         {t('sessionInfo.cliVersionOutdated')}
                     </Text>
                     <Ionicons name="close" size={14} color="#856404" style={{ marginLeft: 8 }} />
@@ -893,89 +1053,104 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
             )}
 
             {/* Main content area - no padding since header is overlay */}
-            <View style={{ flexBasis: 0, flexGrow: 1, paddingBottom: safeArea.bottom + ((isRunningOnMac() || Platform.OS === 'web') ? 8 : 0) }}>
-                <AgentContentView
-                    content={content}
-                    input={input}
-                    placeholder={placeholder}
-                />
+            <View
+                style={{
+                    flexBasis: 0,
+                    flexGrow: 1,
+                    paddingBottom: safeArea.bottom + (isRunningOnMac() || Platform.OS === 'web' ? 8 : 0),
+                }}
+            >
+                <AgentContentView content={content} input={input} placeholder={placeholder} />
                 {isOfficialResumePending && (
-                    <View style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        backgroundColor: `${theme.colors.surface}EE`,
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                        paddingHorizontal: 28,
-                        gap: 14,
-                        zIndex: 30,
-                    }}>
+                    <View
+                        style={{
+                            position: 'absolute',
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            backgroundColor: `${theme.colors.surface}EE`,
+                            justifyContent: 'center',
+                            alignItems: 'center',
+                            paddingHorizontal: 28,
+                            gap: 14,
+                            zIndex: 30,
+                        }}
+                    >
                         <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-                        <Text style={{ color: theme.colors.text, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>
+                        <Text
+                            style={{ color: theme.colors.text, fontSize: 16, fontWeight: '600', textAlign: 'center' }}
+                        >
                             {t('session.importOfficialTitle')}
                         </Text>
-                        <Text style={{ color: theme.colors.textSecondary, fontSize: 13, lineHeight: 19, textAlign: 'center' }}>
+                        <Text
+                            style={{
+                                color: theme.colors.textSecondary,
+                                fontSize: 13,
+                                lineHeight: 19,
+                                textAlign: 'center',
+                            }}
+                        >
                             {t('session.importOfficialDescription')}
                         </Text>
-                        <View style={{
-                            width: '100%',
-                            maxWidth: 280,
-                            height: 6,
-                            borderRadius: 999,
-                            overflow: 'hidden',
-                            backgroundColor: theme.colors.surfaceHigh,
-                        }}>
-                            <View style={{
-                                width: '70%',
-                                height: '100%',
+                        <View
+                            style={{
+                                width: '100%',
+                                maxWidth: 280,
+                                height: 6,
                                 borderRadius: 999,
-                                backgroundColor: theme.colors.textSecondary,
-                            }} />
+                                overflow: 'hidden',
+                                backgroundColor: theme.colors.surfaceHigh,
+                            }}
+                        >
+                            <View
+                                style={{
+                                    width: '70%',
+                                    height: '100%',
+                                    borderRadius: 999,
+                                    backgroundColor: theme.colors.textSecondary,
+                                }}
+                            />
                         </View>
                     </View>
                 )}
-            </View >
+            </View>
 
             {/* Back button for landscape phone mode when header is hidden */}
-            {
-                isLandscape && deviceType === 'phone' && (
-                    <Pressable
-                        onPress={() => router.back()}
-                        style={{
-                            position: 'absolute',
-                            top: safeArea.top + 8,
-                            left: 16,
-                            width: 44,
-                            height: 44,
-                            borderRadius: 22,
-                            backgroundColor: `rgba(${theme.dark ? '28, 23, 28' : '255, 255, 255'}, 0.9)`,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            ...Platform.select({
-                                ios: {
-                                    shadowColor: '#000',
-                                    shadowOffset: { width: 0, height: 2 },
-                                    shadowOpacity: 0.1,
-                                    shadowRadius: 4,
-                                },
-                                android: {
-                                    elevation: 2,
-                                }
-                            }),
-                        }}
-                        hitSlop={15}
-                    >
-                        <Ionicons
-                            name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
-                            size={Platform.select({ ios: 28, default: 24 })}
-                            color={theme.colors.header.tint}
-                        />
-                    </Pressable>
-                )
-            }
+            {isLandscape && deviceType === 'phone' && (
+                <Pressable
+                    onPress={() => router.back()}
+                    style={{
+                        position: 'absolute',
+                        top: safeArea.top + 8,
+                        left: 16,
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        backgroundColor: `rgba(${theme.dark ? '28, 23, 28' : '255, 255, 255'}, 0.9)`,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        ...Platform.select({
+                            ios: {
+                                shadowColor: '#000',
+                                shadowOffset: { width: 0, height: 2 },
+                                shadowOpacity: 0.1,
+                                shadowRadius: 4,
+                            },
+                            android: {
+                                elevation: 2,
+                            },
+                        }),
+                    }}
+                    hitSlop={15}
+                >
+                    <Ionicons
+                        name={Platform.OS === 'ios' ? 'chevron-back' : 'arrow-back'}
+                        size={Platform.select({ ios: 28, default: 24 })}
+                        color={theme.colors.header.tint}
+                    />
+                </Pressable>
+            )}
 
             {/* File reference picker modal */}
             <RNModal
@@ -995,32 +1170,13 @@ export function SessionViewLoaded({ sessionId, session, embedded = false }: { se
                 />
             </RNModal>
         </>
-    )
-}
-
-function ResumeCommandHint({ resumeCommandBlock }: {
-    resumeCommandBlock: NonNullable<ReturnType<typeof getResumeCommandBlock>>;
-}) {
-    const { theme } = useUnistyles();
-
-    return (
-        <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 10, gap: 8 }}>
-            <ResumeCommandCopyBlock resumeCommandBlock={resumeCommandBlock} />
-            <Text style={{
-                color: theme.colors.textSecondary,
-                fontSize: 12,
-                lineHeight: 16,
-                textAlign: 'center',
-                paddingHorizontal: 8,
-            }}>
-                Run this command in your terminal to resume this session
-            </Text>
-        </View>
     );
 }
 
 function InactiveArchivedHint(props: {
-    resumeCommandBlock: NonNullable<ReturnType<typeof getResumeCommandBlock>> | null;
+    historyLabel?: string;
+    subtitle: string;
+    archived: boolean;
     canResume: boolean;
     resuming: boolean;
     onResume: () => void;
@@ -1034,114 +1190,62 @@ function InactiveArchivedHint(props: {
     };
 
     return (
-        <View style={{
-            paddingTop: 12,
-            paddingBottom: 10,
-            gap: 10,
-            alignItems: 'stretch',
-        }}>
+        <View
+            style={{
+                paddingTop: 12,
+                paddingBottom: 10,
+                gap: 10,
+                alignItems: 'stretch',
+            }}
+        >
             <View style={{ paddingHorizontal: 8, gap: 4 }}>
                 <Text style={hintTextStyle}>
-                    {t('session.inactiveArchived')}
+                    {props.archived && props.canResume && !props.historyLabel
+                        ? t('session.inactiveArchived')
+                        : props.subtitle}
                 </Text>
-                {props.canResume ? null : props.resumeCommandBlock && (
-                    <Text style={hintTextStyle}>
-                        {t('session.resumeFromTerminal')}
+            </View>
+            <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !props.canResume || props.resuming }}
+                onPress={props.onResume}
+                disabled={!props.canResume || props.resuming}
+                style={({ pressed }) => ({
+                    height: 44,
+                    borderRadius: 10,
+                    backgroundColor: theme.colors.button.primary.background,
+                    opacity: !props.canResume || props.resuming ? 0.6 : pressed ? 0.8 : 1,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginHorizontal: 8,
+                })}
+            >
+                {props.resuming ? (
+                    <ActivityIndicator size="small" color={theme.colors.button.primary.tint} />
+                ) : (
+                    <Text style={{ color: theme.colors.button.primary.tint, fontSize: 15, fontWeight: '600' }}>
+                        {props.historyLabel ?? t('sessionInfo.resumeSession')}
                     </Text>
                 )}
-            </View>
-            {props.canResume ? (
-                <Pressable
-                    onPress={props.onResume}
-                    disabled={props.resuming}
-                    style={({ pressed }) => ({
-                        height: 40,
-                        borderRadius: 10,
-                        backgroundColor: theme.colors.button.primary.background,
-                        opacity: props.resuming ? 0.6 : pressed ? 0.8 : 1,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginHorizontal: 8,
-                    })}
-                >
-                    {props.resuming ? (
-                        <ActivityIndicator size="small" color={theme.colors.button.primary.tint} />
-                    ) : (
-                        <Text style={{ color: theme.colors.button.primary.tint, fontSize: 15, fontWeight: '600' }}>
-                            {t('sessionInfo.resumeSession')}
-                        </Text>
-                    )}
-                </Pressable>
-            ) : props.resumeCommandBlock && (
-                <ResumeCommandCopyBlock resumeCommandBlock={props.resumeCommandBlock} />
-            )}
+            </Pressable>
         </View>
     );
 }
-
-function ResumeCommandCopyBlock({ resumeCommandBlock }: {
-    resumeCommandBlock: NonNullable<ReturnType<typeof getResumeCommandBlock>>;
-}) {
-    const { theme } = useUnistyles();
-    const [copied, setCopied] = React.useState(false);
-
+function CenteredInputWidth(props: { children: React.ReactNode; horizontalPadding: number }) {
     return (
-        <Pressable
-            onPress={async () => {
-                await Clipboard.setStringAsync(resumeCommandBlock.copyText);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 2000);
-            }}
+        <View
             style={{
-                minHeight: 48,
-                borderRadius: 14,
-                backgroundColor: theme.colors.surfaceHigh,
-                flexDirection: 'row',
-                gap: 8,
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                alignItems: 'flex-start',
+                width: '100%',
+                paddingHorizontal: props.horizontalPadding,
+                alignItems: 'center',
             }}
         >
-            <View style={{ flex: 1 }}>
-                {resumeCommandBlock.lines.map((line, index) => (
-                    <Text
-                        key={`${line}-${index}`}
-                        style={{
-                            color: theme.colors.text,
-                            fontSize: 13,
-                            lineHeight: 18,
-                            fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
-                        }}
-                    >
-                        {line}
-                    </Text>
-                ))}
-            </View>
-            <Ionicons
-                name={copied ? 'checkmark' : 'copy-outline'}
-                size={16}
-                color={copied ? '#30D158' : theme.colors.textSecondary}
-                style={{ marginTop: 1 }}
-            />
-        </Pressable>
-    );
-}
-
-function CenteredInputWidth(props: {
-    children: React.ReactNode;
-    horizontalPadding: number;
-}) {
-    return (
-        <View style={{
-            width: '100%',
-            paddingHorizontal: props.horizontalPadding,
-            alignItems: 'center',
-        }}>
-            <View style={{
-                width: '100%',
-                maxWidth: layout.maxWidth,
-            }}>
+            <View
+                style={{
+                    width: '100%',
+                    maxWidth: layout.maxWidth,
+                }}
+            >
                 {props.children}
             </View>
         </View>

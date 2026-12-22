@@ -1,5 +1,6 @@
 import type { Session } from './storageTypes';
 import { handleMissingSessionForUpdate } from './sessionUpdateGuards';
+import { buildSessionUpdateEffects } from './sessionUpdateEffects';
 import { applySessionUpdate } from './sessionUpdateApplication';
 
 type SessionUpdateParams = Parameters<typeof applySessionUpdate>[0];
@@ -8,6 +9,7 @@ type SessionUpdateResult = Awaited<ReturnType<typeof applySessionUpdate>>;
 export type UpdateSessionRealtimeHandlerParams = Omit<SessionUpdateParams, 'onError'> & {
     refreshMissingSession: (sessionId: string) => void;
     invalidateSessions: () => void;
+    getCurrentSession?: () => Session | undefined;
     applySession: (session: Session) => void;
     invalidateGitStatus: (sessionId: string) => void;
     refreshMessages: (sessionId: string) => void;
@@ -17,9 +19,7 @@ export type UpdateSessionRealtimeHandlerParams = Omit<SessionUpdateParams, 'onEr
 };
 
 /** Apply one realtime update-session envelope and own recovery/control side effects. */
-export async function handleUpdateSessionRealtime(
-    params: UpdateSessionRealtimeHandlerParams,
-): Promise<void> {
+export async function handleUpdateSessionRealtime(params: UpdateSessionRealtimeHandlerParams): Promise<void> {
     const sessionId = params.update.id;
     const applyUpdate = params.applyUpdate ?? applySessionUpdate;
     const sessionUpdateResult = await applyUpdate({
@@ -51,10 +51,31 @@ export async function handleUpdateSessionRealtime(
         return;
     }
 
-    params.applySession(sessionUpdateResult.session);
-    if (sessionUpdateResult.effects.invalidateGitStatus) {
+    let { session, effects } = sessionUpdateResult;
+    if (params.getCurrentSession) {
+        // Decryption may overlap local edits, activity, deletion and other
+        // independent encrypted fields. Never commit the pre-await snapshot.
+        const current = params.getCurrentSession();
+        if (!current) return;
+        const metadataChanged = !!params.update.metadata && session.metadataVersion > current.metadataVersion;
+        const agentChanged = !!params.update.agentState && session.agentStateVersion > current.agentStateVersion;
+        session = {
+            ...current,
+            seq: Math.max(current.seq, session.seq),
+            updatedAt: Math.max(current.updatedAt, session.updatedAt),
+            ...(metadataChanged ? { metadata: session.metadata, metadataVersion: session.metadataVersion } : {}),
+            ...(agentChanged ? { agentState: session.agentState, agentStateVersion: session.agentStateVersion } : {}),
+        };
+        effects = buildSessionUpdateEffects({
+            hasAgentStateUpdate: agentChanged,
+            previousControlledByUser: current.agentState?.controlledByUser,
+            nextControlledByUser: session.agentState?.controlledByUser,
+        });
+    }
+    params.applySession(session);
+    if (effects.invalidateGitStatus) {
         params.invalidateGitStatus(sessionId);
-        if (sessionUpdateResult.effects.refreshMessages) {
+        if (effects.refreshMessages) {
             params.log(`🔄 Control returned to mobile for session ${sessionId}, re-fetching messages`);
             params.refreshMessages(sessionId);
         }

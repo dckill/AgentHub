@@ -54,46 +54,18 @@ function preparePrivateCliNodeModules(stagingRoot: string): void {
     const target = path.join(stagingRoot, "node_modules");
     fs.mkdirSync(target, { recursive: true, mode: 0o700 });
 
-    // Link the repository dependency tree entry-by-entry.  A single symlink to
-    // root node_modules would preserve pnpm's broken workspace-relative
-    // @artsum link; absolute links keep every external package resolvable while
-    // avoiding a multi-gigabyte copy per environment.
-    const rootNodeModules = path.join(REPO_ROOT, "node_modules");
-    for (const entry of fs.readdirSync(rootNodeModules)) {
-        if (entry === "@artsum") continue;
-        const source = path.join(rootNodeModules, entry);
-        const destination = path.join(target, entry);
-        try {
-            const resolved = fs.realpathSync(source);
-            try {
-                fs.symlinkSync(
-                    resolved,
-                    destination,
-                    fs.statSync(resolved).isDirectory() && process.platform === "win32" ? "junction" : "dir",
-                );
-            } catch {
-                // Symlink privileges can be disabled on Windows; copy only the
-                // missing dependency as a correctness fallback.
-                fs.cpSync(resolved, destination, { recursive: true });
-            }
-        } catch {
-            // Broken optional links in a developer checkout are not required by
-            // the bundled CLI and should not abort private environment startup.
-        }
-    }
-
-    const artsumTarget = path.join(target, "@artsum");
-    fs.mkdirSync(artsumTarget, { recursive: true, mode: 0o700 });
-    const wireSource = path.join(REPO_ROOT, "packages", "agenthub-wire");
-    linkOrCopyDirectory(fs.realpathSync(wireSource), path.join(artsumTarget, "agenthub-wire"));
-
-    // A package-local workspace dependency may be present under a different
-    // pnpm layout; prefer it when it resolves, but always land on an absolute
-    // path under this repository.
-    const localWire = path.join(AGENTHUB_CLI_PACKAGE_DIR, "node_modules", "@artsum", "agenthub-wire");
-    if (fs.existsSync(localWire)) {
-        fs.unlinkSync(path.join(artsumTarget, "agenthub-wire"));
-        linkOrCopyDirectory(fs.realpathSync(localWire), path.join(artsumTarget, "agenthub-wire"));
+    // pnpm isolated installs keep package dependencies outside the repository root.
+    // Resolve each package separately so scoped dependencies can come from different trees.
+    const manifest = JSON.parse(fs.readFileSync(AGENTHUB_CLI_PACKAGE_JSON, 'utf8'));
+    // pkgroll loads the local TypeScript compiler when emitting declarations.
+    for (const name of [...Object.keys(manifest.dependencies), 'typescript']) {
+        const source = [AGENTHUB_CLI_PACKAGE_DIR, REPO_ROOT]
+            .map(root => path.join(root, 'node_modules', name))
+            .find(candidate => fs.existsSync(candidate));
+        if (!source) throw new Error('Missing CLI dependency: ' + name);
+        const destination = path.join(target, name);
+        fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+        linkOrCopyDirectory(fs.realpathSync(source), destination);
     }
 }
 

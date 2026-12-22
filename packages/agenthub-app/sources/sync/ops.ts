@@ -157,7 +157,6 @@ export interface ResumeSessionOptions {
  * Spawn a new remote session on a specific machine
  */
 export async function machineSpawnNewSession(options: SpawnSessionOptions): Promise<SpawnSessionResult> {
-
     const {
         machineId,
         directory,
@@ -177,49 +176,55 @@ export async function machineSpawnNewSession(options: SpawnSessionOptions): Prom
     } = options;
 
     try {
-        const result = await apiSocket.machineRPC<SpawnSessionResult, {
-            type: 'spawn-in-directory'
-            directory: string
-            approvedNewDirectoryCreation?: boolean,
-            token?: string,
-            agent?: SupportedClientAgent,
-            permissionMode?: string,
-            model?: string,
-            environmentVariables?: Record<string, string>,
-            resumeClaudeSessionId?: string,
-            resumeCodexThreadId?: string,
-            officialMirrorClaudeSessionId?: string,
-            officialMirrorCodexThreadId?: string,
-            parentSessionId?: string,
-            forkedFromMessageId?: string,
-            isSideChat?: boolean,
-        }>(
-            machineId,
-            'spawn-agenthub-session',
+        const result = await apiSocket.machineRPC<
+            SpawnSessionResult,
             {
-                type: 'spawn-in-directory',
-                directory,
-                approvedNewDirectoryCreation,
-                token,
-                agent,
-                permissionMode,
-                model,
-                environmentVariables,
-                resumeClaudeSessionId,
-                resumeCodexThreadId,
-                officialMirrorClaudeSessionId,
-                officialMirrorCodexThreadId,
-                parentSessionId,
-                forkedFromMessageId,
-                isSideChat,
+                type: 'spawn-in-directory';
+                directory: string;
+                approvedNewDirectoryCreation?: boolean;
+                token?: string;
+                agent?: SupportedClientAgent;
+                permissionMode?: string;
+                model?: string;
+                environmentVariables?: Record<string, string>;
+                resumeClaudeSessionId?: string;
+                resumeCodexThreadId?: string;
+                officialMirrorClaudeSessionId?: string;
+                officialMirrorCodexThreadId?: string;
+                parentSessionId?: string;
+                forkedFromMessageId?: string;
+                isSideChat?: boolean;
             }
-        );
+        >(machineId, 'spawn-agenthub-session', {
+            type: 'spawn-in-directory',
+            directory,
+            approvedNewDirectoryCreation,
+            token,
+            agent,
+            permissionMode,
+            model,
+            environmentVariables,
+            resumeClaudeSessionId,
+            resumeCodexThreadId,
+            officialMirrorClaudeSessionId,
+            officialMirrorCodexThreadId,
+            parentSessionId,
+            forkedFromMessageId,
+            isSideChat,
+        });
         return result;
     } catch (error) {
         // Handle RPC errors
         return {
             type: 'error',
-            errorMessage: error instanceof Error ? error.message : 'Failed to spawn session'
+            errorMessage:
+                (error as { code?: string })?.code === 'RESULT_UNKNOWN'
+                    ? '未收到设备的创建确认。请先刷新会话列表，确认没有新会话后再重试，避免重复创建。'
+                    : (error as { code?: string })?.code === 'NOT_CONNECTED'
+                      ? '设备的会话启动服务尚未连接，请稍后重试。本次请求未发送。'
+                      : error instanceof Error
+                        ? error.message
+                        : 'Failed to spawn session',
         };
     }
 }
@@ -243,14 +248,13 @@ export async function machineListCodexModels(
 export async function claudeForkSession(options: ClaudeForkSessionOptions): Promise<ClaudeForkSessionResult> {
     const { machineId, directory, claudeSessionId } = options;
     try {
-        const result = await apiSocket.machineRPC<ClaudeForkSessionResult, {
-            directory: string;
-            claudeSessionId: string;
-        }>(
-            machineId,
-            'claude-fork-session',
-            { directory, claudeSessionId },
-        );
+        const result = await apiSocket.machineRPC<
+            ClaudeForkSessionResult,
+            {
+                directory: string;
+                claudeSessionId: string;
+            }
+        >(machineId, 'claude-fork-session', { directory, claudeSessionId });
         return result;
     } catch (error) {
         return {
@@ -260,19 +264,16 @@ export async function claudeForkSession(options: ClaudeForkSessionOptions): Prom
     }
 }
 
-export async function claudeListRewindPoints(
-    options: ClaudeForkSessionOptions,
-): Promise<ClaudeListRewindPointsResult> {
+export async function claudeListRewindPoints(options: ClaudeForkSessionOptions): Promise<ClaudeListRewindPointsResult> {
     const { machineId, directory, claudeSessionId } = options;
     try {
-        const result = await apiSocket.machineRPC<ClaudeListRewindPointsResult, {
-            directory: string;
-            claudeSessionId: string;
-        }>(
-            machineId,
-            'claude-list-rewind-points',
-            { directory, claudeSessionId },
-        );
+        const result = await apiSocket.machineRPC<
+            ClaudeListRewindPointsResult,
+            {
+                directory: string;
+                claudeSessionId: string;
+            }
+        >(machineId, 'claude-list-rewind-points', { directory, claudeSessionId });
         return result;
     } catch (error) {
         return {
@@ -287,15 +288,14 @@ export async function claudeDuplicateSession(
 ): Promise<ClaudeForkSessionResult> {
     const { machineId, directory, claudeSessionId, cutAfterUuid } = options;
     try {
-        const result = await apiSocket.machineRPC<ClaudeForkSessionResult, {
-            directory: string;
-            claudeSessionId: string;
-            cutAfterUuid: string;
-        }>(
-            machineId,
-            'claude-duplicate-session',
-            { directory, claudeSessionId, cutAfterUuid },
-        );
+        const result = await apiSocket.machineRPC<
+            ClaudeForkSessionResult,
+            {
+                directory: string;
+                claudeSessionId: string;
+                cutAfterUuid: string;
+            }
+        >(machineId, 'claude-duplicate-session', { directory, claudeSessionId, cutAfterUuid });
         return result;
     } catch (error) {
         return {
@@ -308,14 +308,13 @@ export async function claudeDuplicateSession(
 export async function codexForkThread(options: CodexForkThreadOptions): Promise<CodexForkThreadResult> {
     const { machineId, directory, codexThreadId } = options;
     try {
-        const result = await apiSocket.machineRPC<CodexForkThreadResult, {
-            directory: string;
-            codexThreadId: string;
-        }>(
-            machineId,
-            'codex-fork-thread',
-            { directory, codexThreadId },
-        );
+        const result = await apiSocket.machineRPC<
+            CodexForkThreadResult,
+            {
+                directory: string;
+                codexThreadId: string;
+            }
+        >(machineId, 'codex-fork-thread', { directory, codexThreadId });
         return result;
     } catch (error) {
         return {
@@ -326,19 +325,26 @@ export async function codexForkThread(options: CodexForkThreadOptions): Promise<
 }
 
 export async function codexDuplicateThread(
-    options: CodexForkThreadOptions & { cutAfterItemId: string },
+    options: CodexForkThreadOptions & { cutAfterItemId: string; includeAnswer?: boolean; operationId?: string },
 ): Promise<CodexForkThreadResult> {
     const { machineId, directory, codexThreadId, cutAfterItemId } = options;
     try {
-        const result = await apiSocket.machineRPC<CodexForkThreadResult, {
-            directory: string;
-            codexThreadId: string;
-            cutAfterItemId: string;
-        }>(
-            machineId,
-            'codex-duplicate-thread',
-            { directory, codexThreadId, cutAfterItemId },
-        );
+        const result = await apiSocket.machineRPC<
+            CodexForkThreadResult,
+            {
+                directory: string;
+                codexThreadId: string;
+                cutAfterItemId: string;
+                includeAnswer?: boolean;
+                operationId?: string;
+            }
+        >(machineId, 'codex-duplicate-thread', {
+            directory,
+            codexThreadId,
+            cutAfterItemId,
+            ...(options.includeAnswer ? { includeAnswer: true } : {}),
+            ...(options.operationId ? { operationId: options.operationId } : {}),
+        });
         return result;
     } catch (error) {
         return {
@@ -348,19 +354,16 @@ export async function codexDuplicateThread(
     }
 }
 
-export async function codexListRewindPoints(
-    options: CodexForkThreadOptions,
-): Promise<CodexListRewindPointsResult> {
+export async function codexListRewindPoints(options: CodexForkThreadOptions): Promise<CodexListRewindPointsResult> {
     const { machineId, directory, codexThreadId } = options;
     try {
-        const result = await apiSocket.machineRPC<CodexListRewindPointsResult, {
-            directory: string;
-            codexThreadId: string;
-        }>(
-            machineId,
-            'codex-list-rewind-points',
-            { directory, codexThreadId },
-        );
+        const result = await apiSocket.machineRPC<
+            CodexListRewindPointsResult,
+            {
+                directory: string;
+                codexThreadId: string;
+            }
+        >(machineId, 'codex-list-rewind-points', { directory, codexThreadId });
         return result;
     } catch (error) {
         return {
@@ -370,15 +373,30 @@ export async function codexListRewindPoints(
     }
 }
 
-export async function machineResumeSession(options: ResumeSessionOptions & { model?: string; permissionMode?: string }): Promise<SpawnSessionResult> {
+export async function machineResumeSession(
+    options: ResumeSessionOptions & { model?: string; permissionMode?: string },
+): Promise<SpawnSessionResult> {
     const { machineId, sessionId, model, permissionMode } = options;
 
     try {
-        const result = await apiSocket.machineRPC<SpawnSessionResult, { sessionId: string; model?: string; permissionMode?: string }>(
-            machineId,
-            'resume-agenthub-session',
-            { sessionId, model, permissionMode },
+        const credentials = sync.getCredentials();
+        if (!credentials) throw new Error('Not authenticated');
+        const account = sync.getAccountGeneration();
+        const { data } = await httpClient.request<{ session: { id: string; runnerEpoch?: number } }>(
+            credentials,
+            `/v1/sessions/${encodeURIComponent(sessionId)}`,
         );
+        if (sync.getAccountGeneration() !== account || data.session.id !== sessionId)
+            throw new Error('Account or session changed');
+        const result = await apiSocket.machineRPC<
+            SpawnSessionResult,
+            { sessionId: string; model?: string; permissionMode?: string; runnerEpoch?: number }
+        >(machineId, 'resume-agenthub-session', {
+            sessionId,
+            model,
+            permissionMode,
+            runnerEpoch: data.session.runnerEpoch,
+        });
         return result;
     } catch (error) {
         return {
@@ -401,7 +419,7 @@ export async function machineDelete(machineId: string): Promise<{ success: boole
     } catch (error) {
         return {
             success: false,
-            message: error instanceof Error ? error.message : 'Unknown error'
+            message: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -410,11 +428,7 @@ export async function machineDelete(machineId: string): Promise<{ success: boole
  * Stop the daemon on a specific machine
  */
 export async function machineStopDaemon(machineId: string): Promise<{ message: string }> {
-    const result = await apiSocket.machineRPC<{ message: string }, {}>(
-        machineId,
-        'stop-daemon',
-        {}
-    );
+    const result = await apiSocket.machineRPC<{ message: string }, {}>(machineId, 'stop-daemon', {});
     return result;
 }
 
@@ -422,10 +436,7 @@ export async function machineCheckCliUpdate(machineId: string): Promise<RpcRespo
     return apiSocket.machineRPC(machineId, 'check-cli-update', {});
 }
 
-export async function machineUpdateCli(
-    machineId: string,
-    version?: string,
-): Promise<RpcResponseFor<'update-cli'>> {
+export async function machineUpdateCli(machineId: string, version?: string): Promise<RpcResponseFor<'update-cli'>> {
     return apiSocket.machineRPC(machineId, 'update-cli', version ? { version } : {});
 }
 
@@ -446,7 +457,7 @@ export async function machineGetSystemMetrics(
 export async function machineBash(
     machineId: string,
     command: string,
-    cwd: string
+    cwd: string,
 ): Promise<{
     success: boolean;
     stdout: string;
@@ -454,40 +465,32 @@ export async function machineBash(
     exitCode: number;
 }> {
     try {
-        const result = await apiSocket.machineRPC<{
-            success: boolean;
-            stdout: string;
-            stderr: string;
-            exitCode: number;
-        }, {
-            command: string;
-            cwd: string;
-        }>(
-            machineId,
-            'bash',
-            { command, cwd }
-        );
+        const result = await apiSocket.machineRPC<
+            {
+                success: boolean;
+                stdout: string;
+                stderr: string;
+                exitCode: number;
+            },
+            {
+                command: string;
+                cwd: string;
+            }
+        >(machineId, 'bash', { command, cwd });
         return result;
     } catch (error) {
         return {
             success: false,
             stdout: '',
             stderr: error instanceof Error ? error.message : 'Unknown error',
-            exitCode: -1
+            exitCode: -1,
         };
     }
 }
 
-export async function machineExec(
-    machineId: string,
-    request: RpcRequestFor<'exec'>,
-): Promise<RpcResponseFor<'exec'>> {
+export async function machineExec(machineId: string, request: RpcRequestFor<'exec'>): Promise<RpcResponseFor<'exec'>> {
     try {
-        return await apiSocket.machineRPC<RpcResponseFor<'exec'>, RpcRequestFor<'exec'>>(
-            machineId,
-            'exec',
-            request,
-        );
+        return await apiSocket.machineRPC<RpcResponseFor<'exec'>, RpcRequestFor<'exec'>>(machineId, 'exec', request);
     } catch (error) {
         return {
             success: false,
@@ -501,40 +504,34 @@ export async function machineExec(
 /**
  * List directory contents on a remote machine (machine-scoped, no session required)
  */
-export async function machineListDirectory(
-    machineId: string,
-    path: string
-): Promise<SessionListDirectoryResponse> {
+export async function machineListDirectory(machineId: string, path: string): Promise<SessionListDirectoryResponse> {
     try {
         const result = await apiSocket.machineRPC<SessionListDirectoryResponse, SessionListDirectoryRequest>(
             machineId,
             'listDirectory',
-            { path }
+            { path },
         );
         return result;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
 
-export async function machineCreateDirectory(
-    machineId: string,
-    path: string
-): Promise<CreateDirectoryResponse> {
+export async function machineCreateDirectory(machineId: string, path: string): Promise<CreateDirectoryResponse> {
     try {
         const result = await apiSocket.machineRPC<CreateDirectoryResponse, CreateDirectoryRequest>(
             machineId,
             'createDirectory',
-            { path }
+            { path },
         );
         return result;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -545,19 +542,19 @@ export async function machineCreateDirectory(
 export async function machineGetDirectoryTree(
     machineId: string,
     path: string,
-    maxDepth: number
+    maxDepth: number,
 ): Promise<SessionGetDirectoryTreeResponse> {
     try {
         const result = await apiSocket.machineRPC<SessionGetDirectoryTreeResponse, SessionGetDirectoryTreeRequest>(
             machineId,
             'getDirectoryTree',
-            { path, maxDepth }
+            { path, maxDepth },
         );
         return result;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -573,7 +570,7 @@ export async function machineRPCAvailable(machineId: string, method: string): Pr
 export async function machineReadFile(
     machineId: string,
     path: string,
-    options?: { maxSize?: number; offset?: number; length?: number; signal?: AbortSignal }
+    options?: { maxSize?: number; offset?: number; length?: number; signal?: AbortSignal },
 ): Promise<SessionReadFileResponse> {
     try {
         const request: SessionReadFileRequest = {
@@ -584,35 +581,35 @@ export async function machineReadFile(
         };
         const result = options?.signal
             ? await apiSocket.machineRPC<SessionReadFileResponse, SessionReadFileRequest>(
-                machineId, 'readFile', request, { signal: options.signal },
-            )
+                  machineId,
+                  'readFile',
+                  request,
+                  { signal: options.signal },
+              )
             : await apiSocket.machineRPC<SessionReadFileResponse, SessionReadFileRequest>(
-                machineId, 'readFile', request,
-            );
+                  machineId,
+                  'readFile',
+                  request,
+              );
         return result;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
 
-export async function machineDeleteFile(
-    machineId: string,
-    path: string,
-): Promise<DeleteFileResponse> {
+export async function machineDeleteFile(machineId: string, path: string): Promise<DeleteFileResponse> {
     try {
-        const result = await apiSocket.machineRPC<DeleteFileResponse, DeleteFileRequest>(
-            machineId,
-            'deleteFile',
-            { path }
-        );
+        const result = await apiSocket.machineRPC<DeleteFileResponse, DeleteFileRequest>(machineId, 'deleteFile', {
+            path,
+        });
         return result;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -624,7 +621,7 @@ export async function machineUpdateMetadata(
     machineId: string,
     metadata: MachineMetadata,
     expectedVersion: number,
-    maxRetries: number = 3
+    maxRetries: number = 3,
 ): Promise<{ version: number; metadata: string }> {
     let currentVersion = expectedVersion;
     let currentMetadata = { ...metadata };
@@ -646,24 +643,24 @@ export async function machineUpdateMetadata(
         }>('machine-update-metadata', {
             machineId,
             metadata: encryptedMetadata,
-            expectedVersion: currentVersion
+            expectedVersion: currentVersion,
         });
 
         if (result.result === 'success') {
             return {
                 version: result.version!,
-                metadata: result.metadata!
+                metadata: result.metadata!,
             };
         } else if (result.result === 'version-mismatch') {
             // Get the latest version and metadata from the response
             currentVersion = result.version!;
-            const latestMetadata = await machineEncryption.decryptRaw(result.metadata!) as MachineMetadata;
+            const latestMetadata = (await machineEncryption.decryptRaw(result.metadata!)) as MachineMetadata;
 
             // Merge our changes with the latest metadata
             // Preserve the displayName we're trying to set, but use latest values for other fields
             currentMetadata = {
                 ...latestMetadata,
-                displayName: metadata.displayName // Keep our intended displayName change
+                displayName: metadata.displayName, // Keep our intended displayName change
             };
 
             retryCount++;
@@ -709,32 +706,65 @@ export type ForkSource = ClaudeForkSource | CodexForkSource;
 type ForkOptions = {
     cutAfterUuid?: string;
     cutAfterItemId?: string;
+    includeAnswer?: boolean;
+    operationId?: string;
     forkedFromMessageId?: string;
     isSideChat?: boolean;
 };
 
-export async function forkAndSpawn(
-    source: ForkSource,
-    opts: ForkOptions = {},
-): Promise<SpawnSessionResult> {
+const pendingForks = new Map<string, Promise<SpawnSessionResult>>();
+
+export async function forkAndSpawn(source: ForkSource, opts: ForkOptions = {}): Promise<SpawnSessionResult> {
+    const generation = sync.getAccountGeneration();
+    if (generation === null) return { type: 'error', errorMessage: 'Session account unavailable' };
+    const key = JSON.stringify([
+        generation,
+        source.kind,
+        source.machineId,
+        source.sessionId,
+        source.directory,
+        source.kind === 'codex' ? source.codexThreadId : source.claudeSessionId,
+        opts.cutAfterItemId,
+        !!opts.includeAnswer,
+        opts.cutAfterUuid,
+        opts.forkedFromMessageId,
+        !!opts.isSideChat,
+    ]);
+    const pending = pendingForks.get(key);
+    if (pending) return pending;
+    const work = createFork(source, opts, generation);
+    pendingForks.set(key, work);
+    try {
+        return await work;
+    } finally {
+        pendingForks.delete(key);
+    }
+}
+
+async function createFork(source: ForkSource, opts: ForkOptions, generation: number): Promise<SpawnSessionResult> {
+    const current = () => generation === sync.getAccountGeneration();
+    const stale = { type: 'error' as const, errorMessage: 'Session account changed' };
     if (source.kind === 'codex') {
         const forkResult = opts.cutAfterItemId
             ? await codexDuplicateThread({
-                machineId: source.machineId,
-                directory: source.directory,
-                codexThreadId: source.codexThreadId,
-                cutAfterItemId: opts.cutAfterItemId,
-            })
+                  machineId: source.machineId,
+                  directory: source.directory,
+                  codexThreadId: source.codexThreadId,
+                  cutAfterItemId: opts.cutAfterItemId,
+                  includeAnswer: opts.includeAnswer,
+                  operationId: opts.operationId,
+              })
             : await codexForkThread({
-                machineId: source.machineId,
-                directory: source.directory,
-                codexThreadId: source.codexThreadId,
-            });
+                  machineId: source.machineId,
+                  directory: source.directory,
+                  codexThreadId: source.codexThreadId,
+              });
 
         if (forkResult.type !== 'success') {
             return { type: 'error', errorMessage: forkResult.errorMessage };
         }
 
+        if (!current()) return stale;
         const spawnResult = await machineSpawnNewSession({
             machineId: source.machineId,
             directory: source.directory,
@@ -746,7 +776,7 @@ export async function forkAndSpawn(
             isSideChat: opts.isSideChat,
         });
 
-        if (spawnResult.type === 'success') {
+        if (current() && spawnResult.type === 'success') {
             try {
                 await sync.refreshSessions();
             } catch {
@@ -754,26 +784,27 @@ export async function forkAndSpawn(
             }
         }
 
-        return spawnResult;
+        return current() ? spawnResult : stale;
     }
 
     const forkResult = opts.cutAfterUuid
         ? await claudeDuplicateSession({
-            machineId: source.machineId,
-            directory: source.directory,
-            claudeSessionId: source.claudeSessionId,
-            cutAfterUuid: opts.cutAfterUuid,
-        })
+              machineId: source.machineId,
+              directory: source.directory,
+              claudeSessionId: source.claudeSessionId,
+              cutAfterUuid: opts.cutAfterUuid,
+          })
         : await claudeForkSession({
-            machineId: source.machineId,
-            directory: source.directory,
-            claudeSessionId: source.claudeSessionId,
-        });
+              machineId: source.machineId,
+              directory: source.directory,
+              claudeSessionId: source.claudeSessionId,
+          });
 
     if (forkResult.type !== 'success') {
         return { type: 'error', errorMessage: forkResult.errorMessage };
     }
 
+    if (!current()) return stale;
     const spawnResult = await machineSpawnNewSession({
         machineId: source.machineId,
         directory: source.directory,
@@ -785,7 +816,7 @@ export async function forkAndSpawn(
         isSideChat: opts.isSideChat,
     });
 
-    if (spawnResult.type === 'success') {
+    if (current() && spawnResult.type === 'success') {
         try {
             await sync.refreshSessions();
         } catch {
@@ -793,7 +824,7 @@ export async function forkAndSpawn(
         }
     }
 
-    return spawnResult;
+    return current() ? spawnResult : stale;
 }
 
 export async function spawnSideChat(source: ForkSource): Promise<SpawnSessionResult> {
@@ -811,5 +842,5 @@ export type {
     SessionGetDirectoryTreeResponse,
     TreeNode,
     SessionRipgrepResponse,
-    SessionKillResponse
+    SessionKillResponse,
 };

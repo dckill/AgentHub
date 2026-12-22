@@ -38,7 +38,11 @@ export async function runOutboxSendLifecycle({
         return;
     }
 
-    const batch = pending.slice();
+    let end = Math.min(pending.length, 100);
+    const nextGroup = pending[end]?.groupId;
+    while (end && nextGroup && pending[end - 1].groupId === nextGroup) end--;
+    if (!end) throw new Error('Message group exceeds the batch limit');
+    const batch = pending.slice(0, end);
     const controller = startSend();
     try {
         await flushBatch(pending, batch, controller);

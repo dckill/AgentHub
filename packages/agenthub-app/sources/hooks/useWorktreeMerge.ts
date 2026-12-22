@@ -11,7 +11,7 @@
 import * as React from 'react';
 import { useAgentHubAction } from '@/hooks/useAgentHubAction';
 import { useNavigateToSession } from '@/hooks/useNavigateToSession';
-import { machineSpawnNewSession, sessionKill, sessionArchive } from '@/sync/ops';
+import { machineSpawnNewSession, requestSessionArchiveStop } from '@/sync/ops';
 import { sync } from '@/sync/sync';
 import { storage } from '@/sync/storage';
 import { Modal } from '@/modal';
@@ -44,20 +44,22 @@ export function useWorktreeMerge(session: Session) {
         if (!isCurrent()) return;
         const confirmed = await runSessionActionRequest({
             isCurrent,
-            request: () => Modal.confirm(
-                t('sessionInfo.mergeWorktreeConfirmTitle'),
-                t('sessionInfo.mergeWorktreeConfirmMessage', { branch: branchName }),
-            ),
+            request: () =>
+                Modal.confirm(
+                    t('sessionInfo.mergeWorktreeConfirmTitle'),
+                    t('sessionInfo.mergeWorktreeConfirmMessage', { branch: branchName }),
+                ),
         });
         if (!isCurrent() || !confirmed) return;
 
         const result = await runSessionActionRequest({
             isCurrent,
-            request: () => machineSpawnNewSession({
-                machineId,
-                directory: repoPath,
-                agent: 'claude',
-            }),
+            request: () =>
+                machineSpawnNewSession({
+                    machineId,
+                    directory: repoPath,
+                    agent: 'claude',
+                }),
         });
         if (result === null) return;
 
@@ -84,24 +86,21 @@ export function useWorktreeMerge(session: Session) {
             },
             // Ask whether to archive the worktree session and clean up worktree files.
             // Only archive+cleanup when the user explicitly confirms.
-            confirmArchive: () => Modal.confirm(
-                t('sessionInfo.mergeWorktreeArchiveTitle'),
-                t('sessionInfo.mergeWorktreeArchiveMessage'),
-                {
-                    confirmText: t('sessionInfo.mergeWorktreeArchiveConfirm'),
-                    cancelText: t('sessionInfo.mergeWorktreeArchiveCancel'),
-                    destructive: true,
-                },
-            ),
+            confirmArchive: () =>
+                Modal.confirm(
+                    t('sessionInfo.mergeWorktreeArchiveTitle'),
+                    t('sessionInfo.mergeWorktreeArchiveMessage'),
+                    {
+                        confirmText: t('sessionInfo.mergeWorktreeArchiveConfirm'),
+                        cancelText: t('sessionInfo.mergeWorktreeArchiveCancel'),
+                        destructive: true,
+                    },
+                ),
             archiveOriginal: async () => {
                 if (!isCurrent()) return;
                 await removeWorktree(machineId, sessionPath).catch(() => {});
                 if (!isCurrent()) return;
-                const killResult = await sessionKill(session.id);
-                if (!isCurrent()) return;
-                if (!killResult.success) {
-                    await sessionArchive(session.id);
-                }
+                await requestSessionArchiveStop(session.id, machineId, { expectedRunnerEpoch: session.runnerEpoch });
             },
             navigate: () => navigateToSession(result.sessionId),
         });

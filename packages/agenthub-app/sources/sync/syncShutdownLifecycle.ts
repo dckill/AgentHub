@@ -1,3 +1,6 @@
+import { Modal } from '@/modal/ModalManager';
+import { sessionControlStore } from './sessionControlStore';
+
 type Cleanup = () => void;
 
 export type ShutdownAccountOptions = {
@@ -27,27 +30,46 @@ export type ShutdownAccountOptions = {
 };
 
 export async function shutdownAccount(options: ShutdownAccountOptions): Promise<void> {
-    options.endAccount();
-    options.removeAppStateListener();
-    options.cancelStartupSyncs?.();
-    options.clearStartupSyncs();
-    options.stopAccountSyncs();
-    await options.stopBackgroundWatchdog();
-    options.failOutbox();
-    options.clearMessageIngest();
-    options.resetActivityAccumulator();
-    options.clearSyncMaps();
-    options.clearRetryGuards();
-    options.clearPagination();
-    options.clearMissingSessionRefreshes();
-    options.clearDataKeys();
-    options.clearEncryptionCache();
-    options.resetPendingSettings();
-    options.resetGitStatus();
-    options.clearProjectManager();
-    options.clearFileSearchCache();
-    options.resetFileTransfers();
-    options.resetSocket();
-    options.resetStorage();
-    options.clearCredentials();
+    const errors: unknown[] = [];
+    const run = (cleanup: Cleanup | null) => {
+        try {
+            cleanup?.();
+        } catch (error) {
+            errors.push(error);
+        }
+    };
+
+    // Invalidate the generation before cancelling any pending UI promises.
+    run(options.endAccount);
+    run(() => Modal.hideAll());
+    run(() => sessionControlStore.getState().clear());
+    run(options.removeAppStateListener);
+    run(options.cancelStartupSyncs);
+    run(options.clearStartupSyncs);
+    run(options.stopAccountSyncs);
+    try {
+        await options.stopBackgroundWatchdog();
+    } catch (error) {
+        errors.push(error);
+    }
+    run(options.failOutbox);
+    run(options.clearMessageIngest);
+    run(options.resetActivityAccumulator);
+    run(options.clearSyncMaps);
+    run(options.clearRetryGuards);
+    run(options.clearPagination);
+    run(options.clearMissingSessionRefreshes);
+    run(options.clearDataKeys);
+    run(options.clearEncryptionCache);
+    run(options.resetPendingSettings);
+    run(options.resetGitStatus);
+    run(options.clearProjectManager);
+    run(options.clearFileSearchCache);
+    run(options.resetFileTransfers);
+    run(options.resetSocket);
+    run(options.resetStorage);
+    run(options.clearCredentials);
+
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'Account cleanup failed');
 }

@@ -52,7 +52,10 @@ interface FileTransferState {
     pauseTask: (taskId: string) => void;
     cancelTask: (taskId: string) => void;
     retryTask: (taskId: string) => void;
-    removeTask: (taskId: string, options?: { deleteLocalFile?: boolean }) => Promise<{ removed: boolean; localFileDeleted: boolean }>;
+    removeTask: (
+        taskId: string,
+        options?: { deleteLocalFile?: boolean },
+    ) => Promise<{ removed: boolean; localFileDeleted: boolean }>;
     clearCompletedTasks: (filter: TransferTaskFilter) => number;
     resetAccountTasks: () => void;
     setDownloadDirectory: (settings: FileTransferSettings) => void;
@@ -61,7 +64,7 @@ interface FileTransferState {
 }
 
 function normalizeLoadedTasks(tasks: FileTransferTask[]): FileTransferTask[] {
-    return tasks.map(task => {
+    return tasks.map((task) => {
         if (task.status === 'downloading' || task.status === 'queued') {
             return { ...task, status: 'paused', updatedAt: Date.now() };
         }
@@ -78,7 +81,10 @@ function getBaseName(path: string): string {
 }
 
 function safeFileName(fileName: string): string {
-    const trimmed = fileName.trim().replace(/[\\/:*?"<>|]+/g, '_').replace(/\s+/g, ' ');
+    const trimmed = fileName
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, ' ');
     return trimmed || 'download';
 }
 
@@ -121,13 +127,21 @@ function isDownloadActive(status: FileTransferStatus): boolean {
     return status === 'queued' || status === 'downloading';
 }
 
-function isSafDirectory(settings: FileTransferSettings): settings is Required<Pick<FileTransferSettings, 'downloadDirectoryUri'>> & FileTransferSettings {
-    return Platform.OS === 'android'
-        && typeof settings.downloadDirectoryUri === 'string'
-        && settings.downloadDirectoryUri.startsWith('content://');
+function isSafDirectory(
+    settings: FileTransferSettings,
+): settings is Required<Pick<FileTransferSettings, 'downloadDirectoryUri'>> & FileTransferSettings {
+    return (
+        Platform.OS === 'android' &&
+        typeof settings.downloadDirectoryUri === 'string' &&
+        settings.downloadDirectoryUri.startsWith('content://')
+    );
 }
 
-async function copyTempFileToSafDirectory(tempUri: string, task: FileTransferTask, directoryUri: string): Promise<string> {
+async function copyTempFileToSafDirectory(
+    tempUri: string,
+    task: FileTransferTask,
+    directoryUri: string,
+): Promise<string> {
     const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(
         directoryUri,
         getFileNameStem(safeFileName(task.fileName)),
@@ -193,7 +207,7 @@ function updateTask(
     updater: (task: FileTransferTask) => FileTransferTask,
 ) {
     set((state) => {
-        const tasks = state.tasks.map(task => task.id === taskId ? updater(task) : task);
+        const tasks = state.tasks.map((task) => (task.id === taskId ? updater(task) : task));
         persistTasks(tasks);
         return { tasks };
     });
@@ -217,7 +231,7 @@ async function getExistingTempSize(tempUri: string): Promise<number> {
 }
 
 function delay(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function closeFileHandle(handle: FileHandle | null) {
@@ -241,31 +255,58 @@ function openTempFileHandle(tempUri: string, offset: number): FileHandle {
     return handle;
 }
 
+type DownloadRun = { controller: AbortController; attemptId?: string };
+const downloads = new Map<string, DownloadRun>();
+
+function stopDownload(task: FileTransferTask) {
+    const run = downloads.get(task.id);
+    downloads.delete(task.id);
+    run?.controller.abort();
+    if (run?.attemptId) {
+        void cancelMachineFileTransferStream(task.machineId, task.id, run.attemptId).catch(() => {});
+    } else if (!run && isDownloadActive(task.status)) {
+        void cancelMachineFileTransferStream(task.machineId, task.id).catch(() => {});
+    }
+}
+
 async function runDownloadTask(
     taskId: string,
+    run: DownloadRun,
     get: () => FileTransferState,
     set: (partial: Partial<FileTransferState> | ((state: FileTransferState) => Partial<FileTransferState>)) => void,
 ) {
-    const initialTask = get().tasks.find(task => task.id === taskId);
+    const initialTask = get().tasks.find((task) => task.id === taskId);
     if (!initialTask) {
         return;
     }
 
+    const isTaskStopped = () => {
+        const current = get().tasks.find((task) => task.id === taskId);
+        return (
+            run.controller.signal.aborted || !current || current.status === 'paused' || current.status === 'cancelled'
+        );
+    };
+
     const uris = getTransferFileUris(initialTask);
     await ensureDownloadDirectory(initialTask);
+    if (isTaskStopped()) return;
 
     let offset = await getExistingTempSize(uris.tempUri);
+    if (isTaskStopped()) return;
     const knownTotal = initialTask.totalBytes ?? initialTask.size;
     if (knownTotal !== undefined && offset > knownTotal) {
         await FileSystem.deleteAsync(uris.tempUri, { idempotent: true });
+        if (isTaskStopped()) return;
         offset = 0;
     }
 
-    updateTask(set, taskId, task => ({
+    updateTask(set, taskId, (task) => ({
         ...task,
         status: 'downloading',
         localUri: isSafDirectory(get().settings) ? undefined : uris.localUri,
-        localDirectoryUri: isSafDirectory(get().settings) ? get().settings.downloadDirectoryUri : getTransferDirectoryUri(task.machineId),
+        localDirectoryUri: isSafDirectory(get().settings)
+            ? get().settings.downloadDirectoryUri
+            : getTransferDirectoryUri(task.machineId),
         localDirectoryLabel: getDownloadDirectoryLabel(get().settings, t('transferManager.appPrivateDirectory')),
         tempUri: uris.tempUri,
         downloadedBytes: offset,
@@ -275,22 +316,19 @@ async function runDownloadTask(
     }));
 
     const updateProgress = (totalBytes: number) => {
-        updateTask(set, taskId, task => ({
+        updateTask(set, taskId, (task) => ({
             ...task,
             status: 'downloading',
             localUri: isSafDirectory(get().settings) ? undefined : uris.localUri,
-            localDirectoryUri: isSafDirectory(get().settings) ? get().settings.downloadDirectoryUri : getTransferDirectoryUri(task.machineId),
+            localDirectoryUri: isSafDirectory(get().settings)
+                ? get().settings.downloadDirectoryUri
+                : getTransferDirectoryUri(task.machineId),
             localDirectoryLabel: getDownloadDirectoryLabel(get().settings, t('transferManager.appPrivateDirectory')),
             tempUri: uris.tempUri,
             downloadedBytes: offset,
             totalBytes,
             updatedAt: Date.now(),
         }));
-    };
-
-    const isTaskStopped = () => {
-        const current = get().tasks.find(task => task.id === taskId);
-        return !current || current.status === 'paused' || current.status === 'cancelled';
     };
 
     const createOrderedChunkWriter = (startOffset: number) => {
@@ -317,7 +355,7 @@ async function runDownloadTask(
             if (failed) {
                 throw failed;
             }
-            await new Promise<void>(resolve => waiters.add(resolve));
+            await new Promise<void>((resolve) => waiters.add(resolve));
             if (failed) {
                 throw failed;
             }
@@ -343,8 +381,8 @@ async function runDownloadTask(
                         }
                         pending.delete(nextOffset);
 
-                        const current = get().tasks.find(task => task.id === taskId);
-                        if (!current || current.status === 'paused' || current.status === 'cancelled') {
+                        const current = get().tasks.find((task) => task.id === taskId);
+                        if (!current || isTaskStopped()) {
                             throw new Error('File transfer is no longer active.');
                         }
 
@@ -398,7 +436,7 @@ async function runDownloadTask(
                     return;
                 }
 
-                while (pending.size >= STREAM_DOWNLOAD_PENDING_WRITE_CHUNKS) {
+                while (chunk.offset !== nextOffset && pending.size >= STREAM_DOWNLOAD_PENDING_WRITE_CHUNKS) {
                     await waitForChange();
                 }
                 if (failed) {
@@ -422,8 +460,10 @@ async function runDownloadTask(
     };
 
     const completeDownload = async (totalBytes: number, current: FileTransferTask) => {
+        if (isTaskStopped()) return;
         const destination = await finalizeDownloadedFile(uris.tempUri, uris.localUri, current, get().settings);
-        updateTask(set, taskId, task => ({
+        if (isTaskStopped()) return;
+        updateTask(set, taskId, (task) => ({
             ...task,
             status: 'completed',
             localUri: destination.localUri,
@@ -446,11 +486,13 @@ async function runDownloadTask(
         updateProgress(knownTotal ?? initialTask.totalBytes ?? initialTask.size ?? offset);
         const writer = createOrderedChunkWriter(offset);
         const attemptId = makeTransferAttemptId(taskId);
+        run.attemptId = attemptId;
 
         try {
             await downloadMachineFileViaStream({
                 machineId: initialTask.machineId,
                 transferId: taskId,
+                signal: run.controller.signal,
                 attemptId,
                 remotePath: initialTask.remotePath,
                 offset,
@@ -474,12 +516,13 @@ async function runDownloadTask(
             }
 
             offset = await getExistingTempSize(uris.tempUri);
+            if (isTaskStopped()) return;
             const message = error instanceof Error ? error.message : 'Download failed.';
             if (attempt >= STREAM_DOWNLOAD_MAX_ATTEMPTS - 1) {
                 throw new Error(message);
             }
 
-            updateTask(set, taskId, task => ({
+            updateTask(set, taskId, (task) => ({
                 ...task,
                 status: 'downloading',
                 downloadedBytes: offset,
@@ -536,59 +579,72 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
     },
     enqueueDownload: (input) => {
         const id = get().enqueueDownloadPaused(input);
-        const existing = get().tasks.find(task => task.id === id);
-        if (existing && existing.status !== 'downloading' && existing.status !== 'completed' && existing.status !== 'cancelled') {
+        const existing = get().tasks.find((task) => task.id === id);
+        if (
+            existing &&
+            existing.status !== 'downloading' &&
+            existing.status !== 'completed' &&
+            existing.status !== 'cancelled'
+        ) {
             get().startDownload(id);
         }
         return id;
     },
 
     startDownload: (taskId) => {
-        const task = get().tasks.find(item => item.id === taskId);
+        if (downloads.has(taskId)) return;
+        const task = get().tasks.find((item) => item.id === taskId);
         if (!task || task.status === 'downloading' || task.status === 'completed' || task.status === 'cancelled') {
             return;
         }
 
-        updateTask(set, taskId, item => ({
+        updateTask(set, taskId, (item) => ({
             ...item,
             status: 'queued',
             error: undefined,
             updatedAt: Date.now(),
         }));
 
-        runDownloadTask(taskId, get, set).catch((error) => {
-            const current = get().tasks.find(item => item.id === taskId);
-            if (!current || current.status === 'cancelled' || current.status === 'paused') {
-                return;
-            }
-            updateTask(set, taskId, item => ({
-                ...item,
-                status: 'failed',
-                error: error instanceof Error ? error.message : 'Download failed.',
-                updatedAt: Date.now(),
-            }));
-        });
+        const run = { controller: new AbortController() };
+        downloads.set(taskId, run);
+        runDownloadTask(taskId, run, get, set)
+            .catch((error) => {
+                if (run.controller.signal.aborted) return;
+                const current = get().tasks.find((item) => item.id === taskId);
+                if (!current || current.status === 'cancelled' || current.status === 'paused') {
+                    return;
+                }
+                updateTask(set, taskId, (item) => ({
+                    ...item,
+                    status: 'failed',
+                    error: error instanceof Error ? error.message : 'Download failed.',
+                    updatedAt: Date.now(),
+                }));
+            })
+            .finally(() => {
+                if (downloads.get(taskId) === run) downloads.delete(taskId);
+            });
     },
 
     pauseTask: (taskId) => {
-        const task = get().tasks.find(item => item.id === taskId);
+        const task = get().tasks.find((item) => item.id === taskId);
         if (task) {
-            cancelMachineFileTransferStream(task.machineId, task.id).catch(() => {});
+            stopDownload(task);
         }
-        updateTask(set, taskId, task => isDownloadActive(task.status)
-            ? { ...task, status: 'paused', updatedAt: Date.now() }
-            : task);
+        updateTask(set, taskId, (task) =>
+            isDownloadActive(task.status) ? { ...task, status: 'paused', updatedAt: Date.now() } : task,
+        );
     },
 
     cancelTask: (taskId) => {
-        const task = get().tasks.find(item => item.id === taskId);
+        const task = get().tasks.find((item) => item.id === taskId);
         if (task) {
-            cancelMachineFileTransferStream(task.machineId, task.id).catch(() => {});
+            stopDownload(task);
         }
         if (task?.tempUri) {
             FileSystem.deleteAsync(task.tempUri, { idempotent: true }).catch(() => {});
         }
-        updateTask(set, taskId, item => ({
+        updateTask(set, taskId, (item) => ({
             ...item,
             status: 'cancelled',
             updatedAt: Date.now(),
@@ -596,7 +652,7 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
     },
 
     retryTask: (taskId) => {
-        const task = get().tasks.find(item => item.id === taskId);
+        const task = get().tasks.find((item) => item.id === taskId);
         if (!task || task.status === 'downloading' || task.status === 'completed') {
             return;
         }
@@ -604,7 +660,8 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
     },
 
     removeTask: async (taskId, options) => {
-        const task = get().tasks.find(item => item.id === taskId);
+        const task = get().tasks.find((item) => item.id === taskId);
+        if (task && isDownloadActive(task.status)) stopDownload(task);
         let localFileDeleted = false;
         if (options?.deleteLocalFile && task?.localUri) {
             await deleteTransferFile(task.localUri);
@@ -614,7 +671,7 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
             FileSystem.deleteAsync(task.tempUri, { idempotent: true }).catch(() => {});
         }
         set((state) => {
-            const tasks = state.tasks.filter(item => item.id !== taskId);
+            const tasks = state.tasks.filter((item) => item.id !== taskId);
             persistTasks(tasks);
             return { tasks };
         });
@@ -630,7 +687,7 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
             return 0;
         }
         set((state) => {
-            const tasks = state.tasks.filter(item => !ids.has(item.id));
+            const tasks = state.tasks.filter((item) => !ids.has(item.id));
             persistTasks(tasks);
             return { tasks };
         });
@@ -641,7 +698,7 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
         const tasks = get().tasks;
         for (const task of tasks) {
             if (isDownloadActive(task.status)) {
-                cancelMachineFileTransferStream(task.machineId, task.id).catch(() => {});
+                stopDownload(task);
             }
         }
         persistTasks([]);
@@ -668,11 +725,11 @@ export const useFileTransferStore = create<FileTransferState>()((set, get) => ({
     },
 
     getTaskForRemoteFile: (machineId, remotePath) => {
-        return get().tasks.find(task => task.machineId === machineId && task.remotePath === remotePath) ?? null;
+        return get().tasks.find((task) => task.machineId === machineId && task.remotePath === remotePath) ?? null;
     },
 }));
 
 export function useTransferSummary(): TransferSummary {
-    const tasks = useFileTransferStore(state => state.tasks);
+    const tasks = useFileTransferStore((state) => state.tasks);
     return buildTransferSummary(tasks);
 }

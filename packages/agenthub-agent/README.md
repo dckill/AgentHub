@@ -4,6 +4,20 @@ CLI client for controlling AgentHub machines and coding-agent sessions remotely.
 
 Unlike `agenthub-cli` which both runs and controls agents, `agenthub-agent` only controls them — listing machines, spawning sessions on a machine, creating sessions, sending messages, reading history, monitoring state, and stopping sessions.
 
+## Review a Claude delivery
+
+```bash
+agenthub-agent status "$SESSION_ID" --json
+agenthub-agent review "$SESSION_ID" --base "$BASE_SHA" --summary 'Check cancellation and retry behavior'
+# Inspect the preview and set DIGEST to the returned digest before submitting.
+agenthub-agent review "$SESSION_ID" --base "$BASE_SHA" --summary 'Check cancellation and retry behavior' --digest "$DIGEST" --confirm
+agenthub-agent status "$SESSION_ID" --json
+```
+
+Use the latest successful turn of an idle Claude session with review support. The base must be a 7–64 digit hexadecimal commit ID. Check the tracked diff for secrets and unrelated changes first. The summary may appear in local shell history.
+
+Preview and submission each temporarily claim session control. Verify the directory, file list, resolved base and byte count. The digest binds the parent session, source turn, directory, base, summary and patch. Submitting with both `--digest` and `--confirm` authorizes sending the summary and tracked diff under the session directory to the machine's Codex account. Untracked files are excluded. One read-only review is allowed per source turn, up to 128 files, 128 KiB and 180 seconds. Acceptance starts the job. Check the report in the session before relying on its findings. See [native scheduling](../../docs/native-scheduling.md).
+
 ## Installation
 
 From the monorepo:

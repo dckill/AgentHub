@@ -5,6 +5,7 @@ export type RestoreQrAuthState = {
 
 export type AuthLoginOptions = {
     restoreExistingAccount?: boolean;
+    rememberBrowser?: boolean;
 };
 
 export type AuthLoginSyncMode = 'create' | 'restore';

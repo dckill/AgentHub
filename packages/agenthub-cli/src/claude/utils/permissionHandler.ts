@@ -221,7 +221,15 @@ export class PermissionHandler {
         return new Promise<PermissionResult>((resolve, reject) => {
             // Set up abort signal handling
             const abortHandler = () => {
-                this.pendingRequests.delete(id);
+                if (!this.pendingRequests.delete(id)) return;
+                this.session.client.updateAgentState(state => {
+                    const requests = { ...state.requests };
+                    const entry = requests[id];
+                    if (!entry) return state;
+                    delete requests[id];
+                    return { ...state, requests, completedRequests: { ...state.completedRequests,
+                        [id]: { ...entry, status: 'canceled' as const, completedAt: Date.now() } } };
+                });
                 reject(new Error('Permission request aborted'));
             };
             signal.addEventListener('abort', abortHandler, { once: true });

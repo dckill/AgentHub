@@ -3,7 +3,7 @@ import { Server, Socket } from "socket.io";
 import type { RemoteSocket } from "socket.io";
 import type { DefaultEventsMap } from "socket.io/dist/typed-events";
 import { Counter, Histogram, register } from 'prom-client';
-import { rpcMethodNames } from '@artsum/agenthub-wire';
+import { isSessionControlRpcMethod, isLegacyRpcReadCompatibleMethod, isRunnerLaunchRpc, RPC_LAUNCH_ACK_MS, rpcMethodNames } from '@artsum/agenthub-wire';
 import { ConcurrencyLimiter } from '../utils/resourceLimits';
 import { db } from '@/storage/db';
 import { canControlSession } from '@/app/session/sessionControl';
@@ -37,23 +37,9 @@ const RPC_PRESENCE_FETCH_TIMEOUT_MS = 500;
 const RPC_RECONNECT_GRACE_MS = 15_000;
 const RPC_RECONNECT_POLL_MS = 200;
 
-const SESSION_CONTROL_METHODS = new Set([
-    'abort',
-    'permission',
-    'permission-mode',
-    'switch',
-    'goal-action',
-    'killSession',
-    'bash',
-    'exec',
-    'writeFile',
-    'deleteFile',
-    'createDirectory',
-]);
-
 function isSessionControlMethod(method: string): boolean {
-    const separator = method.indexOf(':');
-    return separator > 0 && SESSION_CONTROL_METHODS.has(method.slice(separator + 1));
+    const route = parseRpcRoute(method);
+    return !!route && isSessionControlRpcMethod(route.method);
 }
 
 async function isUserSessionControlDenied(userId: string, socket: Socket, method: string): Promise<boolean> {
@@ -102,6 +88,35 @@ const rpcFetchSocketsTimeouts = new Counter({
     registers: [register]
 });
 
+// These budgets are process-local; a multi-replica deployment needs a shared quota.
+const RPC_SOCKET_ROOM_LIMIT = 64;
+const RPC_ACCOUNT_ROOM_LIMIT = 1024;
+const accountRoomBudgets = new WeakMap<Server, Map<string, number>>();
+
+function parseRpcRoute(method: unknown): { scope: string; method: string; versioned: boolean } | undefined {
+    if (typeof method !== 'string' || method.length > 800) return;
+    const parts = method.split(':');
+    if (!parts[0] || parts[0].length > 512 || /\s/.test(parts[0])) return;
+    const versioned = parts.length === 3 && parts[1] === 'rpc-v2';
+    if (!versioned && parts.length !== 2) return;
+    const base = parts[parts.length - 1];
+    if (!registeredRpcMetricMethods.has(base)) return;
+    return { scope: parts[0], method: base, versioned };
+}
+
+function isAllowedRoute(method: unknown): boolean {
+    const route = parseRpcRoute(method);
+    return !!route && (route.versioned || isLegacyRpcReadCompatibleMethod(route.method));
+}
+
+function canRegisterRoute(socket: Socket, method: unknown): boolean {
+    const route = parseRpcRoute(method);
+    const data = socket.data ?? {};
+    const scope = data.clientType === 'machine-scoped' ? data.machineId
+        : data.clientType === 'session-scoped' ? data.sessionId : undefined;
+    return typeof scope === 'string' && route?.scope === scope && isAllowedRoute(method);
+}
+
 function rpcRoom(userId: string, method: string): string {
     return `${RPC_ROOM_PREFIX}${userId}:${method}`;
 }
@@ -125,13 +140,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 type RoomSockets = RemoteSocket<DefaultEventsMap, any>[];
 
 /**
- * fetchSockets(room) wrapped with a caller-specified timeout. Returns `[]`
+ * fetchSockets(room) wrapped with a caller-specified timeout. Returns null (unknown, distinct from an empty room)
  * and logs on failure (cluster-adapter request timeout, peer replica
  * unresponsive). Use RPC_LOOKUP_FETCH_TIMEOUT_MS for daemon lookups (initial
  * + grace window) and RPC_PRESENCE_FETCH_TIMEOUT_MS for in-flight presence
  * polling.
  */
-async function fetchRoomSockets(io: Server, room: string, timeoutMs: number, context: 'lookup' | 'presence' = 'lookup'): Promise<RoomSockets> {
+async function fetchRoomSockets(io: Server, room: string, timeoutMs: number, context: 'lookup' | 'presence' = 'lookup'): Promise<RoomSockets | null> {
     try {
         return await io.in(room)
             .timeout(timeoutMs)
@@ -139,7 +154,7 @@ async function fetchRoomSockets(io: Server, room: string, timeoutMs: number, con
     } catch (error) {
         rpcFetchSocketsTimeouts.inc({ context });
         log({ module: 'websocket' }, `fetchSockets failed for ${room} (timeout=${timeoutMs}ms): ${error}`);
-        return [];
+        return null;
     }
 }
 
@@ -149,17 +164,19 @@ async function fetchRoomSockets(io: Server, room: string, timeoutMs: number, con
  * reduce stream pressure when Redis is slow — fewer requests in flight
  * means less amplification of the timeout → retry → timeout spiral.
  */
-async function waitForRoomMember(io: Server, room: string, maxMs: number, metricMethod: string): Promise<RoomSockets> {
+async function waitForRoomMember(io: Server, room: string, maxMs: number, metricMethod: string, cancelled: () => boolean): Promise<RoomSockets | null> {
     const deadline = Date.now() + maxMs;
     let polls = 0;
     while (true) {
-        const timeoutMs = RPC_LOOKUP_FETCH_TIMEOUTS_MS[Math.min(polls, RPC_LOOKUP_FETCH_TIMEOUTS_MS.length - 1)];
+        const remaining = deadline - Date.now();
+        if (cancelled() || remaining <= 0) return null;
+        const timeoutMs = Math.min(remaining, RPC_LOOKUP_FETCH_TIMEOUTS_MS[Math.min(polls, RPC_LOOKUP_FETCH_TIMEOUTS_MS.length - 1)]);
         const sockets = await fetchRoomSockets(io, room, timeoutMs);
-        if (sockets.length > 0) {
+        if (sockets?.length) {
             rpcLookupRetries.observe({ method: metricMethod }, polls);
             return sockets;
         }
-        if (Date.now() >= deadline) {
+        if (Date.now() + RPC_RECONNECT_POLL_MS >= deadline || cancelled()) {
             rpcLookupRetries.observe({ method: metricMethod }, polls);
             return sockets;
         }
@@ -170,36 +187,95 @@ async function waitForRoomMember(io: Server, room: string, maxMs: number, metric
 
 export function rpcHandler(userId: string, socket: Socket, io: Server) {
     const inFlightCalls = new ConcurrencyLimiter(8);
-
-    socket.on('rpc-register', (data: any) => {
-        try {
-            const { method } = data ?? {};
-            if (!method || typeof method !== 'string') {
-                socket.emit('rpc-error', { type: 'register', error: 'Invalid method name' });
-                return;
-            }
-            socket.join(rpcRoom(userId, method));
-            socket.emit('rpc-registered', { method });
-        } catch (error) {
-            log({ module: 'websocket', level: 'error' }, `Error in rpc-register: ${error}`);
-            socket.emit('rpc-error', { type: 'register', error: 'Internal error' });
-        }
+    const registeredRooms = new Set<string>();
+    let disconnected = false;
+    type RoomState = { desired: boolean; joined: boolean; awaitingNotice: boolean; pending?: Promise<void> };
+    const roomStates = new Map<string, RoomState>();
+    let budgets = accountRoomBudgets.get(io);
+    if (!budgets) { budgets = new Map(); accountRoomBudgets.set(io, budgets); }
+    const releaseRoom = (method: string) => {
+        if (!registeredRooms.delete(method)) return;
+        const next = (budgets.get(userId) ?? 1) - 1;
+        if (next <= 0) budgets.delete(userId); else budgets.set(userId, next);
+    };
+    socket.on('disconnect', () => {
+        disconnected = true;
+        for (const state of roomStates.values()) state.desired = false;
+        for (const method of registeredRooms) releaseRoom(method);
     });
 
-    socket.on('rpc-unregister', (data: any) => {
-        try {
-            const { method } = data ?? {};
-            if (!method || typeof method !== 'string') {
-                socket.emit('rpc-error', { type: 'unregister', error: 'Invalid method name' });
+    // One bounded state slot and worker per method. Rapid opposite requests
+    // overwrite desired membership rather than accumulating a promise queue.
+    const changeRegistration = (data: any, desired: boolean): Promise<void> | void => {
+        if (disconnected) return;
+        const { method } = data ?? {};
+        const type = desired ? 'register' : 'unregister';
+        if (!canRegisterRoute(socket, method)) {
+            socket.emit('rpc-error', { type, error: 'RPC registration scope or method is not allowed' });
+            return;
+        }
+        let state = roomStates.get(method);
+        if (!state) {
+            if (!desired) { socket.emit('rpc-unregistered', { method }); return; }
+            if (roomStates.size >= RPC_SOCKET_ROOM_LIMIT) {
+                socket.emit('rpc-error', { type, error: 'RPC registration budget exceeded' });
                 return;
             }
-            socket.leave(rpcRoom(userId, method));
-            socket.emit('rpc-unregistered', { method });
-        } catch (error) {
-            log({ module: 'websocket', level: 'error' }, `Error in rpc-unregister: ${error}`);
-            socket.emit('rpc-error', { type: 'unregister', error: 'Internal error' });
+            state = { desired, joined: false, awaitingNotice: false };
+            roomStates.set(method, state);
         }
-    });
+        if (state.awaitingNotice && state.desired !== desired) {
+            socket.emit('rpc-error', {
+                type: state.desired ? 'register' : 'unregister', method,
+                error: 'RPC registration superseded', superseded: true,
+            });
+        }
+        state.awaitingNotice = true;
+        state.desired = desired;
+        if (state.pending) return state.pending;
+        const current = state;
+        const reconcile = async () => {
+            try {
+                while (current.desired !== current.joined) {
+                    if (current.desired) {
+                        if (registeredRooms.size >= RPC_SOCKET_ROOM_LIMIT || (budgets.get(userId) ?? 0) >= RPC_ACCOUNT_ROOM_LIMIT) {
+                            current.desired = false;
+                            current.awaitingNotice = false;
+                            socket.emit('rpc-error', { type: 'register', error: 'RPC registration budget exceeded' });
+                            return;
+                        }
+                        registeredRooms.add(method);
+                        budgets.set(userId, (budgets.get(userId) ?? 0) + 1);
+                        try { await socket.join(rpcRoom(userId, method)); }
+                        catch (error) { releaseRoom(method); throw error; }
+                        current.joined = true;
+                    } else {
+                        await socket.leave(rpcRoom(userId, method));
+                        current.joined = false;
+                        releaseRoom(method);
+                    }
+                }
+                current.awaitingNotice = false;
+                if (!disconnected) socket.emit(current.joined ? 'rpc-registered' : 'rpc-unregistered', { method });
+            } catch (error) {
+                const failedType = current.desired ? 'register' : 'unregister';
+                current.desired = current.joined;
+                current.awaitingNotice = false;
+                log({ module: 'websocket', level: 'error' }, `Error in RPC registration: ${error}`);
+                if (!disconnected) socket.emit('rpc-error', { type: failedType, method, error: 'Internal error' });
+            }
+        };
+        // Starting in a microtask establishes pending before adapters can
+        // complete synchronously, preserving one worker per route.
+        current.pending = Promise.resolve().then(reconcile).finally(() => {
+            current.pending = undefined;
+            if (!disconnected && current.desired !== current.joined) return changeRegistration({ method }, current.desired);
+            if (!current.joined) roomStates.delete(method);
+        });
+        return current.pending;
+    };
+    socket.on('rpc-register', (data: any) => changeRegistration(data, true));
+    socket.on('rpc-unregister', (data: any) => changeRegistration(data, false));
 
     socket.on('rpc-presence', async (data: any, callback: (response: any) => void) => {
         try {
@@ -209,8 +285,16 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
                 return;
             }
 
+            if (!isAllowedRoute(method)) {
+                callback?.({ ok: false, error: 'RPC route is not allowed' });
+                return;
+            }
             const targets = await fetchRoomSockets(io, rpcRoom(userId, method), RPC_PRESENCE_FETCH_TIMEOUT_MS, 'presence');
-            callback?.({ ok: true, available: targets.some(target => target.id !== socket.id) });
+            if (!targets) {
+                callback?.({ ok: false, error: 'RPC presence lookup failed' });
+                return;
+            }
+            callback?.({ ok: true, available: targets.length === 1 && targets[0].id !== socket.id });
         } catch (error) {
             log({ module: 'websocket', level: 'error' }, `Error in rpc-presence: ${error}`);
             callback?.({ ok: false, error: 'Internal error' });
@@ -235,18 +319,24 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
                 callback?.({ ok: false, error: 'Invalid parameters: method is required' });
                 return;
             }
-            if (socket.data?.clientType === 'user-scoped'
+            if ((socket.data?.clientType ?? 'user-scoped') === 'user-scoped'
                 && typeof socket.data?.deviceId !== 'string'
                 && isSessionControlMethod(method)) {
                 finish('control_denied');
                 callback?.({ ok: false, error: 'Session control requires a device identity' });
                 return;
             }
-            if (socket.data?.clientType === 'user-scoped'
+            if ((socket.data?.clientType ?? 'user-scoped') === 'user-scoped'
                 && typeof socket.data?.deviceId === 'string'
+                && isSessionControlMethod(method)
                 && await isUserSessionControlDenied(userId, socket, method)) {
                 finish('control_denied');
                 callback?.({ ok: false, error: 'Session control is held by another device' });
+                return;
+            }
+            if (!isAllowedRoute(method)) {
+                finish('invalid');
+                callback?.({ ok: false, error: 'RPC route is not allowed' });
                 return;
             }
             releaseConcurrency = inFlightCalls.acquire(socket.id);
@@ -258,14 +348,20 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
 
             // 1. Find the daemon socket(s) cross-replica via the adapter.
             // If the room is empty OR fetchSockets fails (peer replica
-            // unresponsive — fetchRoomSockets logs and returns []) fall
+            // unresponsive — fetchRoomSockets logs and returns null) fall
             // through to the wait-for-reconnect grace window.
             const room = rpcRoom(userId, method);
             let targets = await fetchRoomSockets(io, room, RPC_LOOKUP_FETCH_TIMEOUTS_MS[0]);
-            if (targets.length === 0) {
-                targets = await waitForRoomMember(io, room, RPC_RECONNECT_GRACE_MS, normalizeRpcMetricMethod(method));
+            if (!targets?.length && !disconnected) {
+                targets = await waitForRoomMember(io, room, RPC_RECONNECT_GRACE_MS, normalizeRpcMetricMethod(method), () => disconnected);
             }
 
+            if (disconnected) return;
+            if (!targets) {
+                finish('lookup_failed');
+                callback?.({ ok: false, error: 'RPC target lookup failed' });
+                return;
+            }
             if (targets.length === 0) {
                 finish('not_available');
                 callback?.({ ok: false, error: 'RPC method not available' });
@@ -273,7 +369,10 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
             }
             if (targets.length > 1) {
                 log({ module: 'websocket', level: 'warn' },
-                    `Multiple sockets in ${room} (${targets.length}); using first`);
+                    `Multiple sockets in ${room} (${targets.length}); refusing ambiguous dispatch`);
+                finish('ambiguous_target');
+                callback?.({ ok: false, error: 'RPC target is ambiguous' });
+                return;
             }
 
             const target = targets[0];
@@ -283,6 +382,19 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
                 return;
             }
 
+            // Room lookup can wait seconds. Recheck immediately before forwarding.
+            // This narrows the race; target-side authenticated fencing is still required
+            // for a linearizable control transfer and protection from an untrusted relay.
+            if ((socket.data?.clientType ?? 'user-scoped') === 'user-scoped'
+                && isSessionControlMethod(method)
+                && await isUserSessionControlDenied(userId, socket, method)) {
+                finish('control_denied');
+                callback?.({ ok: false, error: 'Session control is held by another device' });
+                return;
+            }
+
+            // Never initiate work for a caller lost during lookup or authorization.
+            if (disconnected) return;
             // 2. Single-target emit with timeout — works cross-replica via adapter.
             //
             // Race against a presence poll that aborts fast if the target leaves
@@ -297,16 +409,24 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
             //
             // Requires 2 consecutive empty polls before declaring disconnect
             // to avoid false positives from transient Redis/adapter timeouts.
-            const ackPromise = target.timeout(RPC_CALL_TIMEOUT_MS)
+            const launch = isRunnerLaunchRpc(parseRpcRoute(method)!.method);
+            const ackPromise = target.timeout(launch ? RPC_LAUNCH_ACK_MS : RPC_CALL_TIMEOUT_MS)
                 .emitWithAck('rpc-request', { method, params });
 
             let presenceAlive = true;
+            let presenceTimer: ReturnType<typeof setTimeout> | undefined;
             const presencePoll = (async () => {
                 let consecutiveMisses = 0;
                 while (presenceAlive) {
-                    await sleep(RPC_PRESENCE_POLL_MS);
+                    await new Promise<void>(resolve => {
+                        presenceTimer = setTimeout(resolve, RPC_PRESENCE_POLL_MS);
+                    });
                     if (!presenceAlive) return;
                     const stillThere = await fetchRoomSockets(io, room, RPC_PRESENCE_FETCH_TIMEOUT_MS, 'presence');
+                    if (!stillThere) {
+                        consecutiveMisses = 0;
+                        continue;
+                    }
                     if (!stillThere.some(s => s.id === target.id)) {
                         consecutiveMisses++;
                         if (consecutiveMisses >= 2) {
@@ -328,6 +448,7 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
                 callback?.({ ok: false, error: errorMsg });
             } finally {
                 presenceAlive = false;
+                clearTimeout(presenceTimer);
             }
         } catch (error) {
             finish('internal_error');
@@ -338,6 +459,6 @@ export function rpcHandler(userId: string, socket: Socket, io: Server) {
         }
     });
 
-    // No disconnect handler — Socket.IO removes the socket from all rooms
+    // Socket.IO removes the socket from all rooms
     // automatically, and the cluster adapter syncs the removal to other replicas.
 }

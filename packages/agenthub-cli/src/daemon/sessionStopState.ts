@@ -26,9 +26,17 @@ export class SessionStopStateRegistry {
   }
 
   record(sessionId: string, state: TerminalStopState): void {
+    // Retention is fixed, so insertion order is also expiration order.
+    // Refreshes move to the tail and unused session IDs cannot accumulate.
+    const now = this.now();
+    for (const [id, record] of this.records) {
+      if (record.expiresAt > now) break;
+      this.records.delete(id);
+    }
+    this.records.delete(sessionId);
     this.records.set(sessionId, {
       state,
-      expiresAt: this.now() + this.retentionMs,
+      expiresAt: now + this.retentionMs,
     });
   }
 

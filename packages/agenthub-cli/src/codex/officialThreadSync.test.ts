@@ -367,3 +367,38 @@ describe('createOfficialCodexThreadSync', () => {
         ]);
     });
 });
+
+it('consumes an exact echo once and keeps an independent repeat in the next turn', async () => {
+    const session = { sendSessionProtocolMessage: vi.fn(), updateMetadata: vi.fn() };
+    const turns = ['a','b'].map(id => ({ id:'turn-'+id, status:'completed', items:[{type:'userMessage',id,content:[{type:'text',text:'继续'}]}] }));
+    const sync = createOfficialCodexThreadSync({threadId:'t',session,
+        client:{readThread: async()=>({thread:{id:'t',turns}} as any)}});
+    sync.rememberEnvelope(createEnvelope('user',{t:'text',text:'继续'},{id:'a'}));
+    await sync.poll();
+    expect(session.sendSessionProtocolMessage).toHaveBeenCalledWith(expect.objectContaining({id:'b'}));
+    expect(session.sendSessionProtocolMessage).not.toHaveBeenCalledWith(expect.objectContaining({id:'a'}));
+});
+
+it('discards a pending historical read after thread replacement', async () => {
+    const session = { sendSessionProtocolMessage: vi.fn(), updateMetadata: vi.fn() };
+    const sync = createOfficialCodexThreadSync({threadId:'t',session,
+        client:{readThread: async()=>({thread:{id:'t',title:'stale',turns:[]}} as any)}});
+    const read = sync.poll();
+    sync.stop();
+    await read;
+    expect(session.updateMetadata).not.toHaveBeenCalled();
+});
+
+it('uses provider client IDs before text when another device repeats the same input', async () => {
+    const publish = vi.fn();
+    const items = ['other','mine'].map(clientId => ({type:'userMessage',id:'provider-'+clientId, clientId,
+        content:[{type:'text', text:'again'}]}));
+    const sync = createOfficialCodexThreadSync({
+        threadId:'thread', session:{sendSessionProtocolMessage:publish, updateMetadata:vi.fn()},
+        client:{readThread:async()=>({thread:{id:'thread',turns:[{id:'turn',items}]} as any})},
+        seenEnvelopes:[createEnvelope('user',{t:'text',text:'again'},{id:'mine'})],
+    });
+    await sync.poll();
+    expect(publish.mock.calls.map(([e])=>e.id)).toContain('provider-other');
+    expect(publish.mock.calls.map(([e])=>e.id)).not.toContain('provider-mine');
+});

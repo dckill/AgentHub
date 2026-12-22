@@ -14,6 +14,8 @@ export type { PermissionMode } from "@/api/types"
 import type { PermissionMode } from "@/api/types"
 
 export interface EnhancedMode {
+    localKey?: string;
+    images?: Array<{ data: string; mimeType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; name?: string; width?: number; height?: number }>;
     permissionMode: PermissionMode;
     model?: string;
     effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max';

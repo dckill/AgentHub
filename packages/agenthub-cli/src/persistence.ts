@@ -1,3 +1,4 @@
+import { SESSION_MAX_AGE_MS, olderSessionRevision } from './daemon/sessionHistory';
 /**
  * Minimal persistence functions for agenthub CLI
  * 
@@ -5,8 +6,8 @@
  */
 
 import { FileHandle } from 'node:fs/promises'
-import { chmod, readFile, writeFile, mkdir, open, unlink, rename, stat } from 'node:fs/promises'
-import { chmodSync, existsSync, writeFileSync, readFileSync, unlinkSync, renameSync } from 'node:fs'
+import { chmod, link, readFile, writeFile, mkdir, open, unlink, rename, stat } from 'node:fs/promises'
+import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { constants } from 'node:fs'
 import { configuration } from '@/configuration'
 import * as z from 'zod';
@@ -14,7 +15,9 @@ import { encodeBase64, decodeBase64 } from '@/api/encryption';
 import type { Metadata } from '@/api/types';
 import { logger } from '@/ui/logger';
 import type { ProcessIdentity } from '@/daemon/processIdentity';
-import { isSameProcessIdentity, readProcessIdentity } from '@/daemon/processIdentity';
+import { randomUUID } from 'node:crypto';
+import { probeExternalProcessState } from '@/daemon/externalProcessMonitor';
+import { readProcessIdentity } from '@/daemon/processIdentity';
 import { atomicWritePrivateJson } from '@/utils/atomicPrivateJson';
 
 export const SandboxConfigSchema = z.object({
@@ -80,6 +83,9 @@ export interface DaemonLocallyPersistedState {
   startTime: string;
   startedWithCliVersion: string;
   lastHeartbeat?: string;
+  heartbeatAt?: number;
+  heartbeatIntervalMs?: number;
+  transportHealth?: 'offline' | 'pending' | 'ready' | 'degraded' | 'auth-rejected';
   daemonLogPath?: string;
 }
 
@@ -220,6 +226,7 @@ export async function updateSettings(
 
 const credentialsSchema = z.object({
   token: z.string(),
+  refreshToken: z.string().optional(),
   secret: z.string().base64().nullish(), // Legacy
   encryption: z.object({
     publicKey: z.string().base64(),
@@ -229,6 +236,7 @@ const credentialsSchema = z.object({
 
 export type Credentials = {
   token: string,
+  refreshToken?: string,
   encryption: {
     type: 'legacy', secret: Uint8Array
   } | {
@@ -246,6 +254,7 @@ export async function readCredentials(): Promise<Credentials | null> {
     if (credentials.secret) {
       return {
         token: credentials.token,
+        refreshToken: credentials.refreshToken,
         encryption: {
           type: 'legacy',
           secret: new Uint8Array(Buffer.from(credentials.secret, 'base64'))
@@ -254,6 +263,7 @@ export async function readCredentials(): Promise<Credentials | null> {
     } else if (credentials.encryption) {
       return {
         token: credentials.token,
+        refreshToken: credentials.refreshToken,
         encryption: {
           type: 'dataKey',
           publicKey: new Uint8Array(Buffer.from(credentials.encryption.publicKey, 'base64')),
@@ -267,26 +277,38 @@ export async function readCredentials(): Promise<Credentials | null> {
   return null
 }
 
-export async function writeCredentialsLegacy(credentials: { secret: Uint8Array, token: string }): Promise<void> {
+export async function writeCredentialsLegacy(credentials: { secret: Uint8Array, token: string, refreshToken?: string }): Promise<void> {
   if (!existsSync(configuration.agentHubHomeDir)) {
     await mkdir(configuration.agentHubHomeDir, { recursive: true, mode: 0o700 })
   }
-  await writeFile(configuration.privateKeyFile, JSON.stringify({
+  atomicWritePrivateJson(configuration.privateKeyFile, {
     secret: encodeBase64(credentials.secret),
-    token: credentials.token
-  }, null, 2), { mode: 0o600 });
-  await chmod(configuration.privateKeyFile, 0o600);
+    token: credentials.token,
+    refreshToken: credentials.refreshToken
+  });
 }
 
-export async function writeCredentialsDataKey(credentials: { publicKey: Uint8Array, machineKey: Uint8Array, token: string }): Promise<void> {
+export async function writeCredentialsDataKey(credentials: { publicKey: Uint8Array, machineKey: Uint8Array, token: string, refreshToken?: string }): Promise<void> {
   if (!existsSync(configuration.agentHubHomeDir)) {
     await mkdir(configuration.agentHubHomeDir, { recursive: true, mode: 0o700 })
   }
-  await writeFile(configuration.privateKeyFile, JSON.stringify({
+  atomicWritePrivateJson(configuration.privateKeyFile, {
     encryption: { publicKey: encodeBase64(credentials.publicKey), machineKey: encodeBase64(credentials.machineKey) },
-    token: credentials.token
-  }, null, 2), { mode: 0o600 });
-  await chmod(configuration.privateKeyFile, 0o600);
+    token: credentials.token,
+    refreshToken: credentials.refreshToken
+  });
+}
+
+export async function writeCredentials(credentials: Credentials): Promise<void> {
+  if (credentials.encryption.type === 'legacy') {
+    return writeCredentialsLegacy({ secret: credentials.encryption.secret, token: credentials.token, refreshToken: credentials.refreshToken });
+  }
+  return writeCredentialsDataKey({
+    publicKey: credentials.encryption.publicKey,
+    machineKey: credentials.encryption.machineKey,
+    token: credentials.token,
+    refreshToken: credentials.refreshToken,
+  });
 }
 
 export async function clearCredentials(): Promise<void> {
@@ -336,92 +358,112 @@ export async function clearDaemonState(): Promise<void> {
 }
 
 type DaemonLockOwner = { ownerNonce: string; processIdentity: ProcessIdentity };
-const lockOwners = new WeakMap<FileHandle, string>();
+const lockOwners = new WeakMap<FileHandle, {nonce:string;path:string}>();
 
-/**
- * Acquire an exclusive lock file for the daemon.
- * The lock file proves the daemon is running and prevents multiple instances.
- * Returns the file handle to hold for the daemon's lifetime, or null if locked.
- */
+async function staleDaemonOwner(content: string): Promise<boolean> {
+  if (/^[1-9]\d*$/.test(content)) {
+    const pid = Number(content);
+    return Number.isSafeInteger(pid) && await probeExternalProcessState(pid) === 'exited';
+  }
+  const { processIdentity: expected } = JSON.parse(content) as DaemonLockOwner;
+  if (!Number.isSafeInteger(expected?.pid) || expected.pid < 1 || !expected.startMarker) return false;
+  const actual = await readProcessIdentity(expected.pid);
+  // A transient CIM/procfs failure or an executable renamed during upgrade
+  // does not prove that the process died. Only a different birth or boot does.
+  if (!actual) return await probeExternalProcessState(expected.pid) === 'exited';
+  return expected.startMarker !== actual.startMarker ||
+    !!(expected.bootId && actual.bootId && expected.bootId !== actual.bootId);
+}
+
+async function writeOwnerFile(path: string, owner: DaemonLockOwner): Promise<FileHandle> {
+  const handle = await open(path, 'wx', 0o600);
+  try {
+    await handle.writeFile(JSON.stringify(owner));
+    await handle.sync();
+    return handle;
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await unlink(path).catch(() => {});
+    throw error;
+  }
+}
+
+/** Publish a complete owner record without overwriting a concurrent claimant. */
 export async function acquireDaemonLock(
   maxAttempts: number = 5,
   delayIncrementMs: number = 200,
   owner?: DaemonLockOwner,
 ): Promise<FileHandle | null> {
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      // O_EXCL ensures we only create if it doesn't exist (atomic lock acquisition)
-      const fileHandle = await open(
-        configuration.daemonLockFile,
-        constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY,
-        0o600,
-      );
-      const lockOwner = owner ?? {
-        ownerNonce: 'legacy-local-owner',
-        processIdentity: (await readProcessIdentity(process.pid))!,
-      };
-      await fileHandle.writeFile(JSON.stringify(lockOwner));
-      await fileHandle.sync();
-      lockOwners.set(fileHandle, lockOwner.ownerNonce);
-      return fileHandle;
-    } catch (error: any) {
-      if (error.code === 'EEXIST') {
-        // Lock file exists, check if process is still running
+  return acquireProcessLock(configuration.daemonLockFile, maxAttempts, delayIncrementMs, owner);
+}
+
+async function acquireProcessLock(path: string, maxAttempts: number, delayIncrementMs: number, owner?: DaemonLockOwner) {
+  const identity = owner?.processIdentity ?? await readProcessIdentity(process.pid);
+  if (!identity) return null;
+  const lockOwner = owner ?? { ownerNonce: randomUUID(), processIdentity: identity };
+  const staged = path + '.' + randomUUID() + '.tmp';
+  const candidate = await writeOwnerFile(staged, lockOwner);
+  try {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        let handle = candidate;
         try {
-          const lockContent = readFileSync(configuration.daemonLockFile, 'utf-8').trim();
-          let stale = false;
-          if (lockContent.startsWith('{')) {
-            const existing = JSON.parse(lockContent) as DaemonLockOwner;
-            const actual = await readProcessIdentity(existing.processIdentity.pid);
-            stale = !isSameProcessIdentity(existing.processIdentity, actual);
-          } else if (lockContent && !isNaN(Number(lockContent))) {
-            try {
-              process.kill(Number(lockContent), 0); // Legacy lock compatibility
-            } catch {
-              stale = true;
-            }
-          }
-          if (stale) {
-            unlinkSync(configuration.daemonLockFile);
-            attempt -= 1; // confirmed stale cleanup must still get a real acquisition attempt
+          // link is exclusive. A crash before publication leaves only a private
+          // temporary file, never a permanently empty daemon lock.
+          await link(staged, path);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (!['ENOTSUP', 'EOPNOTSUPP', 'EPERM', 'ENOSYS'].includes(code ?? '')) throw error;
+          // Non-linkable filesystems retain exclusive creation semantics.
+          handle = await writeOwnerFile(path, lockOwner);
+        }
+        lockOwners.set(handle, { nonce:lockOwner.ownerNonce, path });
+        return handle;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        try {
+          const observed = readFileSync(path, 'utf8');
+          if (await staleDaemonOwner(observed.trim()) && readFileSync(path, 'utf8') === observed) {
+            // Do not unlink a new winner while awaiting a process identity probe.
+            unlinkSync(path);
+            attempt--;
             continue;
           }
         } catch {
-          // Corrupt/unknown lock ownership fails closed; doctor can surface it.
+          // Unclear ownership must not displace an existing process.
         }
       }
-
-      if (attempt === maxAttempts) {
-        return null;
-      }
-      const delayMs = attempt * delayIncrementMs;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      if (attempt < maxAttempts) await new Promise(resolve => setTimeout(resolve, attempt * delayIncrementMs));
     }
+    return null;
+  } finally {
+    if (!lockOwners.has(candidate)) await candidate.close().catch(() => {});
+    await unlink(staged).catch(() => {});
   }
-  return null;
 }
 
-/**
- * Release daemon lock by closing handle and deleting lock file
- */
 export async function releaseDaemonLock(lockHandle: FileHandle): Promise<void> {
+  const claim = lockOwners.get(lockHandle);
+  if (!claim) return;
+  const {nonce:expectedNonce,path} = claim;
+  // Claim this cleanup before the first await, including concurrent release calls.
+  lockOwners.delete(lockHandle);
+  await lockHandle.close().catch(() => {});
   try {
-    await lockHandle.close();
-  } catch {
-    // Best effort: the handle is already being released; daemon shutdown must continue.
-  }
-
-  try {
-    if (existsSync(configuration.daemonLockFile)) {
-      const expectedNonce = lockOwners.get(lockHandle);
-      const content = readFileSync(configuration.daemonLockFile, 'utf8');
-      const currentNonce = content.startsWith('{') ? (JSON.parse(content) as DaemonLockOwner).ownerNonce : undefined;
-      if (!expectedNonce || expectedNonce === currentNonce) unlinkSync(configuration.daemonLockFile);
+    const content = readFileSync(path, 'utf8');
+    if ((JSON.parse(content) as DaemonLockOwner).ownerNonce === expectedNonce) {
+      unlinkSync(path);
     }
   } catch {
-    // Best effort: a missing or malformed lock file is safe to leave for the next owner check.
+    // A missing, malformed or inaccessible lock is left for the next owner check.
   }
-  lockOwners.delete(lockHandle);
+}
+
+export async function withReviewLock<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const handle = await acquireProcessLock(path, 1, 0);
+  if (!handle) throw new Error('A review is already active or ownership is uncertain');
+  try { return await work(); }
+  finally { await releaseDaemonLock(handle); }
 }
 
 // ─── Session persistence (survives daemon restarts) ───
@@ -430,6 +472,7 @@ export type PersistedSession = {
   encryptionKey: string;
   encryptionVariant: 'legacy' | 'dataKey';
   seq: number;
+  runnerEpoch?: number;
   metadataVersion: number;
   agentStateVersion: number;
   metadata: Metadata;
@@ -440,35 +483,48 @@ type SessionsFile = {
   sessions: Record<string, PersistedSession>;
 };
 
-const SESSION_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+// Reading for an update must distinguish an absent file from an unreadable
+// snapshot. Otherwise the next registration can erase the entire history.
+function loadSessionHistory(): Record<string, PersistedSession> {
+  const sessions: Record<string, PersistedSession> = Object.create(null);
+  let contents: string;
+  try {
+    contents = readFileSync(configuration.sessionsFile, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return sessions;
+    throw error;
+  }
+  const data = JSON.parse(contents) as SessionsFile;
+  if (!data?.sessions || typeof data.sessions !== 'object' || Array.isArray(data.sessions))
+    throw new Error('Invalid session history');
+  const now = Date.now();
+  for (const [id, item] of Object.entries(data.sessions)) {
+    if (!item || !Number.isFinite(item.savedAt) || now - item.savedAt >= SESSION_MAX_AGE_MS ||
+        typeof item.encryptionKey !== 'string' || Buffer.from(item.encryptionKey, 'base64').length !== 32 ||
+        !['legacy','dataKey'].includes(item.encryptionVariant) ||
+        !item.metadata || typeof item.metadata.path !== 'string' ||
+        ![item.seq, item.metadataVersion, item.agentStateVersion, item.runnerEpoch ?? 0]
+          .every(n => Number.isSafeInteger(n) && n >= 0)) continue;
+    sessions[id] = item;
+  }
+  return sessions;
+}
 
 export function readPersistedSessions(): Record<string, PersistedSession> {
   try {
-    if (!existsSync(configuration.sessionsFile)) return {};
-    const data = JSON.parse(readFileSync(configuration.sessionsFile, 'utf-8')) as SessionsFile;
-    if (!data?.sessions || typeof data.sessions !== 'object') return {};
-
-    const now = Date.now();
-    const sessions: Record<string, PersistedSession> = {};
-    for (const [id, session] of Object.entries(data.sessions)) {
-      if (now - session.savedAt < SESSION_MAX_AGE_MS) {
-        sessions[id] = session;
-      }
-    }
-    return sessions;
+    return loadSessionHistory();
   } catch {
-    return {};
+    logger.debug('[PERSISTENCE] Unable to load session history, preserving original file');
+    return Object.create(null);
   }
 }
 
 export function persistSession(sessionId: string, session: PersistedSession): void {
   try {
-    const existing = readPersistedSessions();
+    const existing = loadSessionHistory();
+    if (olderSessionRevision(session, existing[sessionId])) return;
     existing[sessionId] = session;
-    const tmpFile = configuration.sessionsFile + '.tmp';
-    writeFileSync(tmpFile, JSON.stringify({ sessions: existing }, null, 2), { encoding: 'utf-8', mode: 0o600 });
-    renameSync(tmpFile, configuration.sessionsFile);
-    chmodSync(configuration.sessionsFile, 0o600);
+    atomicWritePrivateJson(configuration.sessionsFile, { sessions: existing });
   } catch (error) {
     logger.debug(`[PERSISTENCE] Failed to persist session ${sessionId}:`, error);
   }

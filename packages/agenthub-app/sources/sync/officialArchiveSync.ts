@@ -1,3 +1,4 @@
+import { isPendingCodexMirror } from './sideChatSessions';
 import type { Session } from './storageTypes';
 import { listOfficialCodexThreadStates, type OfficialCodexThreadState } from './officialThreads';
 import { sessionArchive } from './ops';
@@ -8,6 +9,7 @@ type ArchiveOfficialCodexMirrorsOptions = {
     listThreadStates?: (machineId: string, threadIds: string[]) => Promise<OfficialCodexThreadState[]>;
     archiveSession?: (sessionId: string) => Promise<ArchiveSessionResult>;
     isCurrent?: () => boolean;
+    currentSessions?: () => Record<string, Session>;
 };
 
 type CodexMirrorSession = {
@@ -28,7 +30,7 @@ export function selectActiveCodexMirrorSessions(
     machineId?: string,
 ): CodexMirrorSession[] {
     return Object.values(sessions).flatMap((session) => {
-        if (!session.active) {
+        if (!session.active || !isPendingCodexMirror(session)) {
             return [];
         }
         if (session.metadata?.lifecycleState === 'archived') {
@@ -71,9 +73,7 @@ export async function archiveArchivedOfficialCodexMirrorsForMachine(
         return { checkedThreadCount: threadIds.length, archivedSessionCount: 0 };
     }
     const archivedThreadIds = new Set(
-        threadStates
-            .filter((threadState) => threadState.archived)
-            .map((threadState) => threadState.id),
+        threadStates.filter((threadState) => threadState.archived).map((threadState) => threadState.id),
     );
 
     let archivedSessionCount = 0;
@@ -81,7 +81,16 @@ export async function archiveArchivedOfficialCodexMirrorsForMachine(
         if (!isCurrent()) {
             return { checkedThreadCount: threadIds.length, archivedSessionCount };
         }
-        if (!archivedThreadIds.has(mirror.threadId)) {
+        // A successful handoff may have happened during the remote lookup.
+        const latest = (options.currentSessions?.() ?? sessions)[mirror.sessionId];
+        if (
+            !latest?.active ||
+            !isPendingCodexMirror(latest) ||
+            latest.metadata?.machineId !== machineId ||
+            latest.metadata.codexThreadId !== mirror.threadId ||
+            latest.metadata.lifecycleState === 'archived' ||
+            !archivedThreadIds.has(mirror.threadId)
+        ) {
             continue;
         }
 

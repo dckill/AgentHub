@@ -31,11 +31,16 @@ describe('session fork experience boundary', () => {
         expect(sheet).toContain('accessibilityState={{ disabled: !selected || submitting }}');
         expect(sheet).toContain('cutAfterItemId: selected.id');
         expect(sheet).toContain('cutAfterUuid: selected.id');
-        expect(sheet).toContain('router.replace(`/session/${result.sessionId}`)');
+        expect(sheet).toContain('router.push(`/session/${result.sessionId}`)');
     });
 
     it('uses exact provider rewind identities from a user-message long press', () => {
         const message = read('components/MessageView.tsx');
+        const markdown = read('components/markdown/MarkdownView.tsx');
+        expect(markdown).toContain("props.variant !== 'user'");
+        expect(markdown).toContain('enableNativeSelection && !markdownCopyV2');
+        expect(markdown).toContain('enableNativeSelection && markdownCopyV2');
+        expect(read('components/DuplicateSheet.tsx')).toContain('Clipboard.setStringAsync(initialMessageText)');
 
         expect(message).toContain('onLongPress: handleDuplicateFromMessage');
         expect(message).toContain('initialRewindPointId: props.message.codexItemId ?? props.message.claudeUuid');

@@ -177,6 +177,7 @@ export type EphemeralEvent = {
     timestamp: number;
 } | {
     type: 'session-control';
+    controlEpoch: number;
     sessionId: string;
     activeDeviceId: string | null;
     activeDeviceAt: number | null;
@@ -410,12 +411,14 @@ export function buildDeleteSessionUpdate(sessionId: string, updateSeq: number, u
 }
 
 export function buildSessionControlEphemeral(state: {
+    controlEpoch: number;
     sessionId: string;
     activeDeviceId: string | null;
     activeDeviceAt: number | null;
 }): EphemeralPayload {
     return {
         type: 'session-control',
+        controlEpoch: state.controlEpoch,
         sessionId: state.sessionId,
         activeDeviceId: state.activeDeviceId,
         activeDeviceAt: state.activeDeviceAt,

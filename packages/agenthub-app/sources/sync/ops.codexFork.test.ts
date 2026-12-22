@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { machineRPC, refreshSessions } = vi.hoisted(() => ({
+const { machineRPC, refreshSessions, generation } = vi.hoisted(() => ({
+    generation: vi.fn(() => 1),
     machineRPC: vi.fn(),
     refreshSessions: vi.fn(),
 }));
@@ -12,13 +13,40 @@ vi.mock('./apiSocket', () => ({
 vi.mock('./serverConfig', () => ({ getServerUrl: () => 'https://server.test' }));
 
 vi.mock('./sync', () => ({
-    sync: { refreshSessions, getCredentials: vi.fn(() => null) },
+    sync: { getAccountGeneration: generation, refreshSessions, getCredentials: vi.fn(() => null) },
 }));
 
 describe('codex fork ops', () => {
     beforeEach(() => {
+        generation.mockReturnValue(1);
         machineRPC.mockReset();
         refreshSessions.mockReset();
+    });
+
+    const source = { kind: 'codex' as const, sessionId: 's', machineId: 'm', directory: '/repo', codexThreadId: 't' };
+
+    it('prevents a spawn after the account changed during a fork', async () => {
+        const { forkAndSpawn } = await import('./ops');
+        machineRPC.mockImplementationOnce(async () => {
+            generation.mockReturnValue(2);
+            return { type: 'success', newCodexThreadId: 'child' };
+        });
+        expect((await forkAndSpawn(source)).type).toBe('error');
+        expect(machineRPC).toHaveBeenCalledOnce();
+    });
+
+    it('coalesces repeated taps while keeping different forks and side chats independent', async () => {
+        const { forkAndSpawn, spawnSideChat } = await import('./ops');
+        let counter = 0;
+        machineRPC.mockImplementation(async (_, method) => method === 'spawn-agenthub-session'
+            ? { type: 'success', sessionId: String(++counter) }
+            : { type: 'success', newCodexThreadId: 'child' });
+        const results = await Promise.all([forkAndSpawn(source), forkAndSpawn(source), spawnSideChat(source),
+            forkAndSpawn(source, { cutAfterItemId: 'other' })]);
+        expect(results[0]).toEqual(results[1]);
+        expect(counter).toBe(3);
+        await forkAndSpawn(source);
+        expect(counter).toBe(4);
     });
 
     it('forks a full Codex thread and spawns a Codex session resumed to the new thread', async () => {

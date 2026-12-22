@@ -496,7 +496,10 @@ export function reducer(state: ReducerState, messages: NormalizedMessage[], agen
                         }
 
                         // Update tool state based on permission status
-                        if (completed.status === 'approved') {
+                        if (completed.status === 'approved' && completed.tool === 'AskUserQuestion' && permId.startsWith('codex-input:')) {
+                            message.tool.state = 'completed';
+                            message.tool.completedAt = completed.completedAt ?? Date.now();
+                        } else if (completed.status === 'approved') {
                             if (message.tool.state !== 'completed' && message.tool.state !== 'error' && message.tool.state !== 'running') {
                                 message.tool.state = 'running';
                                 hasChanged = true;

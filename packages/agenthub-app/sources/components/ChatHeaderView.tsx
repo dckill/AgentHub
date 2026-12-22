@@ -13,11 +13,13 @@ import { getChatHeaderVisuals } from './chatShellVisuals';
 import type { SessionLifecycleVisual } from '@/utils/sessionLifecycleStatus';
 import { MobileGlassSurface } from './MobileGlass';
 import { isRunningOnMac } from '@/utils/platform';
+import { getAgentLabelChipVisuals, type AgentLabelChipKind } from './sessionListVisuals';
 
 interface ChatHeaderViewProps {
     title: string;
     subtitle?: string;
     agentLabel?: string;
+    agentKind?: AgentLabelChipKind;
     onBackPress?: () => void;
     backgroundColor?: string;
     tintColor?: string;
@@ -27,7 +29,9 @@ interface ChatHeaderViewProps {
     onExplorerTogglePress?: () => void;
     explorerOpen?: boolean;
     onDetailsPress?: () => void;
-    lifecycleStatus?: Pick<SessionLifecycleVisual, 'tone' | 'icon' | 'accessible' | 'accessibilityLiveRegion'> & { label: string };
+    lifecycleStatus?: Pick<SessionLifecycleVisual, 'tone' | 'icon' | 'accessible' | 'accessibilityLiveRegion'> & {
+        label: string;
+    };
 }
 
 export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
@@ -40,6 +44,7 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
     explorerOpen,
     onDetailsPress,
     agentLabel,
+    agentKind,
     lifecycleStatus,
 }) => {
     const { theme } = useUnistyles();
@@ -48,6 +53,7 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
     const headerHeight = useHeaderHeight();
     const isTablet = useIsTablet();
     const headerVisuals = getChatHeaderVisuals(theme);
+    const agentChipVisuals = agentKind ? getAgentLabelChipVisuals(theme, agentKind) : undefined;
     const mobileGlassEnabled = !isTablet && Platform.OS !== 'web' && !isRunningOnMac();
 
     const handleBackPress = () => {
@@ -71,7 +77,13 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
             ]}
         >
             {mobileGlassEnabled && (
-                <MobileGlassSurface enabled nativeEffect material="static" intensity={52} style={StyleSheet.absoluteFill} />
+                <MobileGlassSurface
+                    enabled
+                    nativeEffect
+                    material="static"
+                    intensity={52}
+                    style={StyleSheet.absoluteFill}
+                />
             )}
             <LinearGradient
                 pointerEvents="none"
@@ -87,10 +99,7 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
             />
             <View
                 pointerEvents="none"
-                style={[
-                    styles.headerTopEdge,
-                    { backgroundColor: theme.colors.glass.edgeBright },
-                ]}
+                style={[styles.headerTopEdge, { backgroundColor: theme.colors.glass.edgeBright }]}
             />
             <LinearGradient
                 pointerEvents="none"
@@ -124,8 +133,8 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
                                     styles.title,
                                     {
                                         color: headerVisuals.tintColor,
-                                        ...Typography.default('semiBold')
-                                    }
+                                        ...Typography.default('semiBold'),
+                                    },
                                 ]}
                             >
                                 {title}
@@ -134,15 +143,25 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
                         {(!!agentLabel || !!lifecycleStatus || (!agentLabel && !!subtitle)) && (
                             <View style={styles.metadataRow}>
                                 {!!agentLabel && (
-                                    <View style={[styles.agentPill, { borderColor: headerVisuals.borderColor, backgroundColor: theme.colors.accentSoft }]}>
+                                    <View
+                                        style={[
+                                            styles.agentPill,
+                                            {
+                                                borderColor:
+                                                    agentChipVisuals?.backgroundColor ?? headerVisuals.borderColor,
+                                                backgroundColor:
+                                                    agentChipVisuals?.backgroundColor ?? theme.colors.accentSoft,
+                                            },
+                                        ]}
+                                    >
                                         <Text
                                             numberOfLines={1}
                                             style={[
                                                 styles.agentPillText,
                                                 {
-                                                    color: headerVisuals.mutedColor,
-                                                    ...Typography.default('semiBold')
-                                                }
+                                                    color: agentChipVisuals?.textColor ?? headerVisuals.mutedColor,
+                                                    ...Typography.default('semiBold'),
+                                                },
                                             ]}
                                         >
                                             {agentLabel}
@@ -159,20 +178,30 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
                                             styles.lifecyclePill,
                                             {
                                                 borderColor: headerVisuals.borderColor,
-                                                backgroundColor: lifecycleStatus.tone === 'warning'
-                                                    ? theme.colors.accentSoft
-                                                    : lifecycleStatus.tone === 'success'
-                                                        ? 'rgba(52, 199, 89, 0.12)'
-                                                        : theme.colors.glass.background,
+                                                backgroundColor:
+                                                    lifecycleStatus.tone === 'warning'
+                                                        ? theme.colors.accentSoft
+                                                        : lifecycleStatus.tone === 'success'
+                                                          ? 'rgba(52, 199, 89, 0.12)'
+                                                          : theme.colors.glass.background,
                                             },
                                         ]}
                                     >
                                         <Ionicons
                                             name={lifecycleStatus.icon}
                                             size={11}
-                                            color={lifecycleStatus.tone === 'warning' ? theme.colors.warning : lifecycleStatus.tone === 'success' ? theme.colors.success : headerVisuals.mutedColor}
+                                            color={
+                                                lifecycleStatus.tone === 'warning'
+                                                    ? theme.colors.warning
+                                                    : lifecycleStatus.tone === 'success'
+                                                      ? theme.colors.success
+                                                      : headerVisuals.mutedColor
+                                            }
                                         />
-                                        <Text numberOfLines={1} style={[styles.lifecyclePillText, { color: headerVisuals.mutedColor }]}>
+                                        <Text
+                                            numberOfLines={1}
+                                            style={[styles.lifecyclePillText, { color: headerVisuals.mutedColor }]}
+                                        >
                                             {lifecycleStatus.label}
                                         </Text>
                                     </View>
@@ -186,8 +215,8 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
                                             {
                                                 color: headerVisuals.tintColor,
                                                 opacity: 0.7,
-                                                ...Typography.default()
-                                            }
+                                                ...Typography.default(),
+                                            },
                                         ]}
                                     >
                                         {subtitle}
@@ -224,11 +253,7 @@ export const ChatHeaderView: React.FC<ChatHeaderViewProps> = ({
                             style={styles.headerActionButton}
                             accessibilityLabel={t('common.details')}
                         >
-                            <Ionicons
-                                name="reader-outline"
-                                size={22}
-                                color={headerVisuals.tintColor}
-                            />
+                            <Ionicons name="reader-outline" size={22} color={headerVisuals.tintColor} />
                             <Text style={[styles.headerActionLabel, { color: headerVisuals.tintColor }]}>
                                 {t('common.details')}
                             </Text>
@@ -317,7 +342,7 @@ const styles = StyleSheet.create({
         fontSize: Platform.select({
             ios: 15,
             android: 15,
-            default: 16
+            default: 16,
         }),
         fontWeight: '600',
         flex: 1,

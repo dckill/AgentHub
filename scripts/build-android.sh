@@ -81,20 +81,6 @@ run_pnpm() {
     "${PNPM_CMD[@]}" "$@"
 }
 
-artifact_safe_tag() {
-    printf '%s' "$1" \
-        | tr '[:upper:]' '[:lower:]' \
-        | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//'
-}
-
-artifact_arch_tag() {
-    if [ "$ARCHITECTURES" = "arm64-v8a" ]; then
-        printf 'arm64'
-    else
-        artifact_safe_tag "$ARCHITECTURES"
-    fi
-}
-
 # ── 参数解析 ──────────────────────────────────────────────
 DO_CLEAN=false
 DO_PREBUILD=false
@@ -407,20 +393,7 @@ if [ -n "$APK_FILE" ] && [ -f "$APK_FILE" ]; then
     fi
 
     # Android 交付产物统一归档到仓库根目录 artifacts/。
-    TIMESTAMP=$(date +%Y%m%d-%H%M)
-    ARCH_TAG=$(artifact_arch_tag)
-    ARTIFACT_BASENAME="${ARTIFACT_PREFIX}-${APP_ENV}-${ARCH_TAG}"
-    if [ "$BUILD_TYPE" != "release" ]; then
-        ARTIFACT_BASENAME="${ARTIFACT_BASENAME}-${BUILD_TYPE}"
-    fi
-    ARCHIVED_APK="$ARTIFACTS_DIR/${ARTIFACT_BASENAME}-${TIMESTAMP}.apk"
-    LATEST_APK="$ARTIFACTS_DIR/${ARTIFACT_BASENAME}-latest.apk"
-
-    mkdir -p "$ARTIFACTS_DIR"
-    cp "$APK_FILE" "$ARCHIVED_APK"
-    cp "$APK_FILE" "$LATEST_APK"
-    ok "已归档到: ${ARCHIVED_APK#$PROJECT_ROOT/}"
-    ok "已刷新 latest: ${LATEST_APK#$PROJECT_ROOT/}"
+    bash "$PROJECT_ROOT/scripts/archive-android.sh" "$APK_FILE" "$ARTIFACTS_DIR" "$ARTIFACT_PREFIX" "$APP_ENV" "$ARCHITECTURES" "$BUILD_TYPE"
 else
     fail "构建完成但未找到 APK 文件。检查 $APK_DIR"
 fi

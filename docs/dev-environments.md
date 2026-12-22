@@ -186,6 +186,7 @@ pnpm --filter @artsum/agenthub test:integration
 pnpm --filter agenthub-server test
 pnpm --filter agenthub-agent test
 pnpm --filter @artsum/agenthub-wire test
+pnpm --filter codium test
 ```
 
 改动代码时优先运行最小相关测试，再逐步扩大范围。仅改文档时通常不需要运行完整测试，但应检查文档链接和文件名。

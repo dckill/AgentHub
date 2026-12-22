@@ -28,9 +28,19 @@ interface SessionPermissionRequest {
     updatedInput?: Record<string, unknown>;
     decision?: 'approved' | 'approved_for_session' | 'denied' | 'abort';
 }
-interface SessionModeChangeRequest { to: 'remote' | 'local' }
-interface SessionGoalActionRequest { action: 'clear' | 'stop' | 'edit'; objective?: string }
-interface SessionBashRequest { command: string; cwd?: string; timeout?: number }
+
+interface SessionModeChangeRequest {
+    to: 'remote' | 'local';
+}
+interface SessionGoalActionRequest {
+    action: 'clear' | 'stop' | 'edit';
+    objective?: string;
+}
+interface SessionBashRequest {
+    command: string;
+    cwd?: string;
+    timeout?: number;
+}
 interface SessionBashResponse {
     success: boolean;
     stdout: string;
@@ -38,26 +48,49 @@ interface SessionBashResponse {
     exitCode: number;
     error?: string;
 }
-interface SessionKillResponse { success: boolean; message: string }
+interface SessionKillResponse {
+    success: boolean;
+    message: string;
+}
 
 export async function sessionAbort(sessionId: string): Promise<void> {
     await apiSocket.sessionRPC(sessionId, 'abort', {
-        reason: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.`
+        reason: `The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.`,
     });
 }
 
 /**
  * Allow a permission request
  */
-export async function sessionAllow(sessionId: string, id: string, mode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan', allowedTools?: string[], decision?: 'approved' | 'approved_for_session', updatedInput?: Record<string, unknown>): Promise<void> {
-    const request: SessionPermissionRequest = { id, approved: true, mode, allowTools: allowedTools, decision, updatedInput };
+export async function sessionAllow(
+    sessionId: string,
+    id: string,
+    mode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan',
+    allowedTools?: string[],
+    decision?: 'approved' | 'approved_for_session',
+    updatedInput?: Record<string, unknown>,
+): Promise<void> {
+    const request: SessionPermissionRequest = {
+        id,
+        approved: true,
+        mode,
+        allowTools: allowedTools,
+        decision,
+        updatedInput,
+    };
     await apiSocket.sessionRPC(sessionId, 'permission', request);
 }
 
 /**
  * Deny a permission request
  */
-export async function sessionDeny(sessionId: string, id: string, mode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan', allowedTools?: string[], decision?: 'denied' | 'abort'): Promise<void> {
+export async function sessionDeny(
+    sessionId: string,
+    id: string,
+    mode?: 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan',
+    allowedTools?: string[],
+    decision?: 'denied' | 'abort',
+): Promise<void> {
     const request: SessionPermissionRequest = { id, approved: false, mode, allowTools: allowedTools, decision };
     await apiSocket.sessionRPC(sessionId, 'permission', request);
 }
@@ -90,11 +123,7 @@ export async function sessionPermissionMode(sessionId: string, mode: string): Pr
  */
 export async function sessionSwitch(sessionId: string, to: 'remote' | 'local'): Promise<boolean> {
     const request: SessionModeChangeRequest = { to };
-    const response = await apiSocket.sessionRPC<boolean, SessionModeChangeRequest>(
-        sessionId,
-        'switch',
-        request,
-    );
+    const response = await apiSocket.sessionRPC<boolean, SessionModeChangeRequest>(sessionId, 'switch', request);
     return response === true;
 }
 
@@ -120,7 +149,7 @@ export async function sessionBash(sessionId: string, request: SessionBashRequest
         const response = await apiSocket.sessionRPC<SessionBashResponse, SessionBashRequest>(
             sessionId,
             'bash',
-            request
+            request,
         );
         return response;
     } catch (error) {
@@ -129,21 +158,14 @@ export async function sessionBash(sessionId: string, request: SessionBashRequest
             stdout: '',
             stderr: error instanceof Error ? error.message : 'Unknown error',
             exitCode: -1,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
 
-export async function sessionExec(
-    sessionId: string,
-    request: RpcRequestFor<'exec'>,
-): Promise<RpcResponseFor<'exec'>> {
+export async function sessionExec(sessionId: string, request: RpcRequestFor<'exec'>): Promise<RpcResponseFor<'exec'>> {
     try {
-        return await apiSocket.sessionRPC<RpcResponseFor<'exec'>, RpcRequestFor<'exec'>>(
-            sessionId,
-            'exec',
-            request,
-        );
+        return await apiSocket.sessionRPC<RpcResponseFor<'exec'>, RpcRequestFor<'exec'>>(sessionId, 'exec', request);
     } catch (error) {
         return {
             success: false,
@@ -163,28 +185,34 @@ export async function sessionReadFile(
     options?: number | { maxSize?: number; offset?: number; length?: number; signal?: AbortSignal },
 ): Promise<SessionReadFileResponse> {
     try {
-        const request: SessionReadFileRequest = typeof options === 'number'
-            ? { path, maxSize: options }
-            : {
-                path,
-                ...(options?.maxSize !== undefined ? { maxSize: options.maxSize } : {}),
-                ...(options?.offset !== undefined ? { offset: options.offset } : {}),
-                ...(options?.length !== undefined ? { length: options.length } : {}),
-                ...(!options ? { maxSize: 2 * 1024 * 1024 } : {}),
-            };
+        const request: SessionReadFileRequest =
+            typeof options === 'number'
+                ? { path, maxSize: options }
+                : {
+                      path,
+                      ...(options?.maxSize !== undefined ? { maxSize: options.maxSize } : {}),
+                      ...(options?.offset !== undefined ? { offset: options.offset } : {}),
+                      ...(options?.length !== undefined ? { length: options.length } : {}),
+                      ...(!options ? { maxSize: 2 * 1024 * 1024 } : {}),
+                  };
         const signal = typeof options === 'object' ? options.signal : undefined;
         const response = signal
             ? await apiSocket.sessionRPC<SessionReadFileResponse, SessionReadFileRequest>(
-                sessionId, 'readFile', request, { signal },
-            )
+                  sessionId,
+                  'readFile',
+                  request,
+                  { signal },
+              )
             : await apiSocket.sessionRPC<SessionReadFileResponse, SessionReadFileRequest>(
-                sessionId, 'readFile', request,
-            );
+                  sessionId,
+                  'readFile',
+                  request,
+              );
         return response;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -196,20 +224,20 @@ export async function sessionWriteFile(
     sessionId: string,
     path: string,
     content: string,
-    expectedHash?: string | null
+    expectedHash?: string | null,
 ): Promise<SessionWriteFileResponse> {
     try {
         const request: SessionWriteFileRequest = { path, content, expectedHash };
         const response = await apiSocket.sessionRPC<SessionWriteFileResponse, SessionWriteFileRequest>(
             sessionId,
             'writeFile',
-            request
+            request,
         );
         return response;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -223,13 +251,13 @@ export async function sessionListDirectory(sessionId: string, path: string): Pro
         const response = await apiSocket.sessionRPC<SessionListDirectoryResponse, SessionListDirectoryRequest>(
             sessionId,
             'listDirectory',
-            request
+            request,
         );
         return response;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -240,20 +268,20 @@ export async function sessionListDirectory(sessionId: string, path: string): Pro
 export async function sessionGetDirectoryTree(
     sessionId: string,
     path: string,
-    maxDepth: number
+    maxDepth: number,
 ): Promise<SessionGetDirectoryTreeResponse> {
     try {
         const request: SessionGetDirectoryTreeRequest = { path, maxDepth };
         const response = await apiSocket.sessionRPC<SessionGetDirectoryTreeResponse, SessionGetDirectoryTreeRequest>(
             sessionId,
             'getDirectoryTree',
-            request
+            request,
         );
         return response;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -279,16 +307,16 @@ export async function machineStopSession(
     const params: RpcRequestFor<'stop-session'> = { sessionId };
     return options
         ? await apiSocket.machineRPC<RpcResponseFor<'stop-session'>, RpcRequestFor<'stop-session'>>(
-            machineId,
-            'stop-session',
-            params,
-            options,
-        )
+              machineId,
+              'stop-session',
+              params,
+              options,
+          )
         : await apiSocket.machineRPC<RpcResponseFor<'stop-session'>, RpcRequestFor<'stop-session'>>(
-            machineId,
-            'stop-session',
-            params,
-        );
+              machineId,
+              'stop-session',
+              params,
+          );
 }
 
 export type SessionArchiveStopResult =
@@ -299,6 +327,7 @@ export type SessionArchiveStopResult =
 type DaemonArchiveStopResult = Extract<SessionArchiveStopResult, { source: 'daemon' }>;
 
 export interface SessionArchiveStopOptions {
+    expectedRunnerEpoch?: number;
     onDaemonState?: (result: DaemonArchiveStopResult) => void;
 }
 
@@ -344,8 +373,79 @@ export function applyArchiveStopProjection(
         thinking: false,
         thinkingAt: now,
         metadata: session.metadata
-            ? { ...session.metadata, lifecycleState: 'archived', lifecycleStateSince: now }
+            ? {
+                  ...session.metadata,
+                  lifecycleState: 'archived',
+                  archivedBy: 'user',
+                  archiveReason: 'User archived',
+                  lifecycleStateSince: now,
+              }
             : session.metadata,
+    };
+}
+
+// A heartbeat timeout and a user's archive both set active=false. Only a
+// user action writes this distinction into the existing encrypted metadata.
+function userArchive(sessionId: string, expectedEpoch?: number) {
+    const generation = sync.getAccountGeneration();
+    const credentials = sync.getCredentials();
+    if (generation === null || !credentials) throw new Error('Not authenticated');
+    const assertCurrent = () => {
+        if (sync.getAccountGeneration() !== generation) throw new Error('Account changed');
+    };
+    const path = `/v1/sessions/${encodeURIComponent(sessionId)}`;
+    const read = async () => {
+        assertCurrent();
+        const { data } = await httpClient.request<{
+            session: {
+                id: string;
+                metadata: string;
+                metadataVersion: number;
+                runnerEpoch: number;
+                active: boolean;
+            };
+        }>(credentials, path);
+        assertCurrent();
+        const row = data?.session;
+        if (
+            row?.id !== sessionId ||
+            typeof row.metadata !== 'string' ||
+            typeof row.active !== 'boolean' ||
+            !Number.isSafeInteger(row.metadataVersion) ||
+            !Number.isSafeInteger(row.runnerEpoch)
+        ) {
+            throw new Error('Session unavailable');
+        }
+        if (expectedEpoch !== undefined && row.runnerEpoch !== expectedEpoch && row.active) {
+            throw new Error('Session restarted. Refresh before archiving.');
+        }
+        expectedEpoch = row.runnerEpoch;
+        return row;
+    };
+    return {
+        assertCurrent,
+        read,
+        commit: async () => {
+            // Read after stop to preserve the runner's last metadata changes.
+            // The server rejects a concurrent resume or edit instead of overwriting it.
+            const row = await read();
+            const encryption = sync.encryption.getSessionEncryption(sessionId);
+            if (!encryption) throw new Error('Session unavailable');
+            const raw = await encryption.decryptRaw(row.metadata);
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Session metadata unavailable');
+            const metadata = await encryption.encryptRaw({
+                ...raw,
+                lifecycleState: 'archived',
+                lifecycleStateSince: Date.now(),
+                archivedBy: 'user',
+                archiveReason: 'User archived',
+            });
+            assertCurrent();
+            await httpClient.request(credentials, path + '/archive', {
+                method: 'POST',
+                body: { metadata, expectedMetadataVersion: row.metadataVersion, runnerEpoch: row.runnerEpoch },
+            });
+        },
     };
 }
 
@@ -359,6 +459,8 @@ export async function requestSessionArchiveStop(
     machineId?: string,
     options: SessionArchiveStopOptions = {},
 ): Promise<SessionArchiveStopResult> {
+    const archive = userArchive(sessionId, options.expectedRunnerEpoch);
+    await archive.read();
     if (machineId) {
         let result: RpcResponseFor<'stop-session'> | undefined;
         try {
@@ -367,12 +469,14 @@ export async function requestSessionArchiveStop(
             // Fall through to the legacy session RPC for offline/old daemons.
             result = undefined;
         }
-        if (result && (
-            result.state === 'stopping'
-            || result.state === 'exited'
-            || result.state === 'timeout'
-            || result.state === 'not-found'
-        )) {
+        archive.assertCurrent();
+        if (
+            result &&
+            (result.state === 'stopping' ||
+                result.state === 'exited' ||
+                result.state === 'timeout' ||
+                result.state === 'not-found')
+        ) {
             let daemonState: DaemonArchiveStopResult = { state: result.state, source: 'daemon' };
             options.onDaemonState?.(daemonState);
 
@@ -388,6 +492,7 @@ export async function requestSessionArchiveStop(
                         setTimeout(resolve, DAEMON_STOP_OBSERVATION_INTERVAL_MS);
                     });
 
+                    archive.assertCurrent();
                     let nextResult: RpcResponseFor<'stop-session'>;
                     try {
                         nextResult = await machineStopSession(machineId, sessionId, {
@@ -402,10 +507,10 @@ export async function requestSessionArchiveStop(
                     }
 
                     if (
-                        nextResult.state !== 'stopping'
-                        && nextResult.state !== 'exited'
-                        && nextResult.state !== 'timeout'
-                        && nextResult.state !== 'not-found'
+                        nextResult.state !== 'stopping' &&
+                        nextResult.state !== 'exited' &&
+                        nextResult.state !== 'timeout' &&
+                        nextResult.state !== 'not-found'
                     ) {
                         break;
                     }
@@ -421,32 +526,15 @@ export async function requestSessionArchiveStop(
                 }
             }
 
-            // The archive action is user-intentional: make the server
-            // projection inactive after the bounded graceful-stop observation.
-            // The daemon/runner's own final event remains idempotent and can
-            // converge metadata if the App disappears during that window.
-            const archiveResult = await sessionArchive(sessionId);
-            if (!archiveResult.success) {
-                throw new Error(archiveResult.message || 'Failed to archive session');
-            }
+            await archive.commit();
             return daemonState;
         }
     }
 
+    archive.assertCurrent();
     const killResult = await sessionKill(sessionId);
-    if (killResult.success) {
-        const archiveResult = await sessionArchive(sessionId);
-        if (!archiveResult.success) {
-            throw new Error(archiveResult.message || 'Failed to archive session');
-        }
-        return { state: 'exited', source: 'session-rpc' };
-    }
-
-    const archiveResult = await sessionArchive(sessionId);
-    if (!archiveResult.success) {
-        throw new Error(archiveResult.message || 'Failed to archive session');
-    }
-    return { state: 'archived', source: 'server' };
+    await archive.commit();
+    return killResult.success ? { state: 'exited', source: 'session-rpc' } : { state: 'archived', source: 'server' };
 }
 
 /**
@@ -455,20 +543,21 @@ export async function requestSessionArchiveStop(
 export async function sessionRipgrep(
     sessionId: string,
     args: string[],
-    cwd?: string
+    cwd?: string,
+    listing?: SessionRipgrepRequest['listing'],
 ): Promise<SessionRipgrepResponse> {
     try {
-        const request: SessionRipgrepRequest = { args, cwd };
+        const request: SessionRipgrepRequest = { args, cwd, ...(listing && { listing }) };
         const response = await apiSocket.sessionRPC<SessionRipgrepResponse, SessionRipgrepRequest>(
             sessionId,
             'ripgrep',
-            request
+            request,
         );
         return response;
     } catch (error) {
         return {
             success: false,
-            error: error instanceof Error ? error.message : 'Unknown error'
+            error: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -478,16 +567,12 @@ export async function sessionRipgrep(
  */
 export async function sessionKill(sessionId: string): Promise<SessionKillResponse> {
     try {
-        const response = await apiSocket.sessionRPC<SessionKillResponse, {}>(
-            sessionId,
-            'killSession',
-            {}
-        );
+        const response = await apiSocket.sessionRPC<SessionKillResponse, {}>(sessionId, 'killSession', {});
         return response;
     } catch (error) {
         return {
             success: false,
-            message: error instanceof Error ? error.message : 'Unknown error'
+            message: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }
@@ -500,7 +585,9 @@ export async function sessionArchive(sessionId: string): Promise<{ success: bool
     try {
         const credentials = sync.getCredentials();
         if (!credentials) return { success: false, message: 'Not authenticated' };
-        await httpClient.request(credentials, `/v1/sessions/${encodeURIComponent(sessionId)}/archive`, { method: 'POST' });
+        await httpClient.request(credentials, `/v1/sessions/${encodeURIComponent(sessionId)}/archive`, {
+            method: 'POST',
+        });
         return { success: true };
     } catch (error) {
         return { success: false, message: error instanceof Error ? error.message : 'Unknown error' };
@@ -521,7 +608,7 @@ export async function sessionDelete(sessionId: string): Promise<{ success: boole
     } catch (error) {
         return {
             success: false,
-            message: error instanceof Error ? error.message : 'Unknown error'
+            message: error instanceof Error ? error.message : 'Unknown error',
         };
     }
 }

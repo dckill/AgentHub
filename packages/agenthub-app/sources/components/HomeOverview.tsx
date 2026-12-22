@@ -1,3 +1,5 @@
+import { AmberRaisedFill, amberFrameStyle } from './AmberRaisedFill';
+import { getAmberRaisedButtonVisuals } from './amberVisuals';
 import * as React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -5,12 +7,7 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { Typography } from '@/constants/Typography';
 import { useNavigateToSession } from '@/hooks/useNavigateToSession';
-import {
-    useAllMachines,
-    useAllSessions,
-    useProjectListViewData,
-    useSocketStatus,
-} from '@/sync/storage';
+import { useAllMachines, useAllSessions, useProjectListViewData, useSocketStatus } from '@/sync/storage';
 import { isMachineOnline } from '@/utils/machineUtils';
 import { resolveSessionDisplayTitle } from '@/utils/sessionTitle';
 import { t } from '@/text';
@@ -205,6 +202,7 @@ const stylesheet = StyleSheet.create((theme) => ({
 export function HomeOverview() {
     const styles = stylesheet;
     const { theme } = useUnistyles();
+    const amber = getAmberRaisedButtonVisuals(theme);
     const router = useRouter();
     const navigateToSession = useNavigateToSession();
     const projectList = useProjectListViewData();
@@ -212,20 +210,24 @@ export function HomeOverview() {
     const sessions = useAllSessions();
     const socketStatus = useSocketStatus();
 
-    const model = React.useMemo(() => buildHomeOverviewModel({
-        dataReady: projectList !== null,
-        socketStatus: socketStatus.status,
-        machines: machines.map((machine) => ({
-            id: machine.id,
-            online: isMachineOnline(machine),
-        })),
-        sessions: sessions.map((session) => ({
-            id: session.id,
-            updatedAt: session.updatedAt,
-            active: session.active,
-            title: resolveSessionDisplayTitle(session.metadata),
-        })),
-    }), [machines, projectList, sessions, socketStatus.status]);
+    const model = React.useMemo(
+        () =>
+            buildHomeOverviewModel({
+                dataReady: projectList !== null,
+                socketStatus: socketStatus.status,
+                machines: machines.map((machine) => ({
+                    id: machine.id,
+                    online: isMachineOnline(machine),
+                })),
+                sessions: sessions.map((session) => ({
+                    id: session.id,
+                    updatedAt: session.updatedAt,
+                    active: session.active,
+                    title: resolveSessionDisplayTitle(session.metadata),
+                })),
+            }),
+        [machines, projectList, sessions, socketStatus.status],
+    );
 
     const newSessionLabel = t('newSession.title');
 
@@ -293,7 +295,9 @@ export function HomeOverview() {
         <ScrollView style={styles.container} contentContainerStyle={styles.content}>
             <View>
                 <Text style={styles.eyebrow}>{t('homeOverview.eyebrow')}</Text>
-                <Text accessibilityRole="header" style={styles.title}>{t('homeOverview.title')}</Text>
+                <Text accessibilityRole="header" style={styles.title}>
+                    {t('homeOverview.title')}
+                </Text>
                 <Text style={styles.subtitle}>{t('homeOverview.subtitle')}</Text>
                 <Pressable
                     accessibilityRole="button"
@@ -303,12 +307,15 @@ export function HomeOverview() {
                     onPress={() => router.navigate('/new')}
                     style={({ pressed }) => [
                         styles.primaryButton,
+                        amberFrameStyle(theme, amber),
+                        { borderRadius: 22 },
                         pressed && styles.primaryButtonPressed,
                         !model.canStartSession && styles.primaryButtonDisabled,
                     ]}
                 >
-                    <Ionicons name="add" size={18} color={theme.colors.button.primary.tint} />
-                    <Text style={styles.primaryButtonText}>{newSessionLabel}</Text>
+                    <AmberRaisedFill visuals={amber} />
+                    <Ionicons name="chatbubble-ellipses-outline" size={17} color={amber.textColor} />
+                    <Text style={[styles.primaryButtonText, { color: amber.textColor }]}>{newSessionLabel}</Text>
                 </Pressable>
             </View>
 
@@ -358,7 +365,9 @@ export function HomeOverview() {
                     {model.recentWork.length === 0 ? (
                         <View style={styles.emptyRecent}>
                             <Text style={styles.emptyRecentTitle}>{t('homeOverview.noRecentWork')}</Text>
-                            <Text style={styles.emptyRecentDescription}>{t('homeOverview.noRecentWorkDescription')}</Text>
+                            <Text style={styles.emptyRecentDescription}>
+                                {t('homeOverview.noRecentWorkDescription')}
+                            </Text>
                         </View>
                     ) : (
                         <View style={styles.recentList}>
@@ -379,10 +388,16 @@ export function HomeOverview() {
                                         <Ionicons
                                             name={session.active ? 'radio-button-on-outline' : 'archive-outline'}
                                             size={17}
-                                            color={session.active ? theme.colors.status.connected : theme.colors.textSecondary}
+                                            color={
+                                                session.active
+                                                    ? theme.colors.status.connected
+                                                    : theme.colors.textSecondary
+                                            }
                                         />
                                         <View style={styles.recentText}>
-                                            <Text numberOfLines={1} style={styles.recentTitle}>{title}</Text>
+                                            <Text numberOfLines={1} style={styles.recentTitle}>
+                                                {title}
+                                            </Text>
                                             <Text style={styles.recentMeta}>{stateLabel}</Text>
                                         </View>
                                         <Ionicons name="chevron-forward" size={16} color={theme.colors.textSecondary} />

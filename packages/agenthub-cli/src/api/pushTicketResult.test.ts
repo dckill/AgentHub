@@ -32,3 +32,7 @@ describe('classifyPushTicketChunk', () => {
         });
     });
 });
+
+it('stops retrying permanently unregistered installs', () => {
+    expect(classifyPushTicketChunk([{ status: 'error', details: { error: 'DeviceNotRegistered' } }]).shouldRetry).toBe(false);
+});

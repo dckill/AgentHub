@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { act, create } = require('react-test-renderer') as {
     act: (callback: () => Promise<void> | void) => Promise<void>;
-    create: (element: React.ReactElement) => { unmount: () => void };
+    create: (element: React.ReactElement) => { unmount: () => void; update: (element: React.ReactElement) => void };
 };
 
 const mockSource = {
@@ -63,4 +63,25 @@ describe('useDirectoryTree RPC presence gate', () => {
             renderer?.unmount();
         });
     });
+});
+
+it('isolates lazy reads by machine and avoids duplicate expansion RPCs', async () => {
+    let state!: ReturnType<typeof useDirectoryTree>;
+    let view!: ReturnType<typeof create>;
+    let resolve!: (data: unknown) => void;
+    mockSource.isMethodAvailable.mockResolvedValue(true);
+    mockSource.getDirectoryTree.mockResolvedValue({ success: true, tree: { children: [{ name: 'src', path: '/repo/src', type: 'directory' }] } });
+    mockSource.listDirectory.mockReturnValue(new Promise(done => { resolve = done; }));
+    function Harness({ id }: { id: string }) {
+        state = useDirectoryTree({ kind: 'machine', machineId: id }, '/repo');
+        return null;
+    }
+    await act(async () => { view = create(React.createElement(Harness, { id: 'a' })); });
+    await act(async () => { void state.toggleNode('/repo/src'); void state.toggleNode('/repo/src'); });
+    await act(async () => { view.update(React.createElement(Harness, { id: 'b' })); });
+    await act(async () => { resolve({ success: true, entries: [{ name: 'a-only', type: 'file' }] }); });
+    expect(state.tree[0].children).toEqual([]);
+    expect(mockSource.listDirectory).toHaveBeenCalledOnce();
+    expect(state.loadingPaths.size).toBe(0);
+    await act(async () => view.unmount());
 });

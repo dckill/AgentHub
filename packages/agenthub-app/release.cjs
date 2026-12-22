@@ -26,13 +26,13 @@ const actions = [
   {
     id: "developer-build",
     label: "Developer build",
-    description: "Run development/preview builds plus TestFlight store submissions",
+    description: "Run development/preview builds without store submission",
     scripts: ["release:build:developer"],
   },
   {
     id: "appstore-build",
     label: "App Store build",
-    description: "Run production store builds and auto-submit",
+    description: "Run production store builds without submission",
     scripts: ["release:build:appstore"],
   },
   {

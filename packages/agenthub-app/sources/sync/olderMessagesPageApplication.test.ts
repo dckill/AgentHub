@@ -47,3 +47,12 @@ describe('applyOlderMessagesPage', () => {
         });
     });
 });
+
+it('stops backward pagination if the page repeats or advances the cursor', () => {
+    for (const processedMinSeq of [50, 60, null]) {
+        const page = applyOlderMessagesPage({ currentFirstSeq: 50, currentLastSeq: 90,
+            processedMinSeq, processedMaxSeq: 75, hasMore: true });
+        expect(page.firstSeq).toBe(50);
+        expect(page.hasMoreBefore).toBe(false);
+    }
+});

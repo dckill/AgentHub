@@ -18,7 +18,13 @@ describe('accessibility permission batch', () => {
         expect((content.match(/accessibilityRole="button"/g) ?? []).length).toBe(8);
         expect(content).toContain("accessibilityLabel={t('common.yes')}");
         expect(content).toContain("accessibilityLabel={t('codex.permissions.yesForSession')}");
-        expect(content).toContain("accessibilityLabel={t('codex.permissions.stopAndExplain')}");
+        expect(content).toContain(
+            "accessibilityLabel={scopedGrant ? t('common.no') : t('codex.permissions.stopAndExplain')}",
+        );
+        expect(content).toContain(
+            "if (!scopedGrant) storage.getState().updateSessionPermissionMode(sessionId, 'yolo')",
+        );
+        expect(content).toContain("scopedGrant ? 'denied' : 'abort'");
         expect(content).toContain("accessibilityLabel={t('claude.permissions.yesAllowAllEdits')}");
         expect(content).toContain("accessibilityLabel={t('claude.permissions.yesAllowEverything')}");
         expect(content).toContain("accessibilityLabel={t('claude.permissions.yesForTool')}");

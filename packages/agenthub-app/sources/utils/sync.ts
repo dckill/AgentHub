@@ -1,4 +1,4 @@
-import { backoff } from "@/utils/time";
+import { backoff } from '@/utils/time';
 
 export class InvalidateSync {
     private _invalidated = false;
@@ -59,20 +59,25 @@ export class InvalidateSync {
             else pending.resolve();
         }
         this._pendings = [];
-    }
-
+    };
 
     private _doSync = async () => {
+        // Only the callers present at dispatch belong to this attempt.
+        const waiting = this._pendings.length;
         try {
             await backoff(async () => {
                 if (this._stopped) return;
                 await this._command();
             });
         } catch (error) {
-            this._invalidated = false;
-            this._invalidatedDouble = false;
-            this._notifyPendings(error);
-            return;
+            if (this._stopped) return;
+            if (!this._invalidatedDouble) {
+                this._invalidated = false;
+                this._notifyPendings(error);
+                return;
+            }
+            for (const waiter of this._pendings.splice(0, waiting)) waiter.reject(error);
+            // A newer invalidation still needs its own run, even after a terminal failure.
         }
         if (this._stopped) {
             this._notifyPendings();
@@ -85,7 +90,7 @@ export class InvalidateSync {
             this._invalidated = false;
             this._notifyPendings();
         }
-    }
+    };
 }
 
 export class ValueSync<T> {
@@ -145,32 +150,36 @@ export class ValueSync<T> {
             else pending.resolve();
         }
         this._pendings = [];
-    }
+    };
 
     private _doSync = async () => {
         while (this._hasValue && !this._stopped) {
+            const waiting = this._pendings.length;
             const value = this._latestValue!;
             this._hasValue = false;
-            
+
             try {
                 await backoff(async () => {
                     if (this._stopped) return;
                     await this._command(value);
                 });
             } catch (error) {
-                this._hasValue = false;
+                if (this._hasValue && !this._stopped) {
+                    for (const waiter of this._pendings.splice(0, waiting)) waiter.reject(error);
+                    continue;
+                }
                 this._processing = false;
                 this._notifyPendings(error);
                 return;
             }
-            
+
             if (this._stopped) {
                 this._notifyPendings();
                 return;
             }
         }
-        
+
         this._processing = false;
         this._notifyPendings();
-    }
+    };
 }

@@ -38,8 +38,8 @@ describe('RunnerShutdownCoordinator', () => {
         'turn-end',
         'thinking:false',
         `archived:${trigger}`,
-        'session-end',
         'flush',
+        'session-end',
         'close-session',
         'cleanup-local',
       ]);
@@ -74,8 +74,8 @@ describe('RunnerShutdownCoordinator', () => {
       'turn-end',
       'thinking:false',
       'archived:backend fatal',
-      'session-end',
       'flush',
+      'session-end',
       'close-session',
       'cleanup-local',
     ]);
@@ -117,8 +117,8 @@ describe('RunnerShutdownCoordinator', () => {
           ...(phase === 'active' ? [`${flavor}:${phase}:turn-end`] : []),
           `${flavor}:${phase}:thinking:false`,
           `${flavor}:${phase}:archived:${trigger}`,
-          `${flavor}:${phase}:session-end`,
           `${flavor}:${phase}:flush`,
+          `${flavor}:${phase}:session-end`,
           `${flavor}:${phase}:close-session`,
           `${flavor}:${phase}:cleanup-local`,
         ]);

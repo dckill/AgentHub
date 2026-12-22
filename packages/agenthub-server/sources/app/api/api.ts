@@ -111,7 +111,8 @@ export async function startApi() {
 
     // Start HTTP 
     const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 13017;
-    await app.listen({ port, host: '0.0.0.0' });
+    const host = process.env.AGENTHUB_LOOPBACK_ONLY === '1' ? '127.0.0.1' : '0.0.0.0';
+    await app.listen({ port, host });
     onShutdown('api', async () => {
         await app.close();
     });

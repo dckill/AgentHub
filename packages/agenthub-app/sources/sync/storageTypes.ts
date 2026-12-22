@@ -1,10 +1,10 @@
-import { z } from "zod";
+import { z } from 'zod';
 import {
     AgentStateSchema as SharedAgentStateSchema,
     MetadataSchema as SharedMetadataSchema,
     type AgentState as SharedAgentState,
     type Metadata as SharedMetadata,
-} from "@artsum/agenthub-wire";
+} from '@artsum/agenthub-wire';
 
 //
 // Agent states
@@ -15,22 +15,28 @@ export type Metadata = SharedMetadata;
 
 export const AgentGoalSourceSchema = z.enum(['claude', 'codex']);
 
-export const AgentGoalProgressStepSchema = z.object({
-    text: z.string().trim().min(1),
-    status: z.enum(['pending', 'in_progress', 'completed']),
-}).strict();
+export const AgentGoalProgressStepSchema = z
+    .object({
+        text: z.string().trim().min(1),
+        status: z.enum(['pending', 'in_progress', 'completed']),
+    })
+    .strict();
 
-export const AgentGoalProgressSchema = z.object({
-    currentStep: z.number().int().positive().optional(),
-    totalSteps: z.number().int().positive().optional(),
-    steps: z.array(AgentGoalProgressStepSchema).optional(),
-}).strict();
+export const AgentGoalProgressSchema = z
+    .object({
+        currentStep: z.number().int().positive().optional(),
+        totalSteps: z.number().int().positive().optional(),
+        steps: z.array(AgentGoalProgressStepSchema).optional(),
+    })
+    .strict();
 
-export const AgentGoalCapabilitiesSchema = z.object({
-    clear: z.boolean().optional(),
-    stop: z.boolean().optional(),
-    edit: z.boolean().optional(),
-}).strict();
+export const AgentGoalCapabilitiesSchema = z
+    .object({
+        clear: z.boolean().optional(),
+        stop: z.boolean().optional(),
+        edit: z.boolean().optional(),
+    })
+    .strict();
 
 const AgentGoalStatusBaseSchema = z.object({
     source: AgentGoalSourceSchema,
@@ -59,18 +65,22 @@ export const AgentGoalStatusSchema = z.discriminatedUnion('status', [
 
 export type AgentGoalStatus = z.infer<typeof AgentGoalStatusSchema>;
 
-export const UsageLimitWindowSchema = z.object({
-    id: z.string().trim().min(1),
-    label: z.string().optional(),
-    status: z.enum(['allowed', 'allowed_warning', 'rejected']).optional(),
-    utilization: z.number().min(0).max(100).nullable().optional(),
-    resetsAt: z.number().nonnegative().nullable().optional(),
-}).strict();
+export const UsageLimitWindowSchema = z
+    .object({
+        id: z.string().trim().min(1),
+        label: z.string().optional(),
+        status: z.enum(['allowed', 'allowed_warning', 'rejected']).optional(),
+        utilization: z.number().min(0).max(100).nullable().optional(),
+        resetsAt: z.number().nonnegative().nullable().optional(),
+    })
+    .strict();
 
-export const UsageLimitsSchema = z.object({
-    capturedAt: z.number().nonnegative(),
-    windows: z.array(UsageLimitWindowSchema),
-}).strict();
+export const UsageLimitsSchema = z
+    .object({
+        capturedAt: z.number().nonnegative(),
+        windows: z.array(UsageLimitWindowSchema),
+    })
+    .strict();
 
 export const AgentStateSchema = SharedAgentStateSchema;
 export type AgentState = SharedAgentState;
@@ -87,19 +97,20 @@ export const TodoItemsSchema = z.array(TodoItemSchema);
 export type TodoItem = z.infer<typeof TodoItemSchema>;
 
 export interface Session {
-    id: string,
-    seq: number,
-    createdAt: number,
-    updatedAt: number,
-    active: boolean,
-    activeAt: number,
-    metadata: Metadata | null,
-    metadataVersion: number,
-    agentState: AgentState | null,
-    agentStateVersion: number,
-    thinking: boolean,
-    thinkingAt: number,
-    presence: "online" | number, // "online" when active, timestamp when last seen
+    runnerEpoch?: number;
+    id: string;
+    seq: number;
+    createdAt: number;
+    updatedAt: number;
+    active: boolean;
+    activeAt: number;
+    metadata: Metadata | null;
+    metadataVersion: number;
+    agentState: AgentState | null;
+    agentStateVersion: number;
+    thinking: boolean;
+    thinkingAt: number;
+    presence: 'online' | number; // "online" when active, timestamp when last seen
     todos?: TodoItem[];
     draft?: string | null; // Local draft message, not synced to server
     permissionMode?: string | null; // Local permission mode key, not synced to server
@@ -120,11 +131,11 @@ export interface Session {
 }
 
 export interface DecryptedMessage {
-    id: string,
-    seq: number | null,
-    localId: string | null,
-    content: any,
-    createdAt: number,
+    id: string;
+    seq: number | null;
+    localId: string | null;
+    content: any;
+    createdAt: number;
 }
 
 //
@@ -146,23 +157,29 @@ export const MachineMetadataSchema = z.object({
     daemonLastKnownPid: z.number().optional(),
     shutdownRequestedAt: z.number().optional(),
     shutdownSource: z.enum(['agenthub-app', 'agenthub-cli', 'os-signal', 'unknown']).optional(),
-    cliAvailability: z.object({
-        claude: z.boolean(),
-        codex: z.boolean(),
-        detectedAt: z.number(),
-    }).optional(),
-    resumeSupport: z.object({
-        rpcAvailable: z.boolean(),
-        requiresSameMachine: z.boolean(),
-        requiresAgentHubAgentAuth: z.boolean(),
-        agenthubAgentAuthenticated: z.boolean(),
-        detectedAt: z.number(),
-    }).optional(),
-    localCredentialStatus: z.object({
-        claude: z.boolean(),
-        codex: z.boolean(),
-        detectedAt: z.number(),
-    }).optional(),
+    cliAvailability: z
+        .object({
+            claude: z.boolean(),
+            codex: z.boolean(),
+            detectedAt: z.number(),
+        })
+        .optional(),
+    resumeSupport: z
+        .object({
+            rpcAvailable: z.boolean(),
+            requiresSameMachine: z.boolean(),
+            requiresAgentHubAgentAuth: z.boolean(),
+            agenthubAgentAuthenticated: z.boolean(),
+            detectedAt: z.number(),
+        })
+        .optional(),
+    localCredentialStatus: z
+        .object({
+            claude: z.boolean(),
+            codex: z.boolean(),
+            detectedAt: z.number(),
+        })
+        .optional(),
 });
 
 export type MachineMetadata = z.infer<typeof MachineMetadataSchema>;
@@ -173,10 +190,10 @@ export interface Machine {
     createdAt: number;
     updatedAt: number;
     active: boolean;
-    activeAt: number;  // Changed from lastActiveAt to activeAt for consistency
+    activeAt: number; // Changed from lastActiveAt to activeAt for consistency
     metadata: MachineMetadata | null;
     metadataVersion: number;
-    daemonState: any | null;  // Dynamic daemon state (runtime info)
+    daemonState: any | null; // Dynamic daemon state (runtime info)
     daemonStateVersion: number;
 }
 
@@ -197,9 +214,9 @@ export interface GitStatus {
     unstagedLinesAdded: number;
     unstagedLinesRemoved: number;
     // Computed totals
-    linesAdded: number;      // stagedLinesAdded + unstagedLinesAdded
-    linesRemoved: number;    // stagedLinesRemoved + unstagedLinesRemoved
-    linesChanged: number;    // Total lines that were modified (added + removed)
+    linesAdded: number; // stagedLinesAdded + unstagedLinesAdded
+    linesRemoved: number; // stagedLinesRemoved + unstagedLinesRemoved
+    linesChanged: number; // Total lines that were modified (added + removed)
     // Branch tracking information (from porcelain v2)
     upstreamBranch?: string | null; // Name of upstream branch
     aheadCount?: number; // Commits ahead of upstream

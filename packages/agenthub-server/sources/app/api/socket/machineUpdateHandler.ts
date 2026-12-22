@@ -20,9 +20,11 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
             machineAliveEventsCounter.inc();
 
             // Basic validation
-            if (!data || typeof data.time !== 'number' || !data.machineId) {
+            if (!data || !Number.isFinite(data.time) || !data.machineId) {
                 return;
             }
+
+            if (socket.data.clientType !== 'machine-scoped' || socket.data.machineId !== data.machineId) return;
 
             let t = data.time;
             if (t > Date.now()) {
@@ -34,12 +36,12 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
 
             // Check machine validity using cache
             const isValid = await activityCache.isMachineValid(data.machineId, userId);
-            if (!isValid) {
+            if (!isValid || socket.disconnected) {
                 return;
             }
 
             // Queue database update (will only update if time difference is significant)
-            activityCache.queueMachineUpdate(data.machineId, t);
+            if (!activityCache.queueMachineUpdate(data.machineId, t)) return;
 
             const machineActivity = buildMachineActivityEphemeral(data.machineId, true, t);
             eventRouter.emitEphemeral({
@@ -65,6 +67,12 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
                 return;
             }
 
+            if (socket.disconnected || !((socket.data.clientType ?? 'user-scoped') === 'user-scoped' ||
+                (socket.data.clientType === 'machine-scoped' && socket.data.machineId === machineId))) {
+                callback?.({ result: 'error', message: 'Machine scope mismatch' });
+                return;
+            }
+
             // Resolve machine
             const machine = await db.machine.findFirst({
                 where: {
@@ -72,7 +80,7 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
                     id: machineId
                 }
             });
-            if (!machine) {
+            if (!machine || socket.disconnected) {
                 if (callback) {
                     callback({ result: 'error', message: 'Machine not found' });
                 }
@@ -159,6 +167,11 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
                 return;
             }
 
+            if (socket.disconnected || !(socket.data.clientType === 'machine-scoped' && socket.data.machineId === machineId)) {
+                callback?.({ result: 'error', message: 'Machine scope mismatch' });
+                return;
+            }
+
             // Resolve machine
             const machine = await db.machine.findFirst({
                 where: {
@@ -166,7 +179,7 @@ export function machineUpdateHandler(userId: string, socket: Socket) {
                     id: machineId
                 }
             });
-            if (!machine) {
+            if (!machine || socket.disconnected) {
                 if (callback) {
                     callback({ result: 'error', message: 'Machine not found' });
                 }

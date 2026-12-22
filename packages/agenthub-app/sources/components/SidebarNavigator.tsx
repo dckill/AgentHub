@@ -5,19 +5,15 @@ import { useIsTablet } from '@/utils/responsive';
 import { SidebarView } from './SidebarView';
 import { Slot } from 'expo-router';
 import { Platform, useWindowDimensions } from 'react-native';
-import { getSidebarNavigationMode } from './sidebarNavigationMode';
+import { isTauri } from '@/utils/isTauri';
+import { getSessionSidebarWidth, getSidebarNavigationMode } from './sidebarNavigationMode';
 
 export const SidebarNavigator = React.memo(() => {
     const auth = useAuth();
     const isTablet = useIsTablet();
     const showPermanentDrawer = auth.isAuthenticated && isTablet;
-    const { width: windowWidth } = useWindowDimensions();
-
-    // Calculate drawer width only when needed
-    const drawerWidth = React.useMemo(() => {
-        if (!showPermanentDrawer) return 280; // Default width for hidden drawer
-        return Math.min(Math.max(Math.floor(windowWidth * 0.3), 250), 360);
-    }, [windowWidth, showPermanentDrawer]);
+    const { width, height } = useWindowDimensions();
+    const drawerWidth = getSessionSidebarWidth(width, height, Platform.OS === 'web' && !isTauri());
 
     const drawerNavigationOptions = React.useMemo(() => {
         if (!showPermanentDrawer) {
@@ -33,7 +29,7 @@ export const SidebarNavigator = React.memo(() => {
                 },
             };
         }
-        
+
         // When drawer is permanent
         return {
             lazy: false,
@@ -53,10 +49,7 @@ export const SidebarNavigator = React.memo(() => {
     }, [showPermanentDrawer, drawerWidth]);
 
     // Always render SidebarView but hide it when not needed
-    const drawerContent = React.useCallback(
-        () => <SidebarView />,
-        []
-    );
+    const drawerContent = React.useCallback(() => <SidebarView />, []);
 
     if (getSidebarNavigationMode(auth.isAuthenticated, Platform.OS) === 'slot') {
         return <Slot />;
@@ -67,5 +60,5 @@ export const SidebarNavigator = React.memo(() => {
             screenOptions={drawerNavigationOptions}
             drawerContent={showPermanentDrawer ? drawerContent : undefined}
         />
-    )
+    );
 });

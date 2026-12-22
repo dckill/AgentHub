@@ -5,7 +5,7 @@
  * - Functions with typed object parameters for dynamic text
  */
 
-import { TranslationStructure } from "../_default";
+import { TranslationStructure } from '../_default';
 
 /**
  * Chinese plural helper function
@@ -67,7 +67,8 @@ export const zhHans: TranslationStructure = {
         attachmentUploadFailedTitle: '附件上传失败',
         attachmentUploadFailedMessage: '图片未能安全上传，内容已保留，请检查网络后重试。',
         attachmentUploadPartialTitle: '部分附件上传失败',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `${count} 个图片未能上传；其余附件和消息已发送。`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `${count} 个图片未能上传；其余附件和消息已发送。`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `附件：${name}`,
         sessionControlObserver: '只读：其他设备正在控制此会话',
         sessionControlController: '当前设备正在控制此会话',
@@ -85,7 +86,6 @@ export const zhHans: TranslationStructure = {
         status: '状态',
     },
 
-
     status: {
         connected: '已连接',
         connecting: '连接中',
@@ -95,6 +95,26 @@ export const zhHans: TranslationStructure = {
         offline: '离线',
         lastSeen: ({ time }: { time: string }) => `最后活跃时间 ${time}`,
         permissionRequired: '需要权限',
+        promptRetained: '会话已创建，首条消息已保留。请重试发送。',
+        searchSessions: '搜索会话或项目',
+        noMatches: '没有匹配的会话',
+        pin: '在项目中置顶',
+        unpin: '取消置顶',
+        family: '相关会话',
+        parent: '父会话',
+        sibling: '同级分支',
+        child: '子会话',
+        sharedWorkspace: '共用工作目录',
+        workspaceWarning: '其他智能体正在此目录执行任务。继续共用目录，或取消后选择独立工作树。',
+        blockedSend: '发送已暂停',
+        retrySend: '等待重试',
+        queuedSend: '待发送',
+        discardSend: '从发送队列移除此消息和附件？',
+        actionSaved: '操作已保存',
+        confirmOnline: '恢复连接后，请在会话详情中确认操作。',
+        sessionChanged: '会话已更新，请先检查最新内容。',
+        needsAnswer: '待回复',
+        loadEarlier: '加载更早的消息',
         activeNow: '当前活跃',
         unknown: '未知',
     },
@@ -148,7 +168,8 @@ export const zhHans: TranslationStructure = {
         developer: '开发者',
         developerTools: '开发者工具',
         about: '关于',
-        aboutFooter: 'AgentHub 是一个 Codex 和 Claude Code 工作台客户端。它采用端到端加密，您的账户仅存储在本地设备上。与 Anthropic 无关联。',
+        aboutFooter:
+            'AgentHub 是一个 Codex 和 Claude Code 工作台客户端。它采用端到端加密，您的账户仅存储在本地设备上。与 Anthropic 无关联。',
         whatsNew: '更新日志',
         whatsNewSubtitle: '查看最新更新和改进',
         reportIssue: '报告问题',
@@ -184,7 +205,7 @@ export const zhHans: TranslationStructure = {
         themeDescription: '选择您喜欢的配色方案',
         themeOptions: {
             adaptive: '自适应',
-            light: '浅色', 
+            light: '浅色',
             dark: '深色',
         },
         themeDescriptions: {
@@ -195,7 +216,7 @@ export const zhHans: TranslationStructure = {
         display: '显示',
         displayDescription: '控制布局和间距',
         collapseAgentWork: '自动折叠执行过程',
-        collapseAgentWorkDescription: '收到最终回复后，将工具调用、文件更新和中间进度收进简洁摘要',
+        collapseAgentWorkDescription: '每轮工具调用合并为一张可展开的卡片，文字和待办始终显示',
         inlineToolCalls: '内联工具调用',
         inlineToolCallsDescription: '在聊天消息中直接显示工具调用',
         expandTodoLists: '展开待办列表',
@@ -322,18 +343,13 @@ export const zhHans: TranslationStructure = {
         sessionDeletedDescription: '此会话已被永久删除',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field} 必须在 ${min} 和 ${max} 之间`,
-        retryIn: ({ seconds }: { seconds: number }) =>
-            `${seconds} 秒后重试`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (错误 ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) => 
-            `断开连接 ${service} 失败`,
-        connectServiceFailed: ({ service }: { service: string }) =>
-            `连接 ${service} 失败。请重试。`,
+        retryIn: ({ seconds }: { seconds: number }) => `${seconds} 秒后重试`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (错误 ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `断开连接 ${service} 失败`,
+        connectServiceFailed: ({ service }: { service: string }) => `连接 ${service} 失败。请重试。`,
         searchFailed: '搜索失败。请重试。',
     },
 
@@ -475,7 +491,6 @@ export const zhHans: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: '会话历史',
@@ -494,6 +509,11 @@ export const zhHans: TranslationStructure = {
         noCommandOutput: '[命令已完成，无输出]',
         sandboxed: '（沙盒）',
         newSessionPlaceholder: '您想做什么？',
+        existingDraftTitle: '已有新会话草稿',
+        existingDraftHint: '请先处理新会话中的草稿，以免覆盖。',
+        historyDraftIntro: '以下是历史会话摘录，仅供参考，请等待我的新指令。',
+        historyDraftHint: '原会话缺少标识，可将最近的对话放入新草稿，检查后再发送。',
+        startFromHistory: '基于历史新建会话',
         importOfficialTitle: '正在接管电脑会话',
         importOfficialDescription: '正在导入对话内容、恢复上下文并同步当前状态，完成前暂不可操作。',
         forkSession: '分叉完整会话',
@@ -527,7 +547,7 @@ export const zhHans: TranslationStructure = {
         failedToConnectToServer: '连接服务器失败',
         currentlyUsingCustomServer: '当前使用自定义服务器',
         customServerUrlLabel: '自定义服务器 URL',
-        advancedFeatureFooter: "这是一个高级功能。只有在您知道自己在做什么时才更改服务器。更改服务器后您需要重新登录。"
+        advancedFeatureFooter: '这是一个高级功能。只有在您知道自己在做什么时才更改服务器。更改服务器后您需要重新登录。',
     },
 
     sessionInfo: {
@@ -561,7 +581,8 @@ export const zhHans: TranslationStructure = {
         resumeSessionSubtitle: '在同一台设备上恢复此会话',
         resumeSessionSameMachineOnly: '此会话只能在启动它的设备上恢复。',
         resumeSessionMachineOffline: '此设备离线。只有在线时才能恢复会话。',
-        resumeSessionNeedsAgentHubAgent: '此设备无法恢复会话。请运行 `agenthub-agent auth login` 以启用 AgentHub 控制。',
+        resumeSessionNeedsAgentHubAgent:
+            '此设备无法恢复会话。请运行 `agenthub-agent auth login` 以启用 AgentHub 控制。',
         resumeSessionMissingMachine: '此会话缺少设备元数据，无法恢复。',
         resumeSessionMissingBackendId: '此会话没有可恢复的 Claude 或 Codex 标识符。',
         resumeSessionUnexpectedDirectoryPrompt: '恢复会话无法创建目录。请从原始路径手动启动会话。',
@@ -587,8 +608,13 @@ export const zhHans: TranslationStructure = {
         thinkingSince: '思考开始时间',
         cliVersion: 'CLI 版本',
         cliVersionOutdated: '需要更新 CLI',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `已安装版本 ${currentVersion}。请更新到 ${requiredVersion} 或更高版本`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `已安装版本 ${currentVersion}。请更新到 ${requiredVersion} 或更高版本`,
         updateCliInstructions: '请运行 npm install -g @artsum/agenthub@latest，然后使用 `agenthub` 命令。',
         deleteSession: '永久删除会话',
         deleteSessionSubtitle: '删除此会话和所有消息，此操作无法撤销。',
@@ -613,12 +639,12 @@ export const zhHans: TranslationStructure = {
         removeWorktree: '删除 Worktree',
         removeWorktreeSubtitle: '从仓库中移除此 Worktree',
         removeWorktreeFailed: '删除 Worktree 失败',
-
     },
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `上下文：已用 ${used} / ${total} 个 token（${percent}%）`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `上下文：已用 ${used} / ${total} 个 token（${percent}%）`,
             limitFiveHour: '5 小时限额',
             limitSevenDay: '7 天限额',
             limitRemaining: ({ percent }: { percent: number }) => `剩余 ${percent}%`,
@@ -863,10 +889,12 @@ export const zhHans: TranslationStructure = {
         },
         taskView: {
             initializing: '正在初始化 agent...',
-            moreTools: ({ count }: { count: number }) => `+${count} 个更多${plural({ count, singular: '工具', plural: '工具' })}`,
+            moreTools: ({ count }: { count: number }) =>
+                `+${count} 个更多${plural({ count, singular: '工具', plural: '工具' })}`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `已完成 ${completed}/${total} · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `已完成 ${completed}/${total} · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `待办 ${completed}/${total}`,
             statusCompleted: '已完成',
             statusInProgress: '进行中',
@@ -905,7 +933,8 @@ export const zhHans: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `搜索(模式: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `搜索(路径: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `获取 URL(网址: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `编辑 Notebook(文件: ${path}, 模式: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `编辑 Notebook(文件: ${path}, 模式: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `待办列表(数量: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Web 搜索(查询: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(模式: ${pattern})`,
@@ -923,14 +952,21 @@ export const zhHans: TranslationStructure = {
             other: '其他',
             otherDescription: '输入您自己的答案',
             otherPlaceholder: '输入您的答案...',
-        }
+        },
     },
 
     sideChat: {
-        panelTitle: '侧边对话', allFiles: '全部文件', newChat: '新建侧边对话', startButton: '开始侧边对话', creating: '正在创建…',
+        panelTitle: '侧边对话',
+        allFiles: '全部文件',
+        newChat: '新建侧边对话',
+        startButton: '开始侧边对话',
+        creating: '正在创建…',
         unavailable: '机器离线或缺少 Provider 会话元数据，当前会话暂时无法分叉。',
-        emptyTitle: '还没有侧边对话', emptySubtitle: '创建一条继承父会话上下文、但不会写回父会话记录的隔离对话。',
-        close: '关闭侧边对话', expand: '全屏打开侧边对话', defaultTitle: ({ index }: { index: number }) => `侧边对话 ${index}`,
+        emptyTitle: '还没有侧边对话',
+        emptySubtitle: '创建一条继承父会话上下文、但不会写回父会话记录的隔离对话。',
+        close: '关闭侧边对话',
+        expand: '全屏打开侧边对话',
+        defaultTitle: ({ index }: { index: number }) => `侧边对话 ${index}`,
     },
     files: {
         addPanel: '添加工作台面板',
@@ -941,7 +977,8 @@ export const zhHans: TranslationStructure = {
         searchPlaceholder: '搜索文件...',
         searchPlaceholderCompact: '搜索',
         detachedHead: '游离 HEAD',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `${staged} 已暂存 • ${unstaged} 未暂存`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `${staged} 已暂存 • ${unstaged} 未暂存`,
         branchDetails: '分支详情',
         gitGraph: 'Git Graph',
         allChanges: '全部',
@@ -962,6 +999,8 @@ export const zhHans: TranslationStructure = {
         binaryFile: '二进制文件',
         cannotDisplayBinary: '无法显示二进制文件内容',
         diff: '差异',
+        expandContext: '展开上下文',
+        ignoreWhitespace: '忽略空白',
         file: '文件',
         source: '源码',
         preview: '预览',
@@ -969,7 +1008,8 @@ export const zhHans: TranslationStructure = {
         noChanges: '没有要显示的更改',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `显示 ${loaded} / ${total}`,
         largeFileTitle: '文件较大',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} 约 ${size}，加载完整内容可能需要一些时间。`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} 约 ${size}，加载完整内容可能需要一些时间。`,
         largeFileConfirm: '加载完整文件',
         largeFileCancel: '暂不加载',
         largeFileSkipped: '未加载文件',
@@ -988,8 +1028,7 @@ export const zhHans: TranslationStructure = {
     gitActions: {
         // 放弃更改
         discard: '放弃更改',
-        discardFile: ({ fileName }: { fileName: string }) =>
-            `放弃对 ${fileName} 的更改？此操作无法撤销。`,
+        discardFile: ({ fileName }: { fileName: string }) => `放弃对 ${fileName} 的更改？此操作无法撤销。`,
         discardFileConfirm: '放弃',
         discardAll: '全部放弃',
         discardAllMessage: '这将还原所有更改并删除未跟踪的文件。此操作无法撤销。',
@@ -1024,7 +1063,8 @@ export const zhHans: TranslationStructure = {
         hash: '哈希',
         parents: '父提交',
         refs: '引用',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `打开提交详情：${subject}，${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `打开提交详情：${subject}，${hash}`,
         gitLogEmpty: '暂无提交记录',
         gitGraphEmpty: '暂无分支图数据',
         // 成功消息
@@ -1152,7 +1192,7 @@ export const zhHans: TranslationStructure = {
         downloadingUpdateSubtitle: '下载完成后可立即重启应用',
         updateReady: '新版本已准备好',
         restartToApply: '点击重启应用',
-        whatsNew: "更新内容",
+        whatsNew: '更新内容',
         seeLatest: '查看最新更新和改进',
         nativeUpdateAvailable: '应用更新可用',
         tapToUpdateAppStore: '点击在 App Store 中更新',
@@ -1172,7 +1212,8 @@ export const zhHans: TranslationStructure = {
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: '需要 Web 浏览器',
-        webBrowserRequiredDescription: '出于安全原因，终端连接链接只能在 Web 浏览器中打开。请使用二维码扫描器或在计算机上打开此链接。',
+        webBrowserRequiredDescription:
+            '出于安全原因，终端连接链接只能在 Web 浏览器中打开。请使用二维码扫描器或在计算机上打开此链接。',
         processingConnection: '正在处理连接...',
         invalidConnectionLink: '无效的连接链接',
         invalidConnectionLinkDescription: '连接链接缺失或无效。请检查 URL 并重试。',
@@ -1186,8 +1227,10 @@ export const zhHans: TranslationStructure = {
         connecting: '连接中...',
         reject: '拒绝',
         security: '安全',
-        securityFooter: '此连接链接在您的浏览器中安全处理，从未发送到任何服务器。您的私人数据将保持安全，只有您能解密消息。',
-        securityFooterDevice: '此连接在您的设备上安全处理，从未发送到任何服务器。您的私人数据将保持安全，只有您能解密消息。',
+        securityFooter:
+            '此连接链接在您的浏览器中安全处理，从未发送到任何服务器。您的私人数据将保持安全，只有您能解密消息。',
+        securityFooterDevice:
+            '此连接在您的设备上安全处理，从未发送到任何服务器。您的私人数据将保持安全，只有您能解密消息。',
         clientSideProcessing: '客户端处理',
         linkProcessedLocally: '链接在浏览器中本地处理',
         linkProcessedOnDevice: '链接在设备上本地处理',
@@ -1205,23 +1248,21 @@ export const zhHans: TranslationStructure = {
         developerModeDisabled: '开发者模式已禁用',
         disconnectGithub: '断开 GitHub 连接',
         disconnectGithubConfirm: '您确定要断开 GitHub 账户连接吗？',
-        disconnectService: ({ service }: { service: string }) => 
-            `断开 ${service} 连接`,
-        disconnectServiceConfirm: ({ service }: { service: string }) => 
-            `您确定要断开 ${service} 与您账户的连接吗？`,
+        disconnectService: ({ service }: { service: string }) => `断开 ${service} 连接`,
+        disconnectServiceConfirm: ({ service }: { service: string }) => `您确定要断开 ${service} 与您账户的连接吗？`,
         disconnect: '断开连接',
         failedToConnectTerminal: '连接终端失败',
         cameraPermissionsRequiredToConnectTerminal: '连接终端需要相机权限',
         failedToLinkDevice: '链接设备失败',
-        cameraPermissionsRequiredToScanQr: '扫描二维码需要相机权限'
+        cameraPermissionsRequiredToScanQr: '扫描二维码需要相机权限',
     },
 
     navigation: {
         // Navigation titles and screen headers
         connectTerminal: '连接终端',
-        linkNewDevice: '链接新设备', 
+        linkNewDevice: '链接新设备',
         restoreWithSecretKey: '通过密钥恢复',
-        whatsNew: "更新日志",
+        whatsNew: '更新日志',
     },
 
     welcome: {
@@ -1236,14 +1277,14 @@ export const zhHans: TranslationStructure = {
     review: {
         // Used by utils/requestReview.ts
         enjoyingApp: '喜欢这个应用吗？',
-        feedbackPrompt: "我们很希望听到您的反馈！",
+        feedbackPrompt: '我们很希望听到您的反馈！',
         yesILoveIt: '是的，我喜欢！',
-        notReally: '不太喜欢'
+        notReally: '不太喜欢',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label} 已复制到剪贴板`
+        copiedToClipboard: ({ label }: { label: string }) => `${label} 已复制到剪贴板`,
     },
 
     machine: {
@@ -1265,7 +1306,8 @@ export const zhHans: TranslationStructure = {
         startSessionOnThisMachineSubtitle: '进入新建会话页面，并预选这台设备。',
         startSessionOfflineSubtitle: '设备上线后才能启动会话。',
         offlineUnableToSpawn: '设备离线时无法启动',
-        offlineHelp: '• 确保您的计算机在线\n• 运行 `agenthub daemon status` 进行诊断\n• 您是否在运行最新的 CLI 版本？请使用 `npm install -g @artsum/agenthub@latest` 升级',
+        offlineHelp:
+            '• 确保您的计算机在线\n• 运行 `agenthub daemon status` 进行诊断\n• 您是否在运行最新的 CLI 版本？请使用 `npm install -g @artsum/agenthub@latest` 升级',
         daemon: '守护进程',
         status: '状态',
         stopDaemon: '停止守护进程',
@@ -1295,7 +1337,8 @@ export const zhHans: TranslationStructure = {
         delete: '删除设备',
         deleteFooter: '从您的账户中移除此设备。会话历史将保留，但您无法再在此设备上启动新会话。',
         deleteConfirmTitle: '删除此设备？',
-        deleteConfirmMessage: '设备将从您的账户中移除。会话历史将保留，但在您重新连接守护进程之前，您将无法启动新会话。',
+        deleteConfirmMessage:
+            '设备将从您的账户中移除。会话历史将保留，但在您重新连接守护进程之前，您将无法启动新会话。',
         deleteFailed: '删除设备失败。',
         stopDaemonTitle: '停止 Daemon？',
         stopDaemonMessage: '停止后，在电脑上重新启动 daemon 前，将无法在此设备上创建新会话。当前会话会继续保留。',
@@ -1347,7 +1390,7 @@ export const zhHans: TranslationStructure = {
         permissions: {
             yesForSession: '是，并且本次会话不再询问',
             stopAndExplain: '停止，并说明该做什么',
-        }
+        },
     },
 
     claude: {
@@ -1357,7 +1400,7 @@ export const zhHans: TranslationStructure = {
             yesAllowEverything: '是，允许本次会话的所有操作',
             yesForTool: '是，不再询问此工具',
             noTellClaude: '否，提供反馈',
-        }
+        },
     },
 
     textSelection: {
@@ -1404,7 +1447,6 @@ export const zhHans: TranslationStructure = {
         missingKey: '此链接缺少解密密钥，请重新打开最初收到的完整链接。',
         invalidKey: '无法解密此链接，请确认复制了完整链接。',
     },
-
 
     markdown: {
         // Markdown copy functionality
@@ -1466,13 +1508,16 @@ export const zhHans: TranslationStructure = {
         cacheReuse: '缓存复用',
         tokenMix: '令牌组成',
         tokenMixSubtitle: ({ total }: { total: string }) => `共 ${total} 令牌，按类型拆分`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `${buckets} 个时间桶，其中 ${active} 个有用量`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `${buckets} 个时间桶，其中 ${active} 个有用量`,
         axisTokens: '纵轴：令牌数',
         axisTime: '横轴：时间',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `${reports} 条记录 · 输入 ${input} · 输出 ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `${reports} 条记录 · 输入 ${input} · 输出 ${output}`,
         modelGuideButton: '查看模型用量说明',
         modelSubtitle: ({ count }: { count: number }) => `${count} 个模型排行`,
-        modelGuide: '每一行代表某个智能体下记录到的一个模型；百分比表示它占当前范围总令牌的比例，彩色条表示该模型内部的输入、缓存、输出和推理令牌组成。',
+        modelGuide:
+            '每一行代表某个智能体下记录到的一个模型；百分比表示它占当前范围总令牌的比例，彩色条表示该模型内部的输入、缓存、输出和推理令牌组成。',
         noModelData: '暂未记录模型维度',
         unrecordedModel: '未记录模型',
         modelShare: ({ share }: { share: string }) => `占本期 ${share}`,
@@ -1575,7 +1620,8 @@ export const zhHans: TranslationStructure = {
         invalidUrl: '无效的 URL',
         enterValidUrl: '请输入有效的 URL',
         remoteLogServer: '远程日志服务器',
-        remoteLogDescription: '将所有控制台输出作为未加密的明文通过 HTTP 发送到此 URL。使用 Mac 的本地 IP（例如 http://192.168.1.5:8787）。在 Mac 上运行 "yarn app-logs" 来接收。清空以禁用。',
+        remoteLogDescription:
+            '将所有控制台输出作为未加密的明文通过 HTTP 发送到此 URL。使用 Mac 的本地 IP（例如 http://192.168.1.5:8787）。在 Mac 上运行 "yarn app-logs" 来接收。清空以禁用。',
         remoteLoggingDisabled: '远程日志已禁用。请重启应用以使更改生效。',
         logServerUpdated: '日志服务器 URL 已更新。请重启应用以使更改生效。',
         off: '关闭',
@@ -1584,36 +1630,94 @@ export const zhHans: TranslationStructure = {
     },
 
     transferManager: {
-        title: '文件传输', machineTitle: ({ machine }) => `${machine} · 文件传输`, management: '文件传输管理',
-        devices: '设备', currentDevice: '当前设备', allDevices: '所有设备',
-        filterAll: '全部', filterActive: '进行中', filterFailed: '失败', filterPaused: '暂停', filterCompleted: '已完成',
-        statusQueued: '等待中', statusDownloading: '下载中', statusPaused: '已暂停', statusCompleted: '已完成', statusFailed: '失败', statusCancelled: '已取消',
+        title: '文件传输',
+        machineTitle: ({ machine }) => `${machine} · 文件传输`,
+        management: '文件传输管理',
+        devices: '设备',
+        currentDevice: '当前设备',
+        allDevices: '所有设备',
+        filterAll: '全部',
+        filterActive: '进行中',
+        filterFailed: '失败',
+        filterPaused: '暂停',
+        filterCompleted: '已完成',
+        statusQueued: '等待中',
+        statusDownloading: '下载中',
+        statusPaused: '已暂停',
+        statusCompleted: '已完成',
+        statusFailed: '失败',
+        statusCancelled: '已取消',
         streamRetry: ({ attempt, total }) => `连接中断，正在重试 ${attempt}/${total}`,
-        systemAuthorizedDirectory: '系统授权目录', appPrivateDirectory: '应用私有下载目录',
-        setupDirectoryTitle: '设置下载目录', setupDirectoryMessage: '当前未设置系统授权下载目录。直接下载会保存到应用私有目录，Android 文件管理器通常无法打开该目录。建议先选择默认下载目录，再开始下载。',
-        setupDirectoryCancel: '暂不下载', setupDirectoryConfirm: '选择目录',
-        notCompleted: '尚未完成', authorizedDirectory: '系统授权目录',
-        noFileHandler: '当前设备没有可打开此文件的应用。', fileNotDownloaded: '文件尚未下载完成。', cannotOpenFile: '无法打开文件', unknownError: '未知错误',
-        directoryUnavailable: '目录尚不可用。', cannotOpenDirectory: '无法打开目录',
-        privateDirectoryUnsupported: 'Android 文件管理器通常无法浏览应用私有下载目录。请直接打开已下载文件，或在下载前从右上角菜单选择系统授权目录。',
+        systemAuthorizedDirectory: '系统授权目录',
+        appPrivateDirectory: '应用私有下载目录',
+        setupDirectoryTitle: '设置下载目录',
+        setupDirectoryMessage:
+            '当前未设置系统授权下载目录。直接下载会保存到应用私有目录，Android 文件管理器通常无法打开该目录。建议先选择默认下载目录，再开始下载。',
+        setupDirectoryCancel: '暂不下载',
+        setupDirectoryConfirm: '选择目录',
+        notCompleted: '尚未完成',
+        authorizedDirectory: '系统授权目录',
+        noFileHandler: '当前设备没有可打开此文件的应用。',
+        fileNotDownloaded: '文件尚未下载完成。',
+        cannotOpenFile: '无法打开文件',
+        unknownError: '未知错误',
+        directoryUnavailable: '目录尚不可用。',
+        cannotOpenDirectory: '无法打开目录',
+        privateDirectoryUnsupported:
+            'Android 文件管理器通常无法浏览应用私有下载目录。请直接打开已下载文件，或在下载前从右上角菜单选择系统授权目录。',
         noDirectoryHandler: '当前设备没有可打开此目录的文件管理器。',
-        pauseDownload: '暂停下载', resumeDownload: '继续下载', openFile: '打开文件', cancelDownload: '取消下载', removeTransfer: '删除传输记录',
-        deleteRecordAndFile: '删除记录和文件', deleteRecord: '删除记录', removeTitle: '删除传输记录？', removeDescription: '这会从列表中移除这条传输记录。',
-        deleteLocalFile: '同时删除本地文件', deleteLocalFileHint: '系统会记住此选择并在下次默认沿用。删除文件后无法恢复。', noLocalFile: '这条任务还没有可删除的本地完成文件。',
-        detailTitle: '传输详情', file: '文件', status: '状态', device: '设备', remotePath: '远程路径', localPath: '本地路径', progress: '进度', error: '错误', createdAt: '创建时间', updatedAt: '更新时间',
-        openDirectory: '打开目录', close: '关闭',
+        pauseDownload: '暂停下载',
+        resumeDownload: '继续下载',
+        openFile: '打开文件',
+        cancelDownload: '取消下载',
+        removeTransfer: '删除传输记录',
+        deleteRecordAndFile: '删除记录和文件',
+        deleteRecord: '删除记录',
+        removeTitle: '删除传输记录？',
+        removeDescription: '这会从列表中移除这条传输记录。',
+        deleteLocalFile: '同时删除本地文件',
+        deleteLocalFileHint: '系统会记住此选择并在下次默认沿用。删除文件后无法恢复。',
+        noLocalFile: '这条任务还没有可删除的本地完成文件。',
+        detailTitle: '传输详情',
+        file: '文件',
+        status: '状态',
+        device: '设备',
+        remotePath: '远程路径',
+        localPath: '本地路径',
+        progress: '进度',
+        error: '错误',
+        createdAt: '创建时间',
+        updatedAt: '更新时间',
+        openDirectory: '打开目录',
+        close: '关闭',
         authorizedDirectoryDescription: '这是 Android 系统授权目录，后续完成的下载会保存到这里。',
         privateDirectoryDescription: '默认使用应用私有下载目录，无需额外存储权限。你可以从此菜单选择系统授权目录。',
-        defaultLocation: '默认下载位置', unavailableLocalDirectory: '当前平台未提供本地文件目录。',
-        unsupportedDirectoryTitle: '当前平台不支持选择下载目录', unsupportedDirectoryMessage: '将使用应用私有下载目录。',
-        locationUpdated: '默认下载位置已更新', locationUpdatedMessage: ({ label }) => `${label}\n后续完成的下载会保存到这个系统授权目录。`, cannotSetDirectory: '无法设置下载目录',
-        restorePrivateTitle: '恢复应用私有下载目录？', restorePrivateMessage: '后续下载会保存到应用私有目录。已有下载文件不会移动。', restore: '恢复',
-        nothingToClear: '没有可清除的已完成任务。', clearCompletedTitle: '清除已完成任务？',
-        clearCompletedMessage: ({ count }) => `将从当前列表清除 ${count} 条已完成传输记录，不会删除已下载文件。`, clear: '清除',
-        deleteLocalFailed: '删除本地文件失败', showDefaultLocation: '位置', openDefaultLocation: '打开目录',
-        chooseDefaultLocation: '选择目录', chooseDefaultLocationAndroid: '选择（Android）', restorePrivateDirectory: '私有目录',
-        clearCompleted: '清除已完成', clearCompletedCount: ({ count }) => `清除已完成（${count}）`,
-        noTasks: '暂无传输任务', noTasksSubtitle: '从文件浏览器下载的远程文件会显示在这里。', cancelDownloadTitle: '取消下载？', keepDownload: '继续保留',
+        defaultLocation: '默认下载位置',
+        unavailableLocalDirectory: '当前平台未提供本地文件目录。',
+        unsupportedDirectoryTitle: '当前平台不支持选择下载目录',
+        unsupportedDirectoryMessage: '将使用应用私有下载目录。',
+        locationUpdated: '默认下载位置已更新',
+        locationUpdatedMessage: ({ label }) => `${label}\n后续完成的下载会保存到这个系统授权目录。`,
+        cannotSetDirectory: '无法设置下载目录',
+        restorePrivateTitle: '恢复应用私有下载目录？',
+        restorePrivateMessage: '后续下载会保存到应用私有目录。已有下载文件不会移动。',
+        restore: '恢复',
+        nothingToClear: '没有可清除的已完成任务。',
+        clearCompletedTitle: '清除已完成任务？',
+        clearCompletedMessage: ({ count }) => `将从当前列表清除 ${count} 条已完成传输记录，不会删除已下载文件。`,
+        clear: '清除',
+        deleteLocalFailed: '删除本地文件失败',
+        showDefaultLocation: '位置',
+        openDefaultLocation: '打开目录',
+        chooseDefaultLocation: '选择目录',
+        chooseDefaultLocationAndroid: '选择（Android）',
+        restorePrivateDirectory: '私有目录',
+        clearCompleted: '清除已完成',
+        clearCompletedCount: ({ count }) => `清除已完成（${count}）`,
+        noTasks: '暂无传输任务',
+        noTasksSubtitle: '从文件浏览器下载的远程文件会显示在这里。',
+        cancelDownloadTitle: '取消下载？',
+        keepDownload: '继续保留',
     },
 
     fileBrowser: {
@@ -1623,7 +1727,8 @@ export const zhHans: TranslationStructure = {
         noTransfers: '暂无传输任务',
         noTransfersSubtitle: '从文件浏览器下载远程文件后会显示在这里。',
         viewAllTransfers: '查看全部传输',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `${active} 个进行中 · ${failed} 个失败 · ${paused} 个暂停`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `${active} 个进行中 · ${failed} 个失败 · ${paused} 个暂停`,
         failedTasks: '失败任务',
         downloadingTasks: '正在下载',
         pausedTasks: '暂停任务',
@@ -1636,7 +1741,17 @@ export const zhHans: TranslationStructure = {
         view: '查看',
         fileInfoTitle: '文件信息',
         unknown: '未知',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `名称：${name}\n路径：${path}\n大小：${size}\n修改时间：${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `名称：${name}\n路径：${path}\n大小：${size}\n修改时间：${modified}`,
         copyPath: '复制路径',
         deleteRemoteFile: '删除远程文件',
         deleteTitle: '删除远程文件？',
@@ -1663,15 +1778,15 @@ export const zhHans: TranslationStructure = {
         noFilesFound: '未找到文件',
         backToTree: '返回',
         rootLabel: '项目根目录',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `文件过大，仅显示 ${loaded} / ${total}`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `文件过大，仅显示 ${loaded} / ${total}`,
     },
 
     fileReferencePicker: {
         title: '选择文件和文件夹',
         searchPlaceholder: '搜索文件...',
         done: '完成',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? '完成' : `完成 (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? '完成' : `完成 (${count})`),
         emptyState: '未找到文件',
         loading: '正在加载文件...',
     },
@@ -1680,5 +1795,4 @@ export const zhHans: TranslationStructure = {
         projectFiles: '引用项目文件',
         localFiles: '引用本机文件',
     },
-
 } as const;

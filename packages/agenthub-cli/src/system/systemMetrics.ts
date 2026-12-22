@@ -193,16 +193,25 @@ async function readSystemName(): Promise<string> {
   }
 }
 
-export async function collectSystemMetrics(): Promise<RpcSystemMetrics> {
+let sampling: Promise<RpcSystemMetrics> | undefined;
+
+// All observers of this daemon see the same host. Share only work in flight
+// so a subsequent refresh always measures a new interval.
+export function collectSystemMetrics(): Promise<RpcSystemMetrics> {
+  return sampling ??= sampleSystemMetrics().finally(() => { sampling = undefined; });
+}
+
+async function sampleSystemMetrics(): Promise<RpcSystemMetrics> {
   const firstCpuSnapshot = cpus();
   const previousCpu = aggregateCpuTimes(firstCpuSnapshot);
+  const details = Promise.all([readSystemName(), readDisks(), readNetwork()]);
   await new Promise((resolve) => setTimeout(resolve, CPU_SAMPLE_DELAY_MS));
   const currentCpuSnapshot = cpus();
   const currentCpu = aggregateCpuTimes(currentCpuSnapshot);
   const totalBytes = totalmem();
   const availableBytes = freemem();
   const usedBytes = Math.max(0, totalBytes - availableBytes);
-  const [name, disks, network] = await Promise.all([readSystemName(), readDisks(), readNetwork()]);
+  const [name, disks, network] = await details;
 
   return {
     sampledAt: Date.now(),

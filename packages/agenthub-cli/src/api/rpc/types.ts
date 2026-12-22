@@ -7,8 +7,11 @@
  * @template TRequest - The request data type
  * @template TResponse - The response data type
  */
+import type { RpcRequestEnvelope } from '@artsum/agenthub-wire';
+
 export type RpcHandler<TRequest = any, TResponse = any> = (
-    data: TRequest
+    data: TRequest,
+    reauthorize?: () => Promise<boolean>
 ) => TResponse | Promise<TResponse>;
 
 /**
@@ -36,6 +39,10 @@ export interface RpcHandlerConfig {
     scopePrefix: string;
     encryptionKey: Uint8Array;
     encryptionVariant: 'legacy' | 'dataKey';
+    /** Durable replay claims. Production clients must provide this private directory. */
+    replayProtectionRoot?: string;
+    /** Optional session-control fencing. Omit for machine-scoped managers. */
+    authorizeEnvelope?: (envelope: RpcRequestEnvelope) => boolean | void | Promise<boolean | void>;
     logger?: (message: string, data?: any) => void;
 }
 

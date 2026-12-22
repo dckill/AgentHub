@@ -1,6 +1,6 @@
 {
   "name": "@artsum/agenthub-wire",
-  "version": "1.0.0",
+  "version": "1.0.5",
   "description": "Shared message wire types and Zod schemas for AgentHub clients and services",
   "author": "Kirill Dubovitskiy",
   "license": "Apache-2.0",

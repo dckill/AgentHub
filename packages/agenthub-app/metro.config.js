@@ -24,15 +24,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       platform,
     );
   }
-  if (
-    moduleName === 'expo-router/_ctx'
-    && shouldUseProductionRouterContext(process.env.APP_ENV)
-  ) {
-    return context.resolveRequest(
-      context,
-      path.resolve(__dirname, 'sources/router/productionRouterContext.js'),
-      platform,
-    );
+  if (moduleName === 'expo-router/_ctx') {
+    const routerContext = shouldUseProductionRouterContext(process.env.APP_ENV)
+      ? 'sources/router/productionRouterContext.js'
+      : 'sources/router/previewRouterContext.js';
+    return context.resolveRequest(context, path.resolve(__dirname, routerContext), platform);
   }
   return defaultResolveRequest
     ? defaultResolveRequest(context, moduleName, platform)

@@ -10,7 +10,7 @@ describe('session view generation boundary', () => {
         );
 
         expect(source).toMatch(/onControlClaim=\{async \(\) => \{[\s\S]*?const generation = sync\.getAccountGeneration\(\);[\s\S]*?if \(!isCurrent\(\)\) return;[\s\S]*?claimSessionControl\(sessionId\)[\s\S]*?if \(!isCurrent\(\)\) return;/);
-        expect(source).toMatch(/onControlRelease=\{async \(\) => \{[\s\S]*?const generation = sync\.getAccountGeneration\(\);[\s\S]*?if \(!isCurrent\(\)\) return;[\s\S]*?releaseSessionControl\(sessionId\)[\s\S]*?if \(!isCurrent\(\)\) return;/);
+        expect(source).toMatch(/onControlRelease=\{async \(\) => \{[\s\S]*?const generation = sync\.getAccountGeneration\(\);[\s\S]*?if \(!isCurrent\(\)\) return;[\s\S]*?releaseSessionControl\(sessionId, sessionControl\.controlEpoch\)[\s\S]*?if \(!isCurrent\(\)\) return;/);
         expect(source).toMatch(/onCompactPress=\{async \(\) => \{[\s\S]*?const generation = sync\.getAccountGeneration\(\);[\s\S]*?if \(!isCurrent\(\)\) return;[\s\S]*?sync\.sendMessage\(sessionId, '\/compact'/);
     });
 });

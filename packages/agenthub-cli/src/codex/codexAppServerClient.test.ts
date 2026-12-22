@@ -16,7 +16,7 @@ const {
 }));
 
 vi.mock('node:child_process', () => ({
-    execSync: mockExecSync,
+    exec: (_cmd: string, _opts: unknown, done: Function) => done(null, mockExecSync()),
     spawn: mockSpawn,
 }));
 
@@ -124,6 +124,22 @@ describe('CodexAppServerClient sandbox integration', () => {
         mockSpawn.mockImplementation(() => createMockProcess());
     });
 
+    it('waits for the terminal event after ten minutes by default', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        const client = new CodexAppServerClient();
+        vi.spyOn(client as any, 'sendTurn').mockResolvedValue(undefined);
+        vi.useFakeTimers();
+        try {
+            const result = client.sendTurnAndWait('long task');
+            await vi.advanceTimersByTimeAsync(601_000);
+            expect((client as any).pendingTurnCompletion).toBeTruthy();
+            (client as any).resolvePendingTurn(false);
+            await expect(result).resolves.toMatchObject({ aborted: false });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('returns a timeout reason when a turn never reaches a terminal event', async () => {
         const proc = createMockProcess({
             onRequest: (msg, stdout) => {
@@ -151,6 +167,41 @@ describe('CodexAppServerClient sandbox integration', () => {
         await expect(client.sendTurnAndWait('never completes', { turnTimeoutMs: 1 }))
             .resolves.toEqual({ aborted: true, reason: 'timeout' });
         await client.disconnect();
+    });
+
+    it('shares a single process across 16 concurrent connects', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        const client = new CodexAppServerClient();
+        await Promise.all(Array.from({length: 16}, () => client.connect()));
+        expect(mockSpawn).toHaveBeenCalledOnce();
+        await client.disconnect();
+    });
+
+    it('does not start a late process when cancelled during the version probe', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        const client = new CodexAppServerClient();
+        const pending = client.connect();
+        await client.disconnect();
+        await expect(pending).rejects.toThrow();
+        expect(mockSpawn).not.toHaveBeenCalled();
+        await client.connect();
+        expect(mockSpawn).toHaveBeenCalledOnce();
+        await client.disconnect();
+    });
+
+    it('releases a late sandbox without spawning if shutdown won', async () => {
+        const { CodexAppServerClient } = await import('./codexAppServerClient');
+        let finish!: () => void;
+        mockInitializeSandbox.mockImplementationOnce(() =>
+            new Promise(resolve => { finish = () => resolve(mockSandboxCleanup); }));
+        const client = new CodexAppServerClient({ enabled: true } as SandboxConfig);
+        const pending = client.connect();
+        await vi.waitFor(() => expect(mockInitializeSandbox).toHaveBeenCalledOnce());
+        await client.disconnect();
+        finish();
+        await expect(pending).rejects.toThrow();
+        expect(mockSandboxCleanup).toHaveBeenCalledOnce();
+        expect(mockSpawn).not.toHaveBeenCalled();
     });
 
     it('cleans up the spawned process when initialize handshake fails', async () => {
@@ -1059,6 +1110,11 @@ describe('CodexAppServerClient sandbox integration', () => {
         const proc = createMockProcess({
             pid: 3003,
             onRequest: (msg, stdout) => {
+                if (msg.method === 'thread/read') {
+                    pushJsonLine(stdout,{id:msg.id,result:{thread:{id:'thread-raw-3',turns:[
+                        {id:'turn-raw-3',status:'completed',items:[]},
+                    ]}}});
+                }
                 if (msg.method === 'thread/start' && msg.id != null) {
                     setTimeout(() => {
                         pushJsonLine(stdout, {
@@ -1269,10 +1325,15 @@ describe('CodexAppServerClient sandbox integration', () => {
         await client.disconnect();
     });
 
-    it('falls back to final answer completion when raw turn/completed is missing', async () => {
+    it('verifies durable completion after final answer when raw turn/completed is missing', async () => {
         const proc = createMockProcess({
             pid: 3002,
             onRequest: (msg, stdout) => {
+                if (msg.method === 'thread/read') {
+                    pushJsonLine(stdout,{id:msg.id,result:{thread:{id:'thread-raw-2',turns:[
+                        {id:'turn-raw-2',status:'completed',items:[]},
+                    ]}}});
+                }
                 if (msg.method === 'thread/start' && msg.id != null) {
                     setTimeout(() => {
                         pushJsonLine(stdout, {
@@ -1437,4 +1498,139 @@ describe('CodexAppServerClient sandbox integration', () => {
 
         await client.disconnect();
     });
+});
+
+it('rejects late raw and legacy completion before resetting a different active turn', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient();
+    const emit = vi.fn();
+    client.setEventHandler(emit);
+    const transport = client as any;
+    transport._turnId = 'current';
+    transport.handleNotification('turn/completed', { turn: { id: 'old', status: 'completed' } });
+    transport.handleNotification('codex/event', { msg: { type: 'task_complete', turn_id: 'old' } });
+    expect(client.turnId).toBe('current');
+    expect(emit).not.toHaveBeenCalled();
+});
+
+it('waits for actual completion of thread compaction and sends no model prompt', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient();
+    const transport = client as any;
+    transport._threadId = 'thread';
+    const request = vi.spyOn(transport, 'request').mockResolvedValue({});
+    const result = client.compactThreadAndWait();
+    await Promise.resolve();
+    expect(request).toHaveBeenCalledWith('thread/compact/start', { threadId: 'thread' });
+    transport.handleNotification('turn/started', { turn: { id: 'compact' } });
+    transport.handleNotification('turn/completed', { turn: { id: 'compact', status: 'completed' } });
+    await expect(result).resolves.toEqual({ aborted: false });
+});
+
+it('cancels a pending form exactly once even when an answer arrives late', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient();
+    const transport = client as any;
+    const respond = vi.spyOn(transport, 'respond').mockImplementation(() => {});
+    let finish!: (result: unknown) => void;
+    client.userInputHandler = () => new Promise(resolve => { finish = resolve; });
+    const pending = transport.handleServerRequest(8, 'item/tool/requestUserInput', { itemId: 'ask', questions: [] });
+    transport.cancelPendingApprovals();
+    finish({ answers: { q: { answers: ['late'] } } });
+    await pending;
+    expect(respond).toHaveBeenCalledTimes(1);
+    expect(respond).toHaveBeenCalledWith(8, { answers: {} });
+});
+
+it('does not let a late turn/start acknowledgement attach to the next operation', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient() as any;
+    client._threadId = 't';
+    let acknowledge!: (value: unknown) => void;
+    client.request = () => new Promise(resolve => { acknowledge = resolve; });
+    const pending = client.sendTurnAndWait('previous');
+    client.resolvePendingTurn(true, 'interrupt');
+    const next = { turnId: 'next', resolve: vi.fn() };
+    client.pendingTurnCompletion = next;
+    client._turnId = 'next';
+    acknowledge({ turn: { id: 'old' } });
+    await pending;
+    expect(client._turnId).toBe('next');
+    expect(next.turnId).toBe('next');
+});
+
+it('rejects overlapping turn and compact operations without replacing the original waiter', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient() as any;
+    client._threadId = 't';
+    client.request = vi.fn(async () => { throw new Error('unexpected request'); });
+    const first = { turnId: 'first', resolve: vi.fn() };
+    client.pendingTurnCompletion = first;
+    await expect(client.compactThreadAndWait()).rejects.toThrow(/already/);
+    expect(client.pendingTurnCompletion).toBe(first);
+    expect(client.request).not.toHaveBeenCalled();
+});
+
+it('keeps grant scopes separate and only returns the explicitly approved permission subset', async () => {
+    const { CodexAppServerClient } = await import('./codexAppServerClient');
+    const client = new CodexAppServerClient() as any;
+    client._threadId='ours';
+    const decision=vi.fn().mockResolvedValueOnce('denied').mockResolvedValueOnce('approved');
+    client.setApprovalHandler(decision);
+    client.respond=vi.fn();
+    const fileSystem={read:['/tmp/work'],write:null};
+    await client.handleServerRequest('1','item/permissions/requestApproval',{threadId:'ours',permissions:{network:{enabled:true},fileSystem}});
+    expect(decision).toHaveBeenCalledTimes(2);
+    expect(client.respond).toHaveBeenCalledWith('1',{scope:'turn',permissions:{fileSystem}});
+    await client.handleServerRequest(1,'item/permissions/requestApproval',{threadId:'other',permissions:{network:{enabled:true}}});
+    expect(client.respond).toHaveBeenCalledWith(1,{scope:'turn',permissions:{}});
+    expect(decision).toHaveBeenCalledTimes(2);
+});
+
+it('resolves only the string request and drops its delayed decision after server resolution',async()=>{
+    const { CodexAppServerClient }=await import('./codexAppServerClient');
+    const client=new CodexAppServerClient() as any;
+    client._threadId='t';
+    client.respond=vi.fn();
+    client.onRequestResolved=vi.fn();
+    let finish!:(answer:string)=>void;
+    client.setApprovalHandler(vi.fn().mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve})).mockResolvedValue('approved_for_session'));
+    const input={threadId:'t',permissions:{network:{enabled:true}}};
+    const first=client.handleServerRequest('1','item/permissions/requestApproval',input);
+    const second=client.handleServerRequest(1,'item/permissions/requestApproval',input);
+    client.handleNotification('serverRequest/resolved',{threadId:'t',requestId:'1'});
+    finish('approved');
+    await Promise.all([first,second]);
+    expect(client.onRequestResolved).toHaveBeenCalledOnce();
+    expect(client.respond).toHaveBeenCalledOnce();
+    expect(client.respond).toHaveBeenCalledWith(1,{permissions:input.permissions,scope:'session'});
+});
+
+it('keeps an automatic native turn interruptible and ignores late or foreign events',async()=>{
+    const { CodexAppServerClient }=await import('./codexAppServerClient');
+    const client=new CodexAppServerClient() as any;
+    client._threadId='t';
+    client.runtime={event:vi.fn()};
+    const emit=vi.fn();
+    client.setEventHandler(emit);
+    client.handleNotification('turn/started',{threadId:'t',turn:{id:'auto'}});
+    expect(client.hasSteerableActiveTurn()).toBe(true);
+    const waiter=client.waitForAutomaticTurns();
+    client.handleNotification('turn/started',{threadId:'t',turn:{id:'old'}});
+    client.handleNotification('turn/completed',{threadId:'foreign',turn:{id:'auto',status:'completed'}});
+    expect(client.turnId).toBe('auto');
+    for(let i=0;i<2;i++)client.handleNotification('turn/completed',{threadId:'t',turn:{id:'auto',status:'failed'}});
+    await waiter;
+    expect(emit.mock.calls.map(([msg])=>msg.type)).toEqual(['task_started','task_complete']);
+    expect(emit.mock.calls[1][0].status).toBe('failed');
+});
+
+it('reconciles a lost steer reply only with the client ID in that turn',async()=>{
+    const { CodexAppServerClient }=await import('./codexAppServerClient');
+    const client=new CodexAppServerClient() as any;
+    Object.assign(client,{_threadId:'t',_turnId:'a',connected:true,pendingTurnCompletion:{turnId:'a'},
+        request:vi.fn().mockRejectedValue(new Error('lost reply')),readThread:vi.fn().mockResolvedValue({thread:{id:'t',
+            turns:[{id:'a',items:[{id:'q',type:'userMessage',clientId:'known'}]}]}})});
+    await expect(client.steerActiveTurn('one',{clientUserMessageId:'other'})).resolves.toMatchObject({reason:'unconfirmed'});
+    await expect(client.steerActiveTurn('two',{clientUserMessageId:'known'})).resolves.toEqual({steered:true,turnId:'a'});
 });

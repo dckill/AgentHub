@@ -1,9 +1,5 @@
 export type ProjectCustomization = { name?: string; icon?: string; archived?: boolean };
 
-export function shouldRenderProjectSessionCard(activeCount: number, officialCount: number): boolean {
-    return activeCount > 0 || officialCount > 0;
-}
-
 export function restoreProjectCustomizationForExplicitSession(
     projectCustomizations: Record<string, ProjectCustomization>,
     projectKey: string,

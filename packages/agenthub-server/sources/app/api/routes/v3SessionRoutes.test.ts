@@ -189,12 +189,16 @@ const {
         sessionMessage: {
             findMany: sessionMessageFindMany,
             count: vi.fn(async () => state.messages.length),
+            createManyAndReturn: async ({ data, select }: any) =>
+                Promise.all(data.map((row: any) => sessionMessageCreate({ data: row, select }))),
             create: sessionMessageCreate
         },
         account: {
             update: accountUpdate
         },
         accountSyncEvent: {
+            createMany: async ({ data }: any) =>
+                Promise.all(data.map((row: any) => accountSyncEventCreate({ data: row }))),
             create: accountSyncEventCreate
         }
     };
@@ -287,6 +291,53 @@ describe("v3SessionRoutes", () => {
         if (app) {
             await app.close();
         }
+    });
+
+    it("rejects invalid writes and prevents malformed envelopes from escaping the read API", async () => {
+        seedSession({ id: "s", accountId: "u" });
+        app = await createApp();
+        const request = { url: "/v3/sessions/s/messages", headers: { "x-user-id": "u" } };
+        const bad = await app.inject({ ...request, method: "POST", payload: { messages: [{ localId: "", content: 42 }] } });
+        expect(bad.statusCode).toBe(400);
+        expect(state.messages).toHaveLength(0);
+        expect(emitUpdateMock).not.toHaveBeenCalled();
+        seedMessage({ sessionId: "s", seq: 1, localId: null, content: { t: "plaintext", c: "invalid-secret" } });
+        const output = await app.inject({ ...request, method: "GET" });
+        expect(output.statusCode).toBe(500);
+        expect(output.body).not.toContain("invalid-secret");
+    });
+
+    it("never broadcasts before commit or on rollback, and broadcasts only once on replay", async () => {
+        seedSession({ id: "s", accountId: "u" });
+        app = await createApp();
+        const send = () => app.inject({
+            method: "POST", url: "/v3/sessions/s/messages", headers: { "x-user-id": "u" },
+            payload: { messages: [{ localId: "local", content: "encrypted" }] },
+        });
+        const transaction = dbMock.$transaction.getMockImplementation()!;
+        dbMock.$transaction.mockImplementationOnce(async fn => {
+            const before = structuredClone(state);
+            await transaction(fn);
+            expect(emitUpdateMock).not.toHaveBeenCalled();
+            Object.assign(state, before);
+            throw new Error("commit rejected");
+        });
+        expect((await send()).statusCode).toBe(500);
+        expect(state.messages).toHaveLength(0);
+        expect(emitUpdateMock).not.toHaveBeenCalled();
+        dbMock.$transaction.mockImplementationOnce(async fn => {
+            const result = await transaction(fn);
+            expect(emitUpdateMock).not.toHaveBeenCalled();
+            return result;
+        });
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const response = await send();
+            expect(response.statusCode).toBe(200);
+            expect(response.json().messages[0]).toEqual({
+                id: expect.any(String), seq: 1, localId: "local", createdAt: expect.any(Number), updatedAt: expect.any(Number),
+            });
+        }
+        expect(emitUpdateMock).toHaveBeenCalledOnce();
     });
 
     it("reads messages in seq order from the beginning", async () => {
@@ -424,6 +475,22 @@ describe("v3SessionRoutes", () => {
             headers: { "x-user-id": "another-user" }
         });
         expect(wrongOwner.statusCode).toBe(404);
+    });
+
+    it("acknowledges a repeated encrypted replay page without duplicating its entries", async () => {
+        const replay: {id: string}[] = JSON.parse(require('node:fs').readFileSync(
+            require('node:path').resolve(__dirname, '../../../../../agenthub-wire/fixtures/replay.json'), 'utf8'));
+        seedSession({ id: "session-1", accountId: "user-1", seq: 0 });
+        app = await createApp();
+        const messages = replay.map(event => ({localId: event.id, content: Buffer.from(JSON.stringify(event)).toString('base64')}));
+        for (const batch of [messages.slice(0, 4), messages.slice(2), messages]) {
+            const response = await app.inject({method: 'POST', url:'/v3/sessions/session-1/messages',
+                headers:{'x-user-id':'user-1'}, payload:{messages:batch}});
+            expect(response.statusCode).toBe(200);
+            expect(response.json().messages.map((m: {localId:string}) => m.localId).sort())
+                .toEqual(batch.map(m => m.localId).sort());
+        }
+        expect(state.messages.map(m => m.seq)).toEqual(replay.map((_, i) => i + 1));
     });
 
     it("sends a single message and emits a new-message update", async () => {

@@ -72,7 +72,9 @@ export function useSessionStatus(session: Session): SessionStatus {
         return {
             state: 'permission_required',
             isConnected: true,
-            statusText: t('status.permissionRequired'),
+            statusText: Object.values(session.agentState?.requests ?? {}).some(request => request.tool === 'AskUserQuestion')
+                ? t('status.needsAnswer')
+                : t('status.permissionRequired'),
             shouldShowStatus: true,
             statusColor: '#FF9500',
             statusDotColor: '#FF9500',

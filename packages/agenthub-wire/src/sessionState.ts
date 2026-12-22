@@ -1,3 +1,4 @@
+import { NativeRuntimeSchema } from './nativeRuntime';
 import { z } from 'zod';
 
 /**
@@ -51,6 +52,7 @@ export const MetadataSchema = z.object({
     claudeSessionId: z.string().optional(),
     codexThreadId: z.string().optional(),
     officialMirror: z.object({
+        pending: z.literal(true).optional(),
         provider: z.enum(['claude', 'codex']),
         id: z.string(),
     }).optional(),
@@ -158,6 +160,7 @@ const CompletedPermissionRequestSchema = z.object({
 });
 
 export const AgentStateSchema = z.object({
+    native: NativeRuntimeSchema.optional().catch(undefined),
     controlledByUser: z.boolean().nullish(),
     usageLimits: UsageLimitsSchema.optional(),
     requests: z.record(PermissionRequestSchema).nullish(),
@@ -166,3 +169,13 @@ export const AgentStateSchema = z.object({
 });
 
 export type AgentState = z.infer<typeof AgentStateSchema>;
+
+// Only a runner explicitly resuming its own session may reactivate it.
+// Ordinary encrypted metadata changes must leave the active flag untouched.
+export type SessionMetadataWrite = {
+    sid: string;
+    expectedVersion: number;
+    metadata: string;
+    runnerEpoch?: number;
+    resume?: true;
+};

@@ -2,19 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const newSessionSource = fs.readFileSync(
-    path.resolve(__dirname, '..', 'app/(app)/new/index.tsx'),
-    'utf8',
-);
+const newSessionSource = fs.readFileSync(path.resolve(__dirname, '..', 'app/(app)/new/index.tsx'), 'utf8');
 
-const handleSendSource = newSessionSource.slice(
-    newSessionSource.indexOf('const handleSend ='),
-    newSessionSource.indexOf('const canSend ='),
-);
+const handleSendSource = newSessionSource
+    .slice(newSessionSource.indexOf('const handleSend ='), newSessionSource.indexOf('const canSend ='))
+    .replace(/\s+/g, ' ');
 
 describe('new session launch account boundary', () => {
     it('binds worktree, credential env, spawn, refresh and navigation to one account generation', () => {
-        expect(newSessionSource).toContain("import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';");
+        expect(newSessionSource).toContain(
+            "import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';",
+        );
         expect(handleSendSource).toContain('const generation = sync.getAccountGeneration();');
         expect(handleSendSource).toContain('const isCurrent = () => generation !== null');
         expect(handleSendSource).toContain('runSessionActionRequest({');

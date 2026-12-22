@@ -5,7 +5,7 @@
  * - Functions with typed object parameters for dynamic text
  */
 
-import { TranslationStructure } from "../_default";
+import { TranslationStructure } from '../_default';
 
 /**
  * Japanese plural helper function
@@ -65,9 +65,11 @@ export const ja: TranslationStructure = {
         backAgainToExit: 'もう一度戻るを押すとAgentHubを終了します',
         unknownError: '不明なエラー',
         attachmentUploadFailedTitle: '添付ファイルをアップロードできませんでした',
-        attachmentUploadFailedMessage: '画像を安全にアップロードできませんでした。内容は保持されています。接続を確認して再試行してください。',
+        attachmentUploadFailedMessage:
+            '画像を安全にアップロードできませんでした。内容は保持されています。接続を確認して再試行してください。',
         attachmentUploadPartialTitle: '一部の添付ファイルをアップロードできませんでした',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `${count} 件の画像をアップロードできませんでした。残りの添付ファイルとメッセージは送信されました。`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `${count} 件の画像をアップロードできませんでした。残りの添付ファイルとメッセージは送信されました。`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `添付ファイル: ${name}`,
         sessionControlObserver: '読み取り専用：別のデバイスがこのセッションを制御中',
         sessionControlController: 'このデバイスがセッションを制御中',
@@ -95,6 +97,27 @@ export const ja: TranslationStructure = {
         offline: 'オフライン',
         lastSeen: ({ time }: { time: string }) => `最終アクセス: ${time}`,
         permissionRequired: '権限が必要です',
+        promptRetained: 'Session created. Your message is saved here. Retry to send it.',
+        searchSessions: 'Search sessions or projects',
+        noMatches: 'No matching sessions',
+        pin: 'Pin in project',
+        unpin: 'Unpin',
+        family: 'Related sessions',
+        parent: 'Parent',
+        sibling: 'Sibling',
+        child: 'Child',
+        sharedWorkspace: 'Shared working directory',
+        workspaceWarning:
+            'Another agent is working here. Continue in the same directory or cancel to choose a worktree.',
+        blockedSend: 'Delivery paused',
+        retrySend: 'Waiting to retry',
+        queuedSend: 'Pending messages',
+        discardSend: 'Remove this message and its attachments from the send queue?',
+        actionSaved: 'Action saved',
+        confirmOnline: 'Confirm in session details when connected.',
+        sessionChanged: 'Session changed. Review the latest messages first.',
+        needsAnswer: '返信待ち',
+        loadEarlier: '以前のメッセージを読み込む',
         activeNow: 'アクティブ',
         unknown: '不明',
     },
@@ -148,7 +171,8 @@ export const ja: TranslationStructure = {
         developer: '開発者',
         developerTools: '開発者ツール',
         about: 'このアプリについて',
-        aboutFooter: 'AgentHubはCodexとClaude Codeのモバイルクライアントです。完全なエンドツーエンド暗号化を採用し、アカウントはデバイスにのみ保存されます。Anthropicとは提携していません。',
+        aboutFooter:
+            'AgentHubはCodexとClaude Codeのモバイルクライアントです。完全なエンドツーエンド暗号化を採用し、アカウントはデバイスにのみ保存されます。Anthropicとは提携していません。',
         whatsNew: '新機能',
         whatsNewSubtitle: '最新のアップデートと改善を確認',
         reportIssue: '問題を報告',
@@ -195,7 +219,7 @@ export const ja: TranslationStructure = {
         display: '表示',
         displayDescription: 'レイアウトと間隔を調整',
         collapseAgentWork: 'エージェント作業を自動的に折りたたむ',
-        collapseAgentWorkDescription: '最終回答の後、ツール、ファイル更新、途中経過を簡潔な要約にまとめます',
+        collapseAgentWorkDescription: 'ターンごとにツールをまとめ、テキストとタスクは常に表示します。',
         inlineToolCalls: 'ツール呼び出しをインライン表示',
         inlineToolCallsDescription: 'チャットメッセージ内にツール呼び出しを直接表示',
         expandTodoLists: 'Todoリストを展開',
@@ -268,7 +292,8 @@ export const ja: TranslationStructure = {
     settingsFeatures: {
         // Features settings screen
         experiments: '実験的機能',
-        experimentsDescription: '開発中の実験的機能を有効にします。これらの機能は不安定であったり、予告なく変更される場合があります。',
+        experimentsDescription:
+            '開発中の実験的機能を有効にします。これらの機能は不安定であったり、予告なく変更される場合があります。',
         experimentalFeatures: '実験的機能',
         experimentalFeaturesEnabled: '実験的機能が有効です',
         experimentalFeaturesDisabled: '安定版機能のみを使用',
@@ -285,7 +310,8 @@ export const ja: TranslationStructure = {
         hideInactiveSessions: '非アクティブセッションを非表示',
         hideInactiveSessionsSubtitle: 'アクティブなチャットのみをリストに表示',
         privacy: 'プライバシー',
-        privacyDescription: 'すべての分析とテレメトリを完全に無効にします。トラッキングサービスにデータは送信されません。',
+        privacyDescription:
+            'すべての分析とテレメトリを完全に無効にします。トラッキングサービスにデータは送信されません。',
         disableAnalytics: '分析を無効化',
         analyticsDisabled: 'すべてのトラッキングとテレメトリが無効',
         analyticsEnabled: '匿名の使用状況分析がアクティブ',
@@ -322,16 +348,12 @@ export const ja: TranslationStructure = {
         sessionDeletedDescription: 'このセッションは完全に削除されました',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field}は${min}から${max}の間である必要があります`,
-        retryIn: ({ seconds }: { seconds: number }) =>
-            `${seconds}秒後に再試行`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (エラー ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) =>
-            `${service}の切断に失敗しました`,
+        retryIn: ({ seconds }: { seconds: number }) => `${seconds}秒後に再試行`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (エラー ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `${service}の切断に失敗しました`,
         connectServiceFailed: ({ service }: { service: string }) =>
             `${service}の接続に失敗しました。再試行してください。`,
         searchFailed: '検索に失敗しました。再試行してください。',
@@ -475,7 +497,6 @@ export const ja: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: 'セッション履歴',
@@ -490,12 +511,19 @@ export const ja: TranslationStructure = {
         inputPlaceholder: 'メッセージを入力...',
         inactiveArchived: 'このセッションは非アクティブです。',
         resumeFromTerminal: 'ターミナルから再開するには:',
-        permissionHint: '権限はターミナルでのみ表示されます。リセットまたはメッセージを送信してアプリから制御してください。',
+        permissionHint:
+            '権限はターミナルでのみ表示されます。リセットまたはメッセージを送信してアプリから制御してください。',
         noCommandOutput: '[コマンドは出力なしで完了しました]',
         sandboxed: '（サンドボックス）',
         newSessionPlaceholder: '何に取り組みますか？',
+        existingDraftTitle: '既存の下書きがあります',
+        existingDraftHint: '先に既存の下書きを処理してください。',
+        historyDraftIntro: '以下は参考用の会話履歴です。新しい指示を待ってください。',
+        historyDraftHint: '最近の会話を新しい下書きで確認してから送信できます。',
+        startFromHistory: '履歴から開始',
         importOfficialTitle: 'コンピューターのセッションを引き継いでいます',
-        importOfficialDescription: '会話を取り込み、コンテキストを復元し、現在の状態を同期しています。完了するまでこのセッションは操作できません。',
+        importOfficialDescription:
+            '会話を取り込み、コンテキストを復元し、現在の状態を同期しています。完了するまでこのセッションは操作できません。',
         forkSession: 'Fork complete session',
         duplicateSession: 'Fork from a message',
         duplicateMessageHint: 'Long press to create a branch from this message',
@@ -527,7 +555,8 @@ export const ja: TranslationStructure = {
         failedToConnectToServer: 'サーバーへの接続に失敗しました',
         currentlyUsingCustomServer: '現在カスタムサーバーを使用中',
         customServerUrlLabel: 'カスタムサーバーURL',
-        advancedFeatureFooter: "これは高度な機能です。何をしているか理解している場合のみサーバーを変更してください。サーバー変更後は再度ログインが必要です。"
+        advancedFeatureFooter:
+            'これは高度な機能です。何をしているか理解している場合のみサーバーを変更してください。サーバー変更後は再度ログインが必要です。',
     },
 
     sessionInfo: {
@@ -561,10 +590,12 @@ export const ja: TranslationStructure = {
         resumeSessionSubtitle: '同じデバイスでこのセッションを再開します',
         resumeSessionSameMachineOnly: 'このセッションは、開始したデバイスでのみ再開できます。',
         resumeSessionMachineOffline: 'このデバイスはオフラインです。オンラインのときだけ再開できます。',
-        resumeSessionNeedsAgentHubAgent: 'このデバイスでは再開できません。有効にするには `agenthub-agent auth login` を実行してください。',
+        resumeSessionNeedsAgentHubAgent:
+            'このデバイスでは再開できません。有効にするには `agenthub-agent auth login` を実行してください。',
         resumeSessionMissingMachine: 'このセッションにはデバイスのメタデータがないため、再開できません。',
         resumeSessionMissingBackendId: 'このセッションには再開可能な Claude または Codex の識別子がありません。',
-        resumeSessionUnexpectedDirectoryPrompt: '再開処理ではディレクトリを作成できません。元のパスからセッションを手動で開始してください。',
+        resumeSessionUnexpectedDirectoryPrompt:
+            '再開処理ではディレクトリを作成できません。元のパスからセッションを手動で開始してください。',
         killSessionSubtitle: 'セッションを即座に終了',
         archiveSessionSubtitle: '停止して現在のワークスペースから外します。アーカイブ済みセッションには残ります。',
         lifecycleStopping: 'ローカルランナーを停止しています…',
@@ -587,13 +618,19 @@ export const ja: TranslationStructure = {
         thinkingSince: '思考開始時刻',
         cliVersion: 'CLIバージョン',
         cliVersionOutdated: 'CLIの更新が必要',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `バージョン ${currentVersion} がインストールされています。${requiredVersion} 以降に更新してください`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `バージョン ${currentVersion} がインストールされています。${requiredVersion} 以降に更新してください`,
         updateCliInstructions: 'npm install -g @artsum/agenthub@latest を実行してください',
         deleteSession: 'セッションを完全に削除',
         deleteSessionSubtitle: 'このセッションとすべてのメッセージを削除します。取り消せません。',
         deleteSessionConfirm: 'セッションを完全に削除しますか？',
-        deleteSessionWarning: 'この操作は取り消せません。このセッションに関連するすべてのメッセージとデータが完全に削除されます。',
+        deleteSessionWarning:
+            'この操作は取り消せません。このセッションに関連するすべてのメッセージとデータが完全に削除されます。',
         failedToDeleteSession: 'セッションの完全削除に失敗しました',
         sessionDeleted: 'セッションが正常に削除されました',
         worktreeCleanupTitle: 'Worktreeを削除しますか？',
@@ -607,18 +644,19 @@ export const ja: TranslationStructure = {
             `新しいセッションを開始してブランチ "${branch}" を現在のブランチにマージしますか？Claudeがマージの競合を処理します。`,
         mergeWorktreeFailed: 'マージセッションの開始に失敗しました',
         mergeWorktreeArchiveTitle: 'ワークスペースから外してクリーンアップ？',
-        mergeWorktreeArchiveMessage: 'マージセッションが開始されました。このセッションをワークスペースから外してWorktreeファイルを削除しますか？',
+        mergeWorktreeArchiveMessage:
+            'マージセッションが開始されました。このセッションをワークスペースから外してWorktreeファイルを削除しますか？',
         mergeWorktreeArchiveConfirm: '外してファイルを削除',
         mergeWorktreeArchiveCancel: 'セッションを保持',
         removeWorktree: 'Worktreeを削除',
         removeWorktreeSubtitle: 'リポジトリからこのWorktreeを削除',
         removeWorktreeFailed: 'Worktreeの削除に失敗しました',
-
     },
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `Context: ${used} of ${total} tokens (${percent}%)`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `Context: ${used} of ${total} tokens (${percent}%)`,
             limitFiveHour: '5-hour limit',
             limitSevenDay: '7-day limit',
             limitRemaining: ({ percent }: { percent: number }) => `${percent}% left`,
@@ -717,7 +755,8 @@ export const ja: TranslationStructure = {
         context: {
             remaining: ({ percent }: { percent: number }) => `残り ${percent}%`,
             compactConfirmTitle: 'コンテキストを圧縮しますか？',
-            compactConfirmMessage: '現在の会話履歴を要約してコンテキストを解放します。圧縮後もセッションは続行されます。',
+            compactConfirmMessage:
+                '現在の会話履歴を要約してコンテキストを解放します。圧縮後もセッションは続行されます。',
             compactConfirmAction: '圧縮',
         },
         suggestion: {
@@ -802,7 +841,8 @@ export const ja: TranslationStructure = {
         enabled: '有効',
         newSession: 'このプロジェクトで新規セッション',
         endActiveSessions: 'アクティブなセッションを終了',
-        endActiveSessionsConfirm: ({ count }: { count: number }) => `このプロジェクトの ${count} 件のアクティブなセッションを終了しますか？`,
+        endActiveSessionsConfirm: ({ count }: { count: number }) =>
+            `このプロジェクトの ${count} 件のアクティブなセッションを終了しますか？`,
         noActiveSessions: 'このプロジェクトにアクティブなセッションはありません',
         hideProject: 'プロジェクトを非表示',
         hideProjectConfirm: ({ activeCount, officialCount }: { activeCount: number; officialCount: number }) =>
@@ -810,7 +850,8 @@ export const ja: TranslationStructure = {
         hideProjectAlsoIgnoreOfficialThreads: 'コンピューターのセッションも非表示',
         hideProjectAlsoIgnoreOfficialThreadsConfirm: ({ count }: { count: number }) =>
             `このプロジェクトにはまだ ${count} 件のコンピューターのセッションがあります。今すぐすべて非表示にして、プロジェクトをすぐ隠せるようにしますか？`,
-        hideProjectApplied: 'このプロジェクトは非表示としてマークされました。アクティブ/コンピューターのセッションがなくなると一覧から消えます',
+        hideProjectApplied:
+            'このプロジェクトは非表示としてマークされました。アクティブ/コンピューターのセッションがなくなると一覧から消えます',
         hideProjectBlockedByOfficialThreads: ({ count }: { count: number }) =>
             `このプロジェクトは非表示としてマークされましたが、${count} 件のコンピューターのセッションが残っているため表示されたままです。今すぐ隠すにはそれらを非表示にしてください。`,
         resetCustomization: 'プロジェクトのカスタマイズをリセット',
@@ -866,7 +907,8 @@ export const ja: TranslationStructure = {
             moreTools: ({ count }: { count: number }) => `+${count} 個のツール`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `${completed}/${total} 完了 · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `${completed}/${total} 完了 · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `タスク ${completed}/${total}`,
             statusCompleted: '完了',
             statusInProgress: '進行中',
@@ -912,7 +954,8 @@ export const ja: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `検索(パターン: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `検索(パス: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `URL取得(url: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `ノートブック編集(file: ${path}, mode: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `ノートブック編集(file: ${path}, mode: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `タスクリスト(件数: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Web検索(クエリ: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(パターン: ${pattern})`,
@@ -923,10 +966,23 @@ export const ja: TranslationStructure = {
             modifyingFiles: ({ count }: { count: number }) => `${count}ファイルを変更中`,
             modifyingMultipleFiles: ({ file, count }: { file: string; count: number }) => `${file} 他${count}件`,
             showingDiff: '変更を表示中',
-        }
+        },
     },
 
-    sideChat: { panelTitle: 'サイドチャット', allFiles: 'すべてのファイル', newChat: '新しいサイドチャット', startButton: 'サイドチャットを開始', creating: '作成中…', unavailable: 'マシンがオフライン、またはプロバイダーのメタデータが利用できないため、このセッションはフォークできません。', emptyTitle: 'サイドチャットはまだありません', emptySubtitle: '親コンテキストを引き継ぎつつトランスクリプトに書き戻さない、独立した会話を開始します。', close: 'サイドチャットを閉じる', expand: 'サイドチャットを全画面で開く', defaultTitle: ({ index }: { index: number }) => `サイドチャット ${index}` },
+    sideChat: {
+        panelTitle: 'サイドチャット',
+        allFiles: 'すべてのファイル',
+        newChat: '新しいサイドチャット',
+        startButton: 'サイドチャットを開始',
+        creating: '作成中…',
+        unavailable:
+            'マシンがオフライン、またはプロバイダーのメタデータが利用できないため、このセッションはフォークできません。',
+        emptyTitle: 'サイドチャットはまだありません',
+        emptySubtitle: '親コンテキストを引き継ぎつつトランスクリプトに書き戻さない、独立した会話を開始します。',
+        close: 'サイドチャットを閉じる',
+        expand: 'サイドチャットを全画面で開く',
+        defaultTitle: ({ index }: { index: number }) => `サイドチャット ${index}`,
+    },
     files: {
         addPanel: 'Add workbench panel',
         loadFailed: '変更を読み込めませんでした。接続を確認して再試行してください。',
@@ -936,7 +992,8 @@ export const ja: TranslationStructure = {
         searchPlaceholder: 'ファイルを検索...',
         searchPlaceholderCompact: '検索',
         detachedHead: 'detached HEAD',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `ステージ済み ${staged} • 未ステージ ${unstaged}`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `ステージ済み ${staged} • 未ステージ ${unstaged}`,
         notRepo: 'Gitリポジトリではありません',
         notUnderGit: 'このディレクトリはGitバージョン管理下にありません',
         searching: 'ファイルを検索中...',
@@ -952,6 +1009,8 @@ export const ja: TranslationStructure = {
         binaryFile: 'バイナリファイル',
         cannotDisplayBinary: 'バイナリファイルの内容を表示できません',
         diff: '差分',
+        expandContext: '前後の行を展開',
+        ignoreWhitespace: '空白を無視',
         file: 'ファイル',
         source: 'ソース',
         preview: 'プレビュー',
@@ -959,11 +1018,13 @@ export const ja: TranslationStructure = {
         noChanges: '表示する変更はありません',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `${total} 中 ${loaded} を表示中`,
         largeFileTitle: '大きなファイル',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} は約 ${size} です。完全なファイルの読み込みには時間がかかる場合があります。`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} は約 ${size} です。完全なファイルの読み込みには時間がかかる場合があります。`,
         largeFileConfirm: '完全なファイルを読み込む',
         largeFileCancel: '今はしない',
         largeFileSkipped: 'ファイルは未読み込みです',
-        largeFileSkippedHint: 'このファイルは 2 MB を超えています。完全な内容をプレビューするには読み込みを確認してください。',
+        largeFileSkippedHint:
+            'このファイルは 2 MB を超えています。完全な内容をプレビューするには読み込みを確認してください。',
         noChangesTitle: '変更なし',
         noChangesSubtitle: 'ワーキングツリーはクリーンです',
         deleted: '削除済み',
@@ -1019,7 +1080,8 @@ export const ja: TranslationStructure = {
         hash: 'ハッシュ',
         parents: '親コミット',
         refs: '参照',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `コミットの詳細を開く: ${subject}、${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `コミットの詳細を開く: ${subject}、${hash}`,
         gitLogEmpty: 'コミットはまだありません',
         gitGraphEmpty: '表示できるブランチグラフがありません',
         // 成功メッセージ
@@ -1053,7 +1115,8 @@ export const ja: TranslationStructure = {
         tapToDisconnect: 'タップして切断',
         server: 'サーバー',
         backup: 'バックアップ',
-        backupDescription: 'シークレットキーはアカウントを復元する唯一の方法です。パスワードマネージャーなどの安全な場所に保存してください。',
+        backupDescription:
+            'シークレットキーはアカウントを復元する唯一の方法です。パスワードマネージャーなどの安全な場所に保存してください。',
         secretKey: 'シークレットキー',
         tapToReveal: 'タップして表示',
         tapToHide: 'タップして非表示',
@@ -1073,11 +1136,13 @@ export const ja: TranslationStructure = {
         dangerZone: '危険ゾーン',
         logout: 'ログアウト',
         logoutSubtitle: 'サインアウトしてローカルデータを消去',
-        logoutConfirm: 'ログアウトしてもよろしいですか？シークレットキーのバックアップを取っていることを確認してください！',
+        logoutConfirm:
+            'ログアウトしてもよろしいですか？シークレットキーのバックアップを取っていることを確認してください！',
 
         // Push Notifications
         pushNotifications: 'プッシュ通知',
-        pushNotificationsFooter: 'アカウントに登録されているすべてのプッシュトークンを表示します。古いトークンをタップして削除できます。',
+        pushNotificationsFooter:
+            'アカウントに登録されているすべてのプッシュトークンを表示します。古いトークンをタップして削除できます。',
         pushPermission: '権限',
         pushPermLoading: '読み込み中',
         pushPermUnavailable: '利用不可',
@@ -1088,7 +1153,8 @@ export const ja: TranslationStructure = {
         pushPermSubUnsupported: 'プッシュ通知権限はモバイルデバイスでのみ管理できます。',
         pushPermSubGranted: 'このデバイスはプッシュ通知を受信できます。',
         pushPermSubCanAskAgain: 'アプリからシステムプロンプトを再表示できます。',
-        pushPermSubIOSDenied: 'システムは権限プロンプトを再表示しません。通知を有効にするにはシステム設定を開いてください。',
+        pushPermSubIOSDenied:
+            'システムは権限プロンプトを再表示しません。通知を有効にするにはシステム設定を開いてください。',
         pushRequestPermission: '権限を再リクエスト',
         pushRequestPermSubtitleUnsupported: 'プッシュ通知権限は iPhone と Android でのみ利用可能です。',
         pushRequestPermSubtitleCanAsk: 'システムの権限プロンプトを再表示します。',
@@ -1097,7 +1163,8 @@ export const ja: TranslationStructure = {
         pushReregisterSubtitle: '現在の Expo トークンを取得して再登録します。',
         pushCurrentToken: ({ token }: { token: string }) => `現在のトークン ${token}`,
         pushTokensTitle: ({ count }: { count: number }) => `登録済みトークン (${count})`,
-        pushTokensFooter: '現在のデバイスのメタデータはこのスマホから取得されます。古いトークンはトークンのフィンガープリントとサーバーのタイムスタンプを使用します。',
+        pushTokensFooter:
+            '現在のデバイスのメタデータはこのスマホから取得されます。古いトークンはトークンのフィンガープリントとサーバーのタイムスタンプを使用します。',
         pushNoTokens: '登録済みのプッシュトークンがありません',
         pushNoTokensSubtitle: 'このデバイスが登録されると、ここに表示されます。',
         pushThisDevice: 'このデバイス',
@@ -1147,7 +1214,7 @@ export const ja: TranslationStructure = {
         downloadingUpdateSubtitle: '完了後すぐにアプリを再起動できます',
         updateReady: '新しいバージョンの準備ができました',
         restartToApply: 'タップしてアプリを再起動',
-        whatsNew: "新機能",
+        whatsNew: '新機能',
         seeLatest: '最新のアップデートと改善を確認',
         nativeUpdateAvailable: 'アプリのアップデートが利用可能',
         tapToUpdateAppStore: 'タップしてApp Storeで更新',
@@ -1167,12 +1234,14 @@ export const ja: TranslationStructure = {
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: 'Webブラウザが必要です',
-        webBrowserRequiredDescription: 'ターミナル接続リンクはセキュリティ上の理由からWebブラウザでのみ開くことができます。QRコードスキャナーを使用するか、コンピューターでこのリンクを開いてください。',
+        webBrowserRequiredDescription:
+            'ターミナル接続リンクはセキュリティ上の理由からWebブラウザでのみ開くことができます。QRコードスキャナーを使用するか、コンピューターでこのリンクを開いてください。',
         processingConnection: '接続を処理中...',
         invalidConnectionLink: '無効な接続リンク',
         invalidConnectionLinkDescription: '接続リンクが見つからないか無効です。URLを確認して再試行してください。',
         connectTerminal: 'ターミナルを接続',
-        terminalRequestDescription: 'ターミナルがAgentHubアカウントへの接続を要求しています。これにより、ターミナルは安全にメッセージを送受信できるようになります。',
+        terminalRequestDescription:
+            'ターミナルがAgentHubアカウントへの接続を要求しています。これにより、ターミナルは安全にメッセージを送受信できるようになります。',
         connectionDetails: '接続の詳細',
         publicKey: '公開鍵',
         encryption: '暗号化',
@@ -1181,8 +1250,10 @@ export const ja: TranslationStructure = {
         connecting: '接続中...',
         reject: '拒否',
         security: 'セキュリティ',
-        securityFooter: 'この接続リンクはブラウザ内で安全に処理され、サーバーには送信されませんでした。あなたのプライベートデータは安全に保たれ、メッセージを復号できるのはあなただけです。',
-        securityFooterDevice: 'この接続はデバイス上で安全に処理され、サーバーには送信されませんでした。あなたのプライベートデータは安全に保たれ、メッセージを復号できるのはあなただけです。',
+        securityFooter:
+            'この接続リンクはブラウザ内で安全に処理され、サーバーには送信されませんでした。あなたのプライベートデータは安全に保たれ、メッセージを復号できるのはあなただけです。',
+        securityFooterDevice:
+            'この接続はデバイス上で安全に処理され、サーバーには送信されませんでした。あなたのプライベートデータは安全に保たれ、メッセージを復号できるのはあなただけです。',
         clientSideProcessing: 'クライアントサイド処理',
         linkProcessedLocally: 'リンクはブラウザ内でローカルに処理されました',
         linkProcessedOnDevice: 'リンクはデバイス上でローカルに処理されました',
@@ -1200,15 +1271,14 @@ export const ja: TranslationStructure = {
         developerModeDisabled: '開発者モードが無効になりました',
         disconnectGithub: 'GitHubを切断',
         disconnectGithubConfirm: 'GitHubアカウントを切断してもよろしいですか？',
-        disconnectService: ({ service }: { service: string }) =>
-            `${service}を切断`,
+        disconnectService: ({ service }: { service: string }) => `${service}を切断`,
         disconnectServiceConfirm: ({ service }: { service: string }) =>
             `${service}をアカウントから切断してもよろしいですか？`,
         disconnect: '切断',
         failedToConnectTerminal: 'ターミナルの接続に失敗しました',
         cameraPermissionsRequiredToConnectTerminal: 'ターミナルの接続にはカメラの権限が必要です',
         failedToLinkDevice: 'デバイスのリンクに失敗しました',
-        cameraPermissionsRequiredToScanQr: 'QRコードのスキャンにはカメラの権限が必要です'
+        cameraPermissionsRequiredToScanQr: 'QRコードのスキャンにはカメラの権限が必要です',
     },
 
     navigation: {
@@ -1216,7 +1286,7 @@ export const ja: TranslationStructure = {
         connectTerminal: 'ターミナルを接続',
         linkNewDevice: '新しいデバイスをリンク',
         restoreWithSecretKey: 'シークレットキーで復元',
-        whatsNew: "新機能",
+        whatsNew: '新機能',
     },
 
     welcome: {
@@ -1231,14 +1301,14 @@ export const ja: TranslationStructure = {
     review: {
         // Used by utils/requestReview.ts
         enjoyingApp: 'アプリを気に入っていただけましたか？',
-        feedbackPrompt: "ご意見をお聞かせください！",
+        feedbackPrompt: 'ご意見をお聞かせください！',
         yesILoveIt: 'はい、気に入りました！',
-        notReally: 'あまり...'
+        notReally: 'あまり...',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label}がクリップボードにコピーされました`
+        copiedToClipboard: ({ label }: { label: string }) => `${label}がクリップボードにコピーされました`,
     },
 
     machine: {
@@ -1260,7 +1330,8 @@ export const ja: TranslationStructure = {
         startSessionOnThisMachineSubtitle: 'このデバイスを選択した状態で新規セッション画面を開きます。',
         startSessionOfflineSubtitle: 'セッションを開始する前にこのデバイスをオンラインにしてください。',
         offlineUnableToSpawn: 'マシンがオフラインのためランチャーは無効です',
-        offlineHelp: '• コンピューターがオンラインであることを確認してください\n• `agenthub daemon status`を実行して診断してください\n• 最新のCLIバージョンを使用していますか？`npm install -g @artsum/agenthub@latest`でアップグレードしてください',
+        offlineHelp:
+            '• コンピューターがオンラインであることを確認してください\n• `agenthub daemon status`を実行して診断してください\n• 最新のCLIバージョンを使用していますか？`npm install -g @artsum/agenthub@latest`でアップグレードしてください',
         daemon: 'デーモン',
         status: 'ステータス',
         stopDaemon: 'デーモンを停止',
@@ -1288,12 +1359,15 @@ export const ja: TranslationStructure = {
         back: '戻る',
         dangerZone: '危険ゾーン',
         delete: 'マシンを削除',
-        deleteFooter: 'このマシンをアカウントから削除します。セッション履歴は保持されますが、このマシンで新しいセッションを起動できなくなります。',
+        deleteFooter:
+            'このマシンをアカウントから削除します。セッション履歴は保持されますが、このマシンで新しいセッションを起動できなくなります。',
         deleteConfirmTitle: 'このマシンを削除しますか？',
-        deleteConfirmMessage: 'マシンがアカウントから削除されます。セッション履歴は保持されますが、デーモンを再接続するまで新しいセッションを起動できません。',
+        deleteConfirmMessage:
+            'マシンがアカウントから削除されます。セッション履歴は保持されますが、デーモンを再接続するまで新しいセッションを起動できません。',
         deleteFailed: 'マシンの削除に失敗しました。',
         stopDaemonTitle: 'デーモンを停止しますか？',
-        stopDaemonMessage: 'コンピューターでデーモンを再起動するまで、このデバイスでは新しいセッションを開始できません。現在のセッションは引き続き動作します。',
+        stopDaemonMessage:
+            'コンピューターでデーモンを再起動するまで、このデバイスでは新しいセッションを開始できません。現在のセッションは引き続き動作します。',
         daemonStopped: 'デーモンを停止しました',
         stopDaemonFailed: 'デーモンを停止できませんでした。実行されていない可能性があります。',
         renameTitle: 'デバイス名を変更',
@@ -1314,7 +1388,8 @@ export const ja: TranslationStructure = {
         groupName: 'グループ名',
         renameGroup: 'グループ名を変更',
         deleteGroup: 'グループを削除',
-        deleteGroupConfirm: ({ name }: { name: string }) => `グループ「${name}」を削除しますか？デバイスはグループなしに移動されます。`,
+        deleteGroupConfirm: ({ name }: { name: string }) =>
+            `グループ「${name}」を削除しますか？デバイスはグループなしに移動されます。`,
         moveToGroup: 'グループに移動',
         groupAlreadyExists: '同じ名前のグループがすでにあります。',
         emptyGroup: '空のグループ',
@@ -1340,9 +1415,9 @@ export const ja: TranslationStructure = {
     codex: {
         // Codex permission dialog buttons
         permissions: {
-            yesForSession: "はい、このセッションでは確認しない",
+            yesForSession: 'はい、このセッションでは確認しない',
             stopAndExplain: '停止して、何をすべきか説明',
-        }
+        },
     },
 
     claude: {
@@ -1350,9 +1425,9 @@ export const ja: TranslationStructure = {
         permissions: {
             yesAllowAllEdits: 'はい、このセッション中のすべての編集を許可',
             yesAllowEverything: 'はい、このセッション中のすべてを許可',
-            yesForTool: "はい、このツールについては確認しない",
+            yesForTool: 'はい、このツールについては確認しない',
             noTellClaude: 'いいえ、フィードバックを提供',
-        }
+        },
     },
 
     textSelection: {
@@ -1383,7 +1458,8 @@ export const ja: TranslationStructure = {
         unavailableDescription: '信頼できるHTTPS共有元を先に設定してください。',
         createFailed: '安全なリンクを作成できませんでした。もう一度お試しください。',
         linkCopied: '安全なリンクをクリップボードにコピーしました。',
-        linkReadyCopyFailed: 'リンクは作成されましたが、この端末では共有またはコピーできませんでした。共有リンクから取り消して、もう一度お試しください。',
+        linkReadyCopyFailed:
+            'リンクは作成されましたが、この端末では共有またはコピーできませんでした。共有リンクから取り消して、もう一度お試しください。',
         empty: '共有リンクはまだありません',
         active: '有効',
         expired: '期限切れ',
@@ -1399,7 +1475,6 @@ export const ja: TranslationStructure = {
         missingKey: '復号鍵がありません。元の共有リンクをもう一度開いてください。',
         invalidKey: 'リンクを復号できませんでした。リンク全体がコピーされているか確認してください。',
     },
-
 
     markdown: {
         // Markdown copy functionality
@@ -1462,13 +1537,16 @@ export const ja: TranslationStructure = {
         cacheReuse: 'キャッシュ再利用',
         tokenMix: 'トークン内訳',
         tokenMixSubtitle: ({ total }: { total: string }) => `種類別トークン ${total}`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `${buckets} 区間中 ${active} 区間が有効`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `${buckets} 区間中 ${active} 区間が有効`,
         axisTokens: 'Y軸: トークン',
         axisTime: 'X軸: 時間',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `${reports} 件 · 入力 ${input} · 出力 ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `${reports} 件 · 入力 ${input} · 出力 ${output}`,
         modelGuideButton: 'モデル使用状況ガイドを表示',
         modelSubtitle: ({ count }: { count: number }) => `順位付きモデル: ${count}`,
-        modelGuide: '各行は、エージェントごとに記録された1つのモデルを表します。割合は選択期間内の占有率を示し、色付きの帯は入力、キャッシュ、出力、推論トークンの内訳を示します。',
+        modelGuide:
+            '各行は、エージェントごとに記録された1つのモデルを表します。割合は選択期間内の占有率を示し、色付きの帯は入力、キャッシュ、出力、推論トークンの内訳を示します。',
         noModelData: 'モデル別のデータはまだ記録されていません',
         unrecordedModel: '未記録のモデル',
         modelShare: ({ share }: { share: string }) => `期間の ${share}`,
@@ -1565,7 +1643,8 @@ export const ja: TranslationStructure = {
         invalidUrl: '無効なURL',
         enterValidUrl: '有効なURLを入力してください',
         remoteLogServer: 'リモートログサーバー',
-        remoteLogDescription: 'すべてのコンソール出力を暗号化されていないプレーンテキストとしてHTTPでこのURLに送信します。MacのローカルIP（例：http://192.168.1.5:8787）を使用してください。Macで"yarn app-logs"を実行して受信します。クリアで無効化。',
+        remoteLogDescription:
+            'すべてのコンソール出力を暗号化されていないプレーンテキストとしてHTTPでこのURLに送信します。MacのローカルIP（例：http://192.168.1.5:8787）を使用してください。Macで"yarn app-logs"を実行して受信します。クリアで無効化。',
         remoteLoggingDisabled: 'リモートロギングが無効になりました。アプリを再起動してください。',
         logServerUpdated: 'ログサーバーURLが更新されました。アプリを再起動してください。',
         off: 'オフ',
@@ -1574,36 +1653,98 @@ export const ja: TranslationStructure = {
     },
 
     transferManager: {
-        title: 'ファイル転送', machineTitle: ({ machine }) => `${machine} · ファイル転送`, management: 'ファイル転送の管理',
-        devices: 'デバイス', currentDevice: '現在のデバイス', allDevices: 'すべてのデバイス',
-        filterAll: 'すべて', filterActive: '進行中', filterFailed: '失敗', filterPaused: '一時停止', filterCompleted: '完了',
-        statusQueued: '待機中', statusDownloading: 'ダウンロード中', statusPaused: '一時停止中', statusCompleted: '完了', statusFailed: '失敗', statusCancelled: 'キャンセル済み',
+        title: 'ファイル転送',
+        machineTitle: ({ machine }) => `${machine} · ファイル転送`,
+        management: 'ファイル転送の管理',
+        devices: 'デバイス',
+        currentDevice: '現在のデバイス',
+        allDevices: 'すべてのデバイス',
+        filterAll: 'すべて',
+        filterActive: '進行中',
+        filterFailed: '失敗',
+        filterPaused: '一時停止',
+        filterCompleted: '完了',
+        statusQueued: '待機中',
+        statusDownloading: 'ダウンロード中',
+        statusPaused: '一時停止中',
+        statusCompleted: '完了',
+        statusFailed: '失敗',
+        statusCancelled: 'キャンセル済み',
         streamRetry: ({ attempt, total }) => `接続が中断されました。再試行 ${attempt}/${total}`,
-        systemAuthorizedDirectory: 'システムで許可されたフォルダー', appPrivateDirectory: 'アプリ専用ダウンロードフォルダー',
-        setupDirectoryTitle: 'ダウンロード先を設定', setupDirectoryMessage: 'システムで許可されたダウンロード先が設定されていません。このままダウンロードすると、Androidのファイル管理アプリから通常は開けないアプリ専用フォルダーに保存されます。先に既定のフォルダーを選択してください。',
-        setupDirectoryCancel: '後で', setupDirectoryConfirm: 'フォルダーを選択',
-        notCompleted: '未完了', authorizedDirectory: 'システムで許可されたフォルダー',
-        noFileHandler: 'このファイルを開けるアプリがこのデバイスにありません。', fileNotDownloaded: 'ファイルのダウンロードが完了していません。', cannotOpenFile: 'ファイルを開けません', unknownError: '不明なエラー',
-        directoryUnavailable: 'フォルダーはまだ利用できません。', cannotOpenDirectory: 'フォルダーを開けません',
-        privateDirectoryUnsupported: 'Android のファイル管理アプリでは通常、アプリ専用のダウンロードフォルダーを参照できません。ダウンロード済みファイルを直接開くか、ダウンロード前に右上のメニューからシステムで許可されたフォルダーを選択してください。',
+        systemAuthorizedDirectory: 'システムで許可されたフォルダー',
+        appPrivateDirectory: 'アプリ専用ダウンロードフォルダー',
+        setupDirectoryTitle: 'ダウンロード先を設定',
+        setupDirectoryMessage:
+            'システムで許可されたダウンロード先が設定されていません。このままダウンロードすると、Androidのファイル管理アプリから通常は開けないアプリ専用フォルダーに保存されます。先に既定のフォルダーを選択してください。',
+        setupDirectoryCancel: '後で',
+        setupDirectoryConfirm: 'フォルダーを選択',
+        notCompleted: '未完了',
+        authorizedDirectory: 'システムで許可されたフォルダー',
+        noFileHandler: 'このファイルを開けるアプリがこのデバイスにありません。',
+        fileNotDownloaded: 'ファイルのダウンロードが完了していません。',
+        cannotOpenFile: 'ファイルを開けません',
+        unknownError: '不明なエラー',
+        directoryUnavailable: 'フォルダーはまだ利用できません。',
+        cannotOpenDirectory: 'フォルダーを開けません',
+        privateDirectoryUnsupported:
+            'Android のファイル管理アプリでは通常、アプリ専用のダウンロードフォルダーを参照できません。ダウンロード済みファイルを直接開くか、ダウンロード前に右上のメニューからシステムで許可されたフォルダーを選択してください。',
         noDirectoryHandler: 'このフォルダーを開けるファイル管理アプリがありません。',
-        pauseDownload: 'ダウンロードを一時停止', resumeDownload: 'ダウンロードを再開', openFile: 'ファイルを開く', cancelDownload: 'ダウンロードをキャンセル', removeTransfer: '転送記録を削除',
-        deleteRecordAndFile: '記録とファイルを削除', deleteRecord: '記録を削除', removeTitle: '転送記録を削除しますか？', removeDescription: 'この転送記録を一覧から削除します。',
-        deleteLocalFile: 'ローカルファイルも削除', deleteLocalFileHint: 'この選択は次回も使用されます。削除したファイルは元に戻せません。', noLocalFile: 'このタスクには削除できる完了済みローカルファイルがありません。',
-        detailTitle: '転送の詳細', file: 'ファイル', status: '状態', device: 'デバイス', remotePath: 'リモートパス', localPath: 'ローカルパス', progress: '進行状況', error: 'エラー', createdAt: '作成日時', updatedAt: '更新日時',
-        openDirectory: 'フォルダーを開く', close: '閉じる',
-        authorizedDirectoryDescription: 'Android システムで許可されたフォルダーです。完了したダウンロードはここに保存されます。',
-        privateDirectoryDescription: '既定では追加のストレージ権限が不要なアプリ専用ダウンロードフォルダーを使用します。このメニューからシステムで許可されたフォルダーを選択できます。',
-        defaultLocation: '既定のダウンロード先', unavailableLocalDirectory: 'このプラットフォームではローカルファイルフォルダーを利用できません。',
-        unsupportedDirectoryTitle: 'このプラットフォームではダウンロード先を選択できません', unsupportedDirectoryMessage: 'アプリ専用ダウンロードフォルダーを使用します。',
-        locationUpdated: '既定のダウンロード先を更新しました', locationUpdatedMessage: ({ label }) => `${label}\n完了したダウンロードは、このシステムで許可されたフォルダーに保存されます。`, cannotSetDirectory: 'ダウンロード先を設定できません',
-        restorePrivateTitle: 'アプリ専用ダウンロードフォルダーに戻しますか？', restorePrivateMessage: '今後のダウンロードはアプリ専用フォルダーに保存されます。既存のファイルは移動しません。', restore: '元に戻す',
-        nothingToClear: '消去できる完了済みタスクはありません。', clearCompletedTitle: '完了済みタスクを消去しますか？',
-        clearCompletedMessage: ({ count }) => `完了済みの転送記録 ${count} 件を一覧から消去します。ダウンロード済みファイルは削除されません。`, clear: '消去',
-        deleteLocalFailed: 'ローカルファイルを削除できませんでした', showDefaultLocation: '保存先', openDefaultLocation: 'フォルダーを開く',
-        chooseDefaultLocation: '保存先を選択', chooseDefaultLocationAndroid: '選択（Android）', restorePrivateDirectory: 'アプリ専用',
-        clearCompleted: '完了済みを消去', clearCompletedCount: ({ count }) => `完了済みを消去（${count}）`,
-        noTasks: '転送タスクはありません', noTasksSubtitle: 'ファイルブラウザーからのリモートダウンロードがここに表示されます。', cancelDownloadTitle: 'ダウンロードをキャンセルしますか？', keepDownload: 'ダウンロードを続ける',
+        pauseDownload: 'ダウンロードを一時停止',
+        resumeDownload: 'ダウンロードを再開',
+        openFile: 'ファイルを開く',
+        cancelDownload: 'ダウンロードをキャンセル',
+        removeTransfer: '転送記録を削除',
+        deleteRecordAndFile: '記録とファイルを削除',
+        deleteRecord: '記録を削除',
+        removeTitle: '転送記録を削除しますか？',
+        removeDescription: 'この転送記録を一覧から削除します。',
+        deleteLocalFile: 'ローカルファイルも削除',
+        deleteLocalFileHint: 'この選択は次回も使用されます。削除したファイルは元に戻せません。',
+        noLocalFile: 'このタスクには削除できる完了済みローカルファイルがありません。',
+        detailTitle: '転送の詳細',
+        file: 'ファイル',
+        status: '状態',
+        device: 'デバイス',
+        remotePath: 'リモートパス',
+        localPath: 'ローカルパス',
+        progress: '進行状況',
+        error: 'エラー',
+        createdAt: '作成日時',
+        updatedAt: '更新日時',
+        openDirectory: 'フォルダーを開く',
+        close: '閉じる',
+        authorizedDirectoryDescription:
+            'Android システムで許可されたフォルダーです。完了したダウンロードはここに保存されます。',
+        privateDirectoryDescription:
+            '既定では追加のストレージ権限が不要なアプリ専用ダウンロードフォルダーを使用します。このメニューからシステムで許可されたフォルダーを選択できます。',
+        defaultLocation: '既定のダウンロード先',
+        unavailableLocalDirectory: 'このプラットフォームではローカルファイルフォルダーを利用できません。',
+        unsupportedDirectoryTitle: 'このプラットフォームではダウンロード先を選択できません',
+        unsupportedDirectoryMessage: 'アプリ専用ダウンロードフォルダーを使用します。',
+        locationUpdated: '既定のダウンロード先を更新しました',
+        locationUpdatedMessage: ({ label }) =>
+            `${label}\n完了したダウンロードは、このシステムで許可されたフォルダーに保存されます。`,
+        cannotSetDirectory: 'ダウンロード先を設定できません',
+        restorePrivateTitle: 'アプリ専用ダウンロードフォルダーに戻しますか？',
+        restorePrivateMessage: '今後のダウンロードはアプリ専用フォルダーに保存されます。既存のファイルは移動しません。',
+        restore: '元に戻す',
+        nothingToClear: '消去できる完了済みタスクはありません。',
+        clearCompletedTitle: '完了済みタスクを消去しますか？',
+        clearCompletedMessage: ({ count }) =>
+            `完了済みの転送記録 ${count} 件を一覧から消去します。ダウンロード済みファイルは削除されません。`,
+        clear: '消去',
+        deleteLocalFailed: 'ローカルファイルを削除できませんでした',
+        showDefaultLocation: '保存先',
+        openDefaultLocation: 'フォルダーを開く',
+        chooseDefaultLocation: '保存先を選択',
+        chooseDefaultLocationAndroid: '選択（Android）',
+        restorePrivateDirectory: 'アプリ専用',
+        clearCompleted: '完了済みを消去',
+        clearCompletedCount: ({ count }) => `完了済みを消去（${count}）`,
+        noTasks: '転送タスクはありません',
+        noTasksSubtitle: 'ファイルブラウザーからのリモートダウンロードがここに表示されます。',
+        cancelDownloadTitle: 'ダウンロードをキャンセルしますか？',
+        keepDownload: 'ダウンロードを続ける',
     },
 
     fileBrowser: {
@@ -1613,7 +1754,8 @@ export const ja: TranslationStructure = {
         noTransfers: '転送はまだありません',
         noTransfersSubtitle: 'ファイルブラウザーからのリモートダウンロードがここに表示されます。',
         viewAllTransfers: 'すべての転送を表示',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `進行中 ${active} · 失敗 ${failed} · 一時停止 ${paused}`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `進行中 ${active} · 失敗 ${failed} · 一時停止 ${paused}`,
         failedTasks: '失敗したタスク',
         downloadingTasks: 'ダウンロード中',
         pausedTasks: '一時停止中のタスク',
@@ -1626,11 +1768,22 @@ export const ja: TranslationStructure = {
         view: '表示',
         fileInfoTitle: 'ファイル情報',
         unknown: '不明',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `名前: ${name}\nパス: ${path}\nサイズ: ${size}\n更新日時: ${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `名前: ${name}\nパス: ${path}\nサイズ: ${size}\n更新日時: ${modified}`,
         copyPath: 'パスをコピー',
         deleteRemoteFile: 'リモートファイルを削除',
         deleteTitle: 'リモートファイルを削除しますか？',
-        deleteMessage: ({ path }: { path: string }) => `このファイルをデバイスから削除します:\n${path}\n\nこの操作は元に戻せません。`,
+        deleteMessage: ({ path }: { path: string }) =>
+            `このファイルをデバイスから削除します:\n${path}\n\nこの操作は元に戻せません。`,
         deleteFailed: 'リモートファイルを削除できませんでした。',
         deviceOffline: 'デバイスはオフラインです',
         deviceOfflineMessage: 'ファイルを参照するには、リモートのAgentHub daemonがオンラインである必要があります。',
@@ -1653,15 +1806,15 @@ export const ja: TranslationStructure = {
         noFilesFound: 'ファイルが見つかりません',
         backToTree: '戻る',
         rootLabel: 'プロジェクトルート',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `ファイルが大きすぎます。${total} 中 ${loaded} を表示しています`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `ファイルが大きすぎます。${total} 中 ${loaded} を表示しています`,
     },
 
     fileReferencePicker: {
         title: 'ファイルとフォルダを選択',
         searchPlaceholder: 'ファイルを検索...',
         done: '完了',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? '完了' : `完了 (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? '完了' : `完了 (${count})`),
         emptyState: 'ファイルが見つかりません',
         loading: 'ファイルを読み込み中...',
     },
@@ -1670,5 +1823,4 @@ export const ja: TranslationStructure = {
         projectFiles: 'プロジェクトファイルを参照',
         localFiles: 'ローカルファイルを参照',
     },
-
 } as const;

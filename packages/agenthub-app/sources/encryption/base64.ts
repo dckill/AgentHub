@@ -24,8 +24,11 @@ export function decodeBase64(base64: string, encoding: 'base64' | 'base64url' = 
 }
 
 export function encodeBase64(buffer: Uint8Array, encoding: 'base64' | 'base64url' = 'base64'): string {
-    const binaryString = String.fromCharCode.apply(null, Array.from(buffer));
-    const base64 = btoa(binaryString);
+    const chunks: string[] = [];
+    for (let start = 0; start < buffer.length; start += 8192) {
+        chunks.push(String.fromCharCode(...buffer.subarray(start, start + 8192)));
+    }
+    const base64 = btoa(chunks.join(''));
     
     if (encoding === 'base64url') {
         return base64

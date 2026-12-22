@@ -14,7 +14,10 @@ describe('runOlderMessagesFetchApplication', () => {
                 currentLastSeq = 20;
                 return operation();
             },
-            fetchPage: async () => ({ messages: [], hasMore: true }),
+            fetchPage: async path => {
+                expect(path).toContain('before_seq=1&');
+                return { messages: [], hasMore: true };
+            },
             processPage: async () => ({
                 normalizedMessages: [],
                 minSeq: null,

@@ -3,8 +3,9 @@ import fastify from 'fastify';
 import { serializerCompiler, validatorCompiler, ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Fastify } from '../types';
 
-const { accountFindUnique, accountSyncEventFindMany } = vi.hoisted(() => ({
+const { accountFindUnique, accountSyncEventFindFirst, accountSyncEventFindMany } = vi.hoisted(() => ({
     accountFindUnique: vi.fn(),
+    accountSyncEventFindFirst: vi.fn(),
     accountSyncEventFindMany: vi.fn(),
 }));
 
@@ -14,6 +15,7 @@ vi.mock('@/storage/db', () => ({
             findUnique: accountFindUnique,
         },
         accountSyncEvent: {
+            findFirst: accountSyncEventFindFirst,
             findMany: accountSyncEventFindMany,
         },
     },
@@ -43,6 +45,7 @@ async function createApp() {
 describe('v4SyncRoutes', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        accountSyncEventFindFirst.mockResolvedValue({ seq: 1 });
     });
 
     it('rejects unauthenticated sync requests', async () => {
@@ -86,7 +89,7 @@ describe('v4SyncRoutes', () => {
         });
 
         expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ cursor: 12, events: [], requiresSnapshot: false });
+        expect(response.json()).toEqual({ cursor: 12, retentionFloor: 0, events: [], requiresSnapshot: false, hasMore: false, nextCursor: null });
         await app.close();
     });
 
@@ -106,8 +109,11 @@ describe('v4SyncRoutes', () => {
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual({
             cursor: 11,
+            retentionFloor: 0,
             events: [{ type: 'message-created', seq: 11, sessionId: 's1', messageId: 'm1', sessionSeq: 3 }],
             requiresSnapshot: false,
+            hasMore: false,
+            nextCursor: null,
         });
         await app.close();
     });
@@ -124,7 +130,7 @@ describe('v4SyncRoutes', () => {
         });
 
         expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({ cursor: 20, events: [], requiresSnapshot: true });
+        expect(response.json()).toEqual({ cursor: 20, retentionFloor: 0, events: [], requiresSnapshot: true, hasMore: false, nextCursor: null });
         await app.close();
     });
 
@@ -144,8 +150,11 @@ describe('v4SyncRoutes', () => {
         expect(response.statusCode).toBe(200);
         expect(response.json()).toEqual({
             cursor: 12,
+            retentionFloor: 0,
             events: [],
             requiresSnapshot: true,
+            hasMore: false,
+            nextCursor: null,
         });
         await app.close();
     });
@@ -153,7 +162,7 @@ describe('v4SyncRoutes', () => {
     it('does not return partial events when the backlog is larger than one sync page', async () => {
         accountFindUnique.mockResolvedValueOnce({ seq: 600 });
         accountSyncEventFindMany.mockResolvedValueOnce(
-            Array.from({ length: 500 }, (_, index) => ({
+            Array.from({ length: 501 }, (_, index) => ({
                 seq: index + 1,
                 type: 'message-created',
                 payload: { sessionId: 's1', messageId: `m${index + 1}`, sessionSeq: index + 1 },
@@ -168,11 +177,30 @@ describe('v4SyncRoutes', () => {
         });
 
         expect(response.statusCode).toBe(200);
-        expect(response.json()).toEqual({
+        const body = response.json();
+        expect(body).toMatchObject({
             cursor: 600,
-            events: [],
-            requiresSnapshot: true,
+            retentionFloor: 0,
+            requiresSnapshot: false,
+            hasMore: true,
+            nextCursor: 500,
         });
+        expect(body.events).toHaveLength(500);
+        expect(body.events[0]).toMatchObject({ type: 'message-created', seq: 1 });
+        expect(body.events.at(-1)).toMatchObject({ type: 'message-created', seq: 500 });
+        await app.close();
+    });
+
+    it('requires a snapshot when the requested cursor predates retained events', async () => {
+        accountFindUnique.mockResolvedValueOnce({ seq: 10 });
+        accountSyncEventFindFirst.mockResolvedValueOnce({ seq: 7 });
+        accountSyncEventFindMany.mockResolvedValueOnce([
+            { seq: 7, type: 'message-created', payload: { sessionId: 's1', messageId: 'm7', sessionSeq: 7 } },
+        ]);
+        const app = await createApp();
+        const response = await app.inject({ method: 'GET', url: '/v4/sync?after_seq=5', headers: { 'x-user-id': 'user-1' } });
+        expect(response.statusCode).toBe(200);
+        expect(response.json()).toEqual({ cursor: 10, retentionFloor: 6, events: [], requiresSnapshot: true, hasMore: false, nextCursor: null });
         await app.close();
     });
 });

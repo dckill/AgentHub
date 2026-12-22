@@ -80,3 +80,36 @@ describe('session control persistence', () => {
         await expect(canControlSession('u1', 's1', undefined)).resolves.toBe(false);
     });
 });
+
+it('increments durable epoch only on owner changes and fences ABA releases', async () => {
+    db.session.findFirst.mockResolvedValue({ id: 's1', activeDeviceId: null, activeDeviceAt: null, controlEpoch: 7 });
+    db.session.updateMany.mockResolvedValue({ count: 1 });
+    await expect(claimSessionControl('u1', 's1', 'a', 10)).resolves.toMatchObject({ controlEpoch: 8 });
+    expect(db.session.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ controlEpoch: 7 }),
+        data: expect.objectContaining({ controlEpoch: { increment: 1 } }),
+    }));
+    db.session.findFirst.mockResolvedValue({ id: 's1', activeDeviceId: 'a', activeDeviceAt: new Date(10), controlEpoch: 8 });
+    db.session.updateMany.mockClear();
+    await expect(claimSessionControl('u1', 's1', 'a', 11)).resolves.toMatchObject({ controlEpoch: 8, activeDeviceAt: 10 });
+    expect(db.session.updateMany).not.toHaveBeenCalled();
+    await expect(releaseSessionControl('u1', 's1', 'a', 12)).resolves.toMatchObject({ controlEpoch: 9 });
+    expect(db.session.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: expect.objectContaining({ controlEpoch: 8 }) }));
+});
+
+it('does not release a later claim made by the same device', async () => {
+    db.session.findFirst.mockResolvedValue({id:'s1',activeDeviceId:'a',activeDeviceAt:new Date(10),controlEpoch:8});
+    db.session.updateMany.mockClear();
+    await expect(releaseSessionControl('u1','s1','a',12,6)).resolves.toMatchObject({result:'occupied',controlEpoch:8});
+    expect(db.session.updateMany).not.toHaveBeenCalled();
+});
+
+it('treats a concurrent claim won by the same device as granted at the winning epoch', async () => {
+    db.session.findFirst
+        .mockResolvedValueOnce({ id: 's1', activeDeviceId: null, controlEpoch: 6 })
+        .mockResolvedValueOnce({ id: 's1', activeDeviceId: 'device-a', controlEpoch: 7, activeDeviceAt: new Date(1) });
+    db.session.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(claimSessionControl('u1', 's1', 'device-a')).resolves.toMatchObject({
+        result: 'granted', activeDeviceId: 'device-a', controlEpoch: 7,
+    });
+});

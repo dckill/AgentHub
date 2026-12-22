@@ -4,17 +4,43 @@ import type { SessionState } from '@/utils/sessionUtils';
 
 export type AgentLabelChipKind = 'codex' | 'claude';
 
+export function getSessionSurfaces(theme: Theme) {
+    return theme.dark
+        ? {
+              canvas: '#090B0D',
+              card: '#14181C',
+              heading: '#222B33',
+              edge: '#363F46',
+              chrome: '#101113',
+              control: '#171B1E',
+          }
+        : {
+              canvas: '#F7FAFC',
+              card: '#FFFFFF',
+              heading: '#EDF3F8',
+              edge: '#D6E3ED',
+              chrome: '#FFFFFF',
+              control: '#F6F8FC',
+          };
+}
+
 export function getProjectCardVisuals(theme: Theme) {
+    const surfaces = getSessionSurfaces(theme);
     return {
-        backgroundColor: theme.colors.glass.raised,
-        borderColor: theme.colors.glass.border,
-        shadowColor: theme.colors.glass.shadow,
+        backgroundColor: surfaces.card,
+        borderColor: surfaces.edge,
+        marginBottom: 8,
+        marginHorizontal: 5,
+        borderWidth: 1,
+        borderRadius: 12,
+        overflow: 'hidden' as const,
     };
 }
 
 export function getSessionRowVisuals(theme: Theme, selected?: boolean) {
+    const surfaces = getSessionSurfaces(theme);
     return {
-        backgroundColor: selected ? theme.colors.accentSoft : theme.colors.glass.background,
+        backgroundColor: selected ? theme.colors.accentSoft : surfaces.card,
         borderColor: selected ? theme.colors.borderStrong : theme.colors.divider,
     };
 }
@@ -35,14 +61,11 @@ export function getSessionStateChip(state: SessionState, label: string): { label
 
 export function getAgentLabelChipVisuals(theme: Theme, kind: AgentLabelChipKind) {
     if (kind === 'codex') {
-        return {
-            backgroundColor: theme.dark ? 'rgba(95, 168, 255, 0.16)' : 'rgba(47, 115, 217, 0.12)',
-            textColor: theme.dark ? theme.colors.textLink : theme.colors.text,
-        };
+        return theme.dark
+            ? { backgroundColor: '#253B51', textColor: '#B1DBFF' }
+            : { backgroundColor: '#E4EBFF', textColor: '#244695' };
     }
-
-    return {
-        backgroundColor: theme.dark ? 'rgba(80, 200, 120, 0.14)' : 'rgba(21, 138, 75, 0.11)',
-        textColor: theme.dark ? theme.colors.success : theme.colors.text,
-    };
+    return theme.dark
+        ? { backgroundColor: '#473B33', textColor: '#FFE0BA' }
+        : { backgroundColor: '#FFF0E7', textColor: '#8A431F' };
 }

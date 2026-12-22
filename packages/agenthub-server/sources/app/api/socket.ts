@@ -1,3 +1,5 @@
+import { bindSessionInvalidation } from '../presence/sessionInvalidation';
+import { activityCache } from '../presence/sessionCache';
 import { onShutdown } from "@/utils/shutdown";
 import { Fastify } from "./types";
 import { buildMachineActivityEphemeral, buildSessionControlEphemeral, ClientConnection, eventRouter } from "@/app/events/eventRouter";
@@ -21,7 +23,7 @@ import { SOCKET_MESSAGE_LIMIT_BYTES } from "./utils/resourceLimits";
 import { enableSocketResourceLimits } from "./utils/enableSocketResourceLimits";
 import { scheduleMachineOfflineCheck } from "../presence/machineDisconnectGrace";
 import { sessionControlHandler } from "./socket/sessionControlHandler";
-import { scheduleDisconnectedDeviceControlCleanup } from "@/app/session/sessionControl";
+import { createControlRecovery } from "@/app/session/sessionControl";
 import { validateSocketScope } from "./socket/socketScope";
 import { startSocketAuthRevalidation } from "./socket/socketAuthRevalidation";
 import { isUserAppState } from '@/app/presence/appStatePresence';
@@ -92,6 +94,14 @@ export function startSocket(app: Fastify) {
 
     // Initialize event router with Socket.IO server instance
     eventRouter.init(io);
+    const unbindPresence = process.env.REDIS_URL ? bindSessionInvalidation(io, activityCache) : undefined;
+    const controlRecovery = createControlRecovery(io, (userId, state) => {
+        eventRouter.emitEphemeral({
+            userId,
+            payload: buildSessionControlEphemeral(state),
+            recipientFilter: { type: 'all-interested-in-session', sessionId: state.sessionId },
+        });
+    });
 
     // Auth runs in middleware so it completes BEFORE the client's `connect`
     // event fires. Without this, the async verifyToken in the connection
@@ -154,7 +164,7 @@ export function startSocket(app: Fastify) {
         }
 
         socket.data.userId = verified.userId;
-        socket.data.clientType = clientType;
+        socket.data.clientType = clientType ?? 'user-scoped';
         socket.data.sessionId = sessionId;
         socket.data.machineId = machineId;
         socket.data.deviceId = deviceId;
@@ -209,6 +219,7 @@ export function startSocket(app: Fastify) {
             };
         }
         eventRouter.addConnection(userId, connection);
+        if (connection.connectionType === 'user-scoped') controlRecovery.connected(userId, deviceId);
         websocketConnectionsGauge.inc({ type: connection.connectionType, ...labels });
 
         // Broadcast daemon online status
@@ -233,21 +244,7 @@ export function startSocket(app: Fastify) {
             log({ module: 'websocket' }, `User disconnected: ${userId}`);
 
             if (connection.connectionType === 'user-scoped' && connection.deviceId) {
-                scheduleDisconnectedDeviceControlCleanup({
-                    io,
-                    accountId: userId,
-                    deviceId: connection.deviceId,
-                    socketId: socket.id,
-                    onReleased: (states) => {
-                        for (const state of states) {
-                            eventRouter.emitEphemeral({
-                                userId,
-                                payload: buildSessionControlEphemeral(state),
-                                recipientFilter: { type: 'all-interested-in-session', sessionId: state.sessionId },
-                            });
-                        }
-                    },
-                });
+                controlRecovery.disconnected(userId, connection.deviceId);
             }
 
             // Broadcast daemon offline status
@@ -272,7 +269,7 @@ export function startSocket(app: Fastify) {
 
         // Handlers
         rpcHandler(userId, socket, io);
-        sessionControlHandler(userId, socket, deviceId);
+        sessionControlHandler(userId, socket, deviceId, controlRecovery.discover);
         fileTransferHandler(userId, socket, io);
         usageHandler(userId, socket);
         sessionUpdateHandler(userId, socket, connection);
@@ -286,6 +283,8 @@ export function startSocket(app: Fastify) {
     });
 
     onShutdown('api', async () => {
+        unbindPresence?.();
+        controlRecovery.close();
         await io.close();
     });
 }

@@ -1,92 +1,71 @@
-import { createServer, IncomingMessage, ServerResponse } from 'node:http';
-import { mkdirSync, createWriteStream } from 'node:fs';
-import { join } from 'node:path';
+import { timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { LogSink } from './logSink';
 
 const PORT = parseInt(process.env.PORT || '8787');
-
-// Resolve agenthub home dir — same pattern as agenthub-cli/src/configuration.ts
-let agenthubHome: string;
-if (process.env.AGENTHUB_HOME_DIR) {
-    agenthubHome = process.env.AGENTHUB_HOME_DIR.replace(/^~/, homedir());
-} else {
-    agenthubHome = join(homedir(), '.agenthub');
-}
-
+const agenthubHome = process.env.AGENTHUB_HOME_DIR
+    ? process.env.AGENTHUB_HOME_DIR.replace(/^~/, homedir())
+    : join(homedir(), '.agenthub');
 const logsDir = join(agenthubHome, 'app-logs');
-mkdirSync(logsDir, { recursive: true });
-
-const now = new Date();
-const pad = (n: number) => String(n).padStart(2, '0');
-const filename = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}.log`;
-const logPath = join(logsDir, filename);
-const stream = createWriteStream(logPath, { flags: 'a' });
+const logSink = new LogSink({ directory: logsDir, maxFileBytes: 5 * 1024 * 1024, maxDirectoryBytes: 50 * 1024 * 1024 });
+const MAX_LOG_BODY_BYTES = 64 * 1024;
+const HOST = process.env.AGENTHUB_APP_LOG_HOST || '127.0.0.1';
+const LOG_TOKEN = process.env.AGENTHUB_APP_LOG_TOKEN;
 
 function formatTime(iso: string): string {
     try {
-        const d = new Date(iso);
-        const h = String(d.getHours()).padStart(2, '0');
-        const m = String(d.getMinutes()).padStart(2, '0');
-        const s = String(d.getSeconds()).padStart(2, '0');
-        const ms = String(d.getMilliseconds()).padStart(3, '0');
-        return `${h}:${m}:${s}.${ms}`;
-    } catch {
-        return iso;
-    }
+        const date = new Date(iso);
+        const two = (value: number) => String(value).padStart(2, '0');
+        return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}`;
+    } catch { return iso; }
 }
-
-function setCors(res: ServerResponse) {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+function setCors(response: ServerResponse): void {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    response.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 }
-
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(request: IncomingMessage): Promise<string> {
     return new Promise((resolve, reject) => {
-        let body = '';
-        req.on('data', (chunk: Buffer) => { body += chunk; });
-        req.on('end', () => resolve(body));
-        req.on('error', reject);
+        let body = ''; let bytes = 0;
+        request.on('data', (chunk: Buffer) => {
+            bytes += chunk.length;
+            if (bytes > MAX_LOG_BODY_BYTES) { request.destroy(); reject(new Error('Log request body too large')); return; }
+            body += chunk;
+        });
+        request.on('end', () => resolve(body));
+        request.on('error', reject);
     });
 }
+function isAuthorized(request: IncomingMessage): boolean {
+    if (HOST === '127.0.0.1' || HOST === '::1') return true;
+    if (!LOG_TOKEN) return false;
+    const candidate = Buffer.from(request.headers.authorization?.replace(/^Bearer\s+/i, '') ?? '');
+    const expected = Buffer.from(LOG_TOKEN);
+    return expected.length === candidate.length && timingSafeEqual(expected, candidate);
+}
+function busy(response: ServerResponse): void {
+    response.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '1' });
+    response.end('{"error":"log receiver busy"}');
+}
 
-const server = createServer(async (req, res) => {
-    setCors(res);
-
-    if (req.method === 'OPTIONS') {
-        res.writeHead(204);
-        res.end();
-        return;
-    }
-
-    if (req.method !== 'POST' || req.url !== '/logs') {
-        res.writeHead(404, { 'Content-Type': 'application/json' });
-        res.end('{"error":"not found"}');
-        return;
-    }
-
+const server = createServer(async (request, response) => {
+    setCors(response);
+    if (request.method === 'OPTIONS') { response.writeHead(204); response.end(); return; }
+    if (request.method !== 'POST' || request.url !== '/logs') { response.writeHead(404, { 'Content-Type': 'application/json' }); response.end('{"error":"not found"}'); return; }
+    if (!isAuthorized(request)) { response.writeHead(401, { 'Content-Type': 'application/json' }); response.end('{"error":"unauthorized"}'); return; }
+    if (logSink.writableNeedDrain) { busy(response); return; }
     try {
-        const raw = await readBody(req);
-        const { timestamp, level, message, source, platform } = JSON.parse(raw);
-
-        const time = formatTime(timestamp || new Date().toISOString());
-        const lvl = (level || 'info').toUpperCase().padEnd(5);
-        const src = source || 'app';
-        const plat = platform || '?';
-        const line = `[${time}] [${lvl}] [${src}/${plat}] ${message}\n`;
-
-        stream.write(line);
+        const { timestamp, level, message, source, platform } = JSON.parse(await readBody(request));
+        const line = `[${formatTime(timestamp || new Date().toISOString())}] [${(level || 'info').toUpperCase().padEnd(5)}] [${source || 'app'}/${platform || '?'}] ${message}\n`;
+        if (!logSink.write(line)) { busy(response); return; }
         process.stdout.write(line);
-
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end('{"ok":true}');
-    } catch (e) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end('{"error":"bad request"}');
-    }
+        response.writeHead(200, { 'Content-Type': 'application/json' }); response.end('{"ok":true}');
+    } catch { response.writeHead(400, { 'Content-Type': 'application/json' }); response.end('{"error":"bad request"}'); }
 });
-
-server.listen(PORT, '0.0.0.0', () => {
-    console.log(`📱 App log receiver listening on http://0.0.0.0:${PORT}`);
-    console.log(`📝 Writing to ${logPath}`);
+server.listen(PORT, HOST, () => {
+    console.log(`📱 App log receiver listening on http://${HOST}:${PORT}`);
+    console.log(`📝 Writing bounded, rotated logs under ${logsDir}`);
 });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => { logSink.close(); server.close(); });

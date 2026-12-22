@@ -1,12 +1,19 @@
+import { atomicWritePrivateJson } from '@/utils/atomicPrivateJson';
+import { createDesktopClaimGate, createDesktopPages, desktopPath, readDesktopText, type DiscoveryOptions } from '@/native/desktopSessions';
+import type { RpcRequestFor } from '@artsum/agenthub-wire';
+import { watchTransport } from './transportWatch';
+import { RpcReplayStore } from './rpc/RpcReplayStore';
+import { RpcRejected } from './rpc/RpcRejected';
 /**
  * WebSocket client for machine/daemon communication with AgentHub server
  * Similar to ApiSessionClient but for machine-scoped connections
  */
 
+import { createRpcMonitor } from '@/daemon/rpcMonitor';
 import { io, Socket } from 'socket.io-client';
 import { logger } from '@/ui/logger';
 import { configuration } from '@/configuration';
-import { MachineMetadata, DaemonState, Machine, Update, UpdateMachineBody } from './types';
+import { ClientToServerEvents, MachineMetadata, DaemonState, Machine, Update, UpdateMachineBody } from './types';
 import { registerCommonHandlers, SpawnSessionOptions, SpawnSessionResult } from '../modules/common/registerCommonHandlers';
 import { encodeBase64, decodeBase64, encrypt, decrypt } from './encryption';
 import { backoff } from '@/utils/time';
@@ -15,6 +22,7 @@ import { detectCLIAvailability, CLIAvailability } from '@/utils/detectCLI';
 import { detectResumeSupport, type ResumeSupport } from '@/resume/localAgentHubAgentAuth';
 import { shouldReconnect } from '@/utils/lidState';
 import { getProjectPath } from '@/claude/utils/path';
+import { compareCatalog, inspectClaudeHistory, localClaudeSdk } from '../native/catalog';
 import { listOfficialClaudeSessionsForMachine, type OfficialClaudeSession } from '@/claude/officialSessions';
 import {
     forkSession as claudeForkSession,
@@ -35,13 +43,13 @@ import {
     type OfficialCodexThread,
 } from '@/codex/officialSessions';
 import { homedir } from 'os';
-import { chmod, open, stat, type FileHandle } from 'node:fs/promises';
+import { open, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import type { StopSessionResult } from '@/daemon/sessionStopState';
 import { hashObject } from '@/utils/deterministicJson';
 import type { CliUpdateStatus, RpcCodexModelsResult } from '@artsum/agenthub-wire';
-import { execSync } from 'node:child_process';
+import { readCodexCliVersion } from '@/codex/codexRuntimeCapabilities';
 import { collectSystemMetrics } from '@/system/systemMetrics';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -88,29 +96,31 @@ async function readOfficialCodexThreadIgnoreState(): Promise<OfficialCodexThread
         const filePath = await getOfficialCodexThreadIgnoreFilePath();
         const raw = await readFile(filePath, 'utf8');
         const parsed = JSON.parse(raw);
-        const ignoredThreadIds = Array.isArray(parsed?.ignoredThreadIds)
-            ? parsed.ignoredThreadIds.filter((value: unknown): value is string => typeof value === 'string' && value.length > 0)
-            : [];
+        if (!Array.isArray(parsed?.ignoredThreadIds)) throw new Error('Invalid desktop ignore list');
+        const ignoredThreadIds = parsed.ignoredThreadIds.filter(
+            (value: unknown): value is string => typeof value === 'string' && value.length > 0,
+        );
         return { ignoredThreadIds };
-    } catch {
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         return { ignoredThreadIds: [] };
     }
 }
 
 async function writeOfficialCodexThreadIgnoreState(state: OfficialCodexThreadIgnoreState): Promise<void> {
     const filePath = await getOfficialCodexThreadIgnoreFilePath();
-    await writeFile(filePath, JSON.stringify({
-        ignoredThreadIds: Array.from(new Set(state.ignoredThreadIds)).sort(),
-    }, null, 2), { encoding: 'utf8', mode: 0o600 });
-    await chmod(filePath, 0o600);
+    atomicWritePrivateJson(filePath, {
+        ignoredThreadIds: Array.from(
+            new Set(
+                state.ignoredThreadIds.map((id) =>
+                    id.startsWith('claude:') || id.startsWith('codex:') ? id : 'codex:' + id,
+                ),
+            ),
+        ).sort(),
+    });
 }
 
-function normalizeOfficialSessionPath(path: string): string {
-    if (path === '/') {
-        return '/';
-    }
-    return path.replace(/\/+$/u, '');
-}
+const normalizeOfficialSessionPath = desktopPath;
 
 function isOfficialSessionPathInScope(candidatePath: string | undefined | null, projectPath: string): boolean {
     if (!candidatePath) {
@@ -123,14 +133,13 @@ function isOfficialSessionPathInScope(candidatePath: string | undefined | null, 
     return candidate === project;
 }
 
-export function filterOfficialAgentSessionsForRequest<T extends {
-    provider: OfficialSessionProvider;
-    cwd?: string | null;
-    updatedAt?: number | null;
-}>(
-    sessions: readonly T[],
-    request: OfficialSessionsListRequest,
-): T[] {
+export function filterOfficialAgentSessionsForRequest<
+    T extends {
+        provider: OfficialSessionProvider;
+        cwd?: string | null;
+        updatedAt?: number | null;
+    },
+>(sessions: readonly T[], request: OfficialSessionsListRequest): T[] {
     const providerSet = request.providers?.length ? new Set(request.providers) : null;
     const normalizedPaths = request.paths?.map(normalizeOfficialSessionPath).filter((path) => path.length > 0) ?? [];
     const limit = request.limit && request.limit > 0 ? request.limit : 300;
@@ -149,36 +158,75 @@ export function filterOfficialAgentSessionsForRequest<T extends {
         .slice(0, limit);
 }
 
-async function listOfficialAgentSessionsForMachine(machineId: string, request: OfficialSessionsListRequest = {}): Promise<OfficialAgentSession[]> {
-    const ignoreState = await readOfficialCodexThreadIgnoreState();
-    const ignoredIds = new Set(ignoreState.ignoredThreadIds);
-    const [codexThreads, claudeSessions] = await Promise.all([
-        listOfficialCodexThreadsForMachine(machineId, ignoredIds),
-        listOfficialClaudeSessionsForMachine(machineId, ignoredIds),
-    ]);
-
-    return filterOfficialAgentSessionsForRequest([...codexThreads, ...claudeSessions], request);
+export async function listOfficialAgentSessionsForMachine(
+    machineId: string,
+    request: OfficialSessionsListRequest = {},
+    options: DiscoveryOptions = {},
+) {
+    const ignoredIds = new Set((await readOfficialCodexThreadIgnoreState()).ignoredThreadIds);
+    const sources = request.providers?.length ? [...new Set(request.providers)] : (['codex', 'claude'] as const);
+    const results = await Promise.allSettled(
+        sources.map((provider) => {
+            const read =
+                provider === 'codex' ? listOfficialCodexThreadsForMachine : listOfficialClaudeSessionsForMachine;
+            return read(machineId, ignoredIds, { strict: true, paths: request.paths, ...options });
+        }),
+    );
+    const failedProviders: OfficialSessionProvider[] = [];
+    let rows: OfficialAgentSession[] = [];
+    results.forEach((result, i) => {
+        if (result.status === 'fulfilled') rows.push(...result.value);
+        else failedProviders.push(sources[i]);
+    });
+    if (process.env.AGENTHUB_NATIVE_CATALOG_COMPARE === '1' && !options.id && sources.length === 2) {
+        rows = await compareCatalog(
+            rows.filter((x): x is OfficialCodexThread => x.provider === 'codex'),
+            rows.filter((x): x is OfficialClaudeSession => x.provider === 'claude'),
+            () => withCodexAppServerClient((client) => client.listDirectory()),
+            await localClaudeSdk(),
+        );
+    }
+    const threads = filterOfficialAgentSessionsForRequest(rows, request).map((row) => ({
+        ...row,
+        title: row.title.slice(0, 320),
+        preview: row.preview?.slice(0, 512),
+        desktopPreview: 1 as const,
+    }));
+    return { threads, failedProviders };
 }
 
-async function ignoreOfficialCodexThread(threadId: string): Promise<void> {
-    const state = await readOfficialCodexThreadIgnoreState();
-    if (!state.ignoredThreadIds.includes(threadId)) {
-        state.ignoredThreadIds.push(threadId);
-        await writeOfficialCodexThreadIgnoreState(state);
-    }
+export async function previewDesktopSession(machine: string, target: RpcRequestFor<'desktop-session-preview'>) {
+    const files: { file: string; root: string }[] = [];
+    const { threads } = await listOfficialAgentSessionsForMachine(
+        machine,
+        { paths: [target.cwd], providers: [target.provider] },
+        { id: target.id, found: (file, root) => files.push({ file, root }) },
+    );
+    if (threads.length !== 1 || files.length !== 1 || threads[0].id !== target.id)
+        throw new Error('Desktop session unavailable');
+    return readDesktopText(target, files[0].file, files[0].root);
 }
 
-async function unignoreOfficialCodexThread(threadId: string): Promise<void> {
-    const state = await readOfficialCodexThreadIgnoreState();
-    const next = state.ignoredThreadIds.filter((id) => id !== threadId);
-    if (next.length !== state.ignoredThreadIds.length) {
-        await writeOfficialCodexThreadIgnoreState({ ignoredThreadIds: next });
-    }
+let ignoreWrites = Promise.resolve();
+function updateIgnoredThread(id: string, hidden: boolean) {
+    const operation = ignoreWrites.then(async () => {
+        const state = await readOfficialCodexThreadIgnoreState();
+        const entries = new Set(state.ignoredThreadIds);
+        const key = id.startsWith('codex:') ? id.slice(6) : id;
+        if (hidden) entries.add(key);
+        else {
+            entries.delete(key);
+            if (!key.startsWith('claude:')) entries.delete('codex:' + key);
+        }
+        await writeOfficialCodexThreadIgnoreState({ ignoredThreadIds: [...entries] });
+    });
+    ignoreWrites = operation.catch(() => {});
+    return operation;
 }
 
 async function listIgnoredOfficialCodexThreads(): Promise<string[]> {
     const state = await readOfficialCodexThreadIgnoreState();
-    return state.ignoredThreadIds;
+    return state.ignoredThreadIds.map((id) => (id.startsWith('codex:') ? id.slice(6) : id));
 }
 
 interface ServerToDaemonEvents {
@@ -193,7 +241,7 @@ interface ServerToDaemonEvents {
     'file-transfer-cancel': (data: { params: string }, callback: (response: { ok: boolean; error?: string }) => void) => void;
 }
 
-interface DaemonToServerEvents {
+interface DaemonToServerEvents extends Pick<ClientToServerEvents, 'ping'> {
     'machine-alive': (data: {
         machineId: string;
         time: number;
@@ -267,8 +315,9 @@ async function withCodexAppServerClient<T>(
 }
 
 type MachineRpcHandlers = {
+    claimDesktop?: (target:RpcRequestFor<'desktop-session-claim'>) => Promise<SpawnSessionResult>;
     spawnSession: (options: SpawnSessionOptions) => Promise<SpawnSessionResult>;
-    resumeSession?: (sessionId: string, options?: { model?: string; permissionMode?: string }) => Promise<SpawnSessionResult>;
+    resumeSession?: (sessionId: string, options?: { model?: string; permissionMode?: string; runnerEpoch?: number }) => Promise<SpawnSessionResult>;
     stopSession: (sessionId: string) => StopSessionResult;
     requestShutdown: () => void;
     checkCliUpdate: () => Promise<CliUpdateStatus>;
@@ -316,36 +365,43 @@ const MAX_FILE_TRANSFER_IN_FLIGHT_CHUNKS = 16;
 const FILE_TRANSFER_CHUNK_ACK_TIMEOUT_MS = 15_000;
 const CODEX_MODEL_CATALOG_FRESH_MS = 5 * 60 * 1000;
 
-function readCodexCliVersion(): string | undefined {
-    try {
-        return execSync('codex --version', { encoding: 'utf8', windowsHide: true }).trim() || undefined;
-    } catch {
-        return undefined;
-    }
-}
+const MAX_MODEL_CATALOGS = 64;
 
 export class ApiMachineClient {
+    private readonly rpcMonitor = createRpcMonitor(() => {
+        if (!this.isShuttingDown && this.socket?.connected) this.rpcHandlerManager.onSocketConnect(this.socket);
+    });
+
+    transportHealth() {
+        return this.authenticationRejected ? 'auth-rejected' as const : this.rpcMonitor.status();
+    }
     private socket!: Socket<ServerToDaemonEvents, DaemonToServerEvents>;
     private keepAliveInterval: NodeJS.Timeout | null = null;
     private lastKnownCLIAvailability: CLIAvailability | null = null;
     private lastKnownResumeSupport: ResumeSupport | null = null;
     private rpcHandlerManager: RpcHandlerManager;
-    private resumeSessionHandler: ((sessionId: string, options?: { model?: string; permissionMode?: string }) => Promise<SpawnSessionResult>) | null = null;
+    private resumeSessionHandler: ((sessionId: string, options?: { model?: string; permissionMode?: string; runnerEpoch?: number }) => Promise<SpawnSessionResult>) | null = null;
+    private stopTransportWatch?: () => void;
     private reconnectInterval: NodeJS.Timeout | null = null;
+    private registrationAbort?: AbortController;
+    private connectionGeneration = 0;
     private isShuttingDown = false;
+    private authenticationRejected = false;
     private activeFileTransfers = new Map<string, ActiveFileTransfer>();
     private codexModelCatalogCache = new Map<string, RpcCodexModelsResult>();
     private codexModelCatalogRefreshes = new Map<string, Promise<RpcCodexModelsResult>>();
 
     constructor(
         private token: string,
-        private machine: Machine
+        private machine: Machine,
+        private retryRegistration?: (signal: AbortSignal) => Promise<Machine | 'rejected' | null>,
     ) {
         // Initialize RPC handler manager
         this.rpcHandlerManager = new RpcHandlerManager({
             scopePrefix: this.machine.id,
             encryptionKey: this.machine.encryptionKey,
             encryptionVariant: this.machine.encryptionVariant,
+            replayProtectionRoot: join(configuration.agentHubHomeDir, 'rpc-replay'),
             logger: (msg, data) => logger.debug(msg, data)
         });
 
@@ -353,6 +409,7 @@ export class ApiMachineClient {
     }
 
     setRPCHandlers({
+        claimDesktop,
         spawnSession,
         resumeSession,
         stopSession,
@@ -471,6 +528,11 @@ export class ApiMachineClient {
             }
             try {
                 const points = await listClaudeRewindPoints(getProjectPath(directory), claudeSessionId);
+                if (process.env.AGENTHUB_NATIVE_CATALOG_COMPARE === '1') {
+                    const sdk = await localClaudeSdk();
+                    const comparison = sdk && await inspectClaudeHistory(sdk, claudeSessionId, directory, points).catch(() => undefined);
+                    if (comparison) return { type: 'success', points, comparison };
+                }
                 return { type: 'success', points };
             } catch (error) {
                 if (error instanceof ForkSourceMissingError) {
@@ -527,21 +589,39 @@ export class ApiMachineClient {
                 return {
                     type: 'success',
                     points: listCodexRewindPoints(thread),
+                    ...(thread.historyMode ? { supportsCompleteTurn: true } : {}),
                 };
             });
         });
 
+        let copies: RpcReplayStore | undefined;
         this.rpcHandlerManager.registerHandler('codex-duplicate-thread', async (params: any) => {
             const directory = requireNonEmptyString(params?.directory, 'directory');
             const codexThreadId = requireNonEmptyString(params?.codexThreadId, 'codexThreadId');
             const cutAfterItemId = requireNonEmptyString(params?.cutAfterItemId, 'cutAfterItemId');
 
             try {
-                return await withCodexAppServerClient((client) => forkCodexThread(client, {
-                    threadId: codexThreadId,
-                    cwd: directory,
-                    cutAfterItemId,
+                const id = params.operationId;
+                const signature = JSON.stringify([codexThreadId, directory, cutAfterItemId, !!params.includeAnswer]);
+                const now = Date.now();
+                const { encryptionKey, encryptionVariant } = this.machine;
+                if (id) {
+                    copies ??= new RpcReplayStore(join(configuration.agentHubHomeDir, 'codex-copies'),
+                        this.machine.id, encryptionKey, 24 * 60 * 60_000);
+                    const prior = copies.claimOperation(id, signature, now);
+                    if (prior.state === 'completed') {
+                        return decrypt(encryptionKey, encryptionVariant, decodeBase64(prior.encryptedResult));
+                    }
+                    if (prior.state === 'conflict') throw new RpcRejected('Copy operation changed');
+                    if (prior.state !== 'claimed') throw new Error('Copy outcome not confirmed');
+                }
+                const result = await withCodexAppServerClient((client) => forkCodexThread(client, {
+                    threadId: codexThreadId, cwd: directory, cutAfterItemId, includeAnswer: params.includeAnswer,
                 }));
+                if (id && !copies!.complete(id, signature, now, encodeBase64(encrypt(encryptionKey, encryptionVariant, result)))) {
+                    throw new Error('Unable to confirm saved copy');
+                }
+                return result;
             } catch (error) {
                 if (error instanceof CodexForkRewindPointNotFoundError) {
                     throw new Error('The chosen rewind point is no longer present in the source Codex thread - try forking without truncation');
@@ -555,10 +635,14 @@ export class ApiMachineClient {
             const environmentVariables = params?.environmentVariables && typeof params.environmentVariables === 'object'
                 ? params.environmentVariables as Record<string, string>
                 : undefined;
-            const cliVersion = readCodexCliVersion();
+            const cliVersion = await readCodexCliVersion();
             const cacheKey = hashObject({ directory, environmentVariables: environmentVariables ?? {}, cliVersion });
             const cached = this.codexModelCatalogCache.get(cacheKey);
-            if (cached && Date.now() - cached.fetchedAt < CODEX_MODEL_CATALOG_FRESH_MS) {
+            if (cached) {
+                this.codexModelCatalogCache.delete(cacheKey);
+                this.codexModelCatalogCache.set(cacheKey, cached);
+            }
+            if (cached && Date.now() >= cached.fetchedAt && Date.now() - cached.fetchedAt < CODEX_MODEL_CATALOG_FRESH_MS) {
                 return cached;
             }
 
@@ -576,6 +660,9 @@ export class ApiMachineClient {
                         ...(cliVersion ? { cliVersion } : {}),
                     };
                     this.codexModelCatalogCache.set(cacheKey, result);
+                    if (this.codexModelCatalogCache.size > MAX_MODEL_CATALOGS) {
+                        this.codexModelCatalogCache.delete(this.codexModelCatalogCache.keys().next().value!);
+                    }
                     return result;
                 }).finally(() => {
                     this.codexModelCatalogRefreshes.delete(cacheKey);
@@ -593,22 +680,36 @@ export class ApiMachineClient {
             return refresh();
         });
 
-        this.rpcHandlerManager.registerHandler('codex-list-official-threads', async (params: any) => {
-            const paths = Array.isArray(params?.paths)
-                ? params.paths.filter((path: unknown): path is string => typeof path === 'string' && path.length > 0)
-                : undefined;
-            const providers = Array.isArray(params?.providers)
-                ? params.providers.filter((provider: unknown): provider is OfficialSessionProvider => provider === 'codex' || provider === 'claude')
-                : undefined;
-            const limit = typeof params?.limit === 'number' && Number.isFinite(params.limit)
-                ? params.limit
-                : undefined;
-            const threads = await listOfficialAgentSessionsForMachine(this.machine.id, { paths, providers, limit });
-            return {
-                type: 'success',
-                threads,
-            };
-        });
+        const page = createDesktopPages();
+        const grant = createDesktopClaimGate();
+        this.rpcHandlerManager.registerHandler(
+            'codex-list-official-threads',
+            async (params: RpcRequestFor<'codex-list-official-threads'>) => {
+                if (params.cursor) return page(params, []);
+                const result = await listOfficialAgentSessionsForMachine(this.machine.id, {
+                    ...params,
+                    limit: params.paged ? Number.MAX_SAFE_INTEGER : params.limit,
+                });
+                if (params.paged) return page(params, result.threads, result.failedProviders);
+                if (result.failedProviders.length) throw new Error('Incomplete desktop catalog');
+                return { type: 'success', threads: result.threads };
+            },
+        );
+        this.rpcHandlerManager.registerHandler(
+            'desktop-session-preview',
+            (target: RpcRequestFor<'desktop-session-preview'>) => previewDesktopSession(this.machine.id, target),
+        );
+        this.rpcHandlerManager.registerHandler(
+            'desktop-session-claim',
+            async (target: RpcRequestFor<'desktop-session-claim'>) => {
+                if (!claimDesktop) throw new Error('Desktop takeover unavailable');
+                return grant(
+                    target,
+                    () => previewDesktopSession(this.machine.id, target),
+                    () => claimDesktop(target),
+                );
+            },
+        );
 
         this.rpcHandlerManager.registerHandler('codex-list-official-thread-states', async (params: any) => {
             const threadIds = Array.isArray(params?.threadIds)
@@ -629,13 +730,13 @@ export class ApiMachineClient {
 
         this.rpcHandlerManager.registerHandler('codex-ignore-official-thread', async (params: any) => {
             const threadId = requireNonEmptyString(params?.threadId, 'threadId');
-            await ignoreOfficialCodexThread(threadId);
+            await updateIgnoredThread(threadId,true);
             return { type: 'success' };
         });
 
         this.rpcHandlerManager.registerHandler('codex-unignore-official-thread', async (params: any) => {
             const threadId = requireNonEmptyString(params?.threadId, 'threadId');
-            await unignoreOfficialCodexThread(threadId);
+            await updateIgnoredThread(threadId,false);
             return { type: 'success' };
         });
 
@@ -695,7 +796,7 @@ export class ApiMachineClient {
                         throw new Error('Resume session handler not available');
                     }
 
-                    const result = await handler(sessionId, { model, permissionMode });
+                    const result = await handler(sessionId, { model, permissionMode, runnerEpoch: params.runnerEpoch });
                     switch (result.type) {
                         case 'success':
                             return { type: 'success', sessionId: result.sessionId };
@@ -720,16 +821,20 @@ export class ApiMachineClient {
      * for example to set a custom name.
      */
     async updateMachineMetadata(handler: (metadata: MachineMetadata | null) => MachineMetadata): Promise<void> {
+        const generation = this.connectionGeneration;
         await backoff(async () => {
+            if (generation !== this.connectionGeneration || this.isShuttingDown || this.authenticationRejected) return;
             const updated = handler(this.machine.metadata);
 
-            const answer = await this.socket.emitWithAck('machine-update-metadata', {
+            const answer = await this.socket.timeout(10000).emitWithAck('machine-update-metadata', {
                 machineId: this.machine.id,
                 metadata: encodeBase64(encrypt(this.machine.encryptionKey, this.machine.encryptionVariant, updated)),
                 expectedVersion: this.machine.metadataVersion
             });
+            if (generation !== this.connectionGeneration) return;
 
             if (answer.result === 'success') {
+                if (answer.version < this.machine.metadataVersion) return;
                 this.machine.metadata = decrypt(this.machine.encryptionKey, this.machine.encryptionVariant, decodeBase64(answer.metadata));
                 this.machine.metadataVersion = answer.version;
                 logger.debug('[API MACHINE] Metadata updated successfully');
@@ -748,16 +853,20 @@ export class ApiMachineClient {
      * Simplified without lock - relies on backoff for retry
      */
     async updateDaemonState(handler: (state: DaemonState | null) => DaemonState): Promise<void> {
+        const generation = this.connectionGeneration;
         await backoff(async () => {
+            if (generation !== this.connectionGeneration || this.isShuttingDown || this.authenticationRejected) return;
             const updated = handler(this.machine.daemonState);
 
-            const answer = await this.socket.emitWithAck('machine-update-state', {
+            const answer = await this.socket.timeout(10000).emitWithAck('machine-update-state', {
                 machineId: this.machine.id,
                 daemonState: encodeBase64(encrypt(this.machine.encryptionKey, this.machine.encryptionVariant, updated)),
                 expectedVersion: this.machine.daemonStateVersion
             });
+            if (generation !== this.connectionGeneration) return;
 
             if (answer.result === 'success') {
+                if (answer.version < this.machine.daemonStateVersion) return;
                 this.machine.daemonState = decrypt(this.machine.encryptionKey, this.machine.encryptionVariant, decodeBase64(answer.daemonState));
                 this.machine.daemonStateVersion = answer.version;
                 logger.debug('[API MACHINE] Daemon state updated successfully');
@@ -771,7 +880,7 @@ export class ApiMachineClient {
         });
     }
 
-    connect() {
+    connect(runtimeState?: () => DaemonState) {
         this.isShuttingDown = false;
         const serverUrl = configuration.serverUrl.replace(/^http/, 'ws');
         logger.debug(`[API MACHINE] Connecting to ${serverUrl}`);
@@ -786,10 +895,28 @@ export class ApiMachineClient {
             },
             path: '/v1/updates',
             reconnection: false,
+            timeout: 10_000,
+            autoConnect: !this.retryRegistration,
         });
 
+        // A machine-scoped handshake requires a persisted machine for this account.
+        if (this.retryRegistration) this.startSmartReconnect();
+        this.socket.on('rpc-registered', ({method}) => this.rpcMonitor.registered(method));
+        this.socket.on('rpc-error', event => this.rpcMonitor.failed(event));
+        this.socket.onAnyOutgoing?.((event, data) => {
+            if (event === 'rpc-register') this.rpcMonitor.sent(data.method);
+            if (event === 'rpc-unregister') this.rpcMonitor.removed(data.method);
+        });
         this.socket.on('connect', () => {
+            this.stopTransportWatch?.();
+            this.stopTransportWatch = watchTransport(
+                this.socket.io,
+                ms => this.socket.timeout(ms).emitWithAck('ping'),
+                () => this.socket.disconnect(),
+            );
+            this.rpcMonitor.connected();
             logger.debug('[API MACHINE] Connected to server');
+            this.authenticationRejected = false;
 
             if (this.reconnectInterval) {
                 clearInterval(this.reconnectInterval);
@@ -801,7 +928,9 @@ export class ApiMachineClient {
                 status: 'running',
                 pid: process.pid,
                 httpPort: this.machine.daemonState?.httpPort,
-                startedAt: Date.now()
+                startedWithCliVersion: configuration.currentCliVersion,
+                startedAt: Date.now(),
+                ...runtimeState?.(),
             }));
 
             this.rpcHandlerManager.onSocketConnect(this.socket);
@@ -810,6 +939,11 @@ export class ApiMachineClient {
         });
 
         this.socket.on('disconnect', (reason) => {
+            this.connectionGeneration++;
+            this.stopTransportWatch?.();
+            this.rpcMonitor.disconnected();
+            this.lastKnownCLIAvailability = null;
+            this.lastKnownResumeSupport = null;
             logger.debug(`[API MACHINE] Disconnected from server — reason: ${reason}`);
             this.rpcHandlerManager.onSocketDisconnect();
             this.stopKeepAlive();
@@ -839,13 +973,13 @@ export class ApiMachineClient {
                 // Handle machine metadata or daemon state updates from other clients (e.g., mobile app)
                 const update = data.body as UpdateMachineBody;
 
-                if (update.metadata) {
+                if (update.metadata && update.metadata.version > this.machine.metadataVersion) {
                     logger.debug('[API MACHINE] Received external metadata update');
                     this.machine.metadata = decrypt(this.machine.encryptionKey, this.machine.encryptionVariant, decodeBase64(update.metadata.value));
                     this.machine.metadataVersion = update.metadata.version;
                 }
 
-                if (update.daemonState) {
+                if (update.daemonState && update.daemonState.version > this.machine.daemonStateVersion) {
                     logger.debug('[API MACHINE] Received external daemon state update');
                     this.machine.daemonState = decrypt(this.machine.encryptionKey, this.machine.encryptionVariant, decodeBase64(update.daemonState.value));
                     this.machine.daemonStateVersion = update.daemonState.version;
@@ -859,6 +993,15 @@ export class ApiMachineClient {
             logger.debug(`[API MACHINE] Connection error: ${error.message}`);
             this.rpcHandlerManager.onSocketDisconnect();
             this.stopKeepAlive();
+            if (/authentication token|invalid token|unauthorized/i.test(error.message)) {
+                this.authenticationRejected = true;
+                if (this.reconnectInterval) {
+                    clearInterval(this.reconnectInterval);
+                    this.reconnectInterval = null;
+                }
+                logger.debug('[API MACHINE] Authentication rejected; stopping reconnect attempts until credentials are renewed');
+                return;
+            }
             if (!this.isShuttingDown) {
                 this.startSmartReconnect();
             }
@@ -1103,7 +1246,7 @@ export class ApiMachineClient {
         }
 
         const active = this.activeFileTransfers.get(params.transferId);
-        if (active) {
+        if (active && (params.attemptId === undefined || params.attemptId === active.attemptId)) {
             active.cancelled = true;
             active.file?.close().catch(() => {});
             this.activeFileTransfers.delete(params.transferId);
@@ -1113,7 +1256,17 @@ export class ApiMachineClient {
 
     private startKeepAlive() {
         this.stopKeepAlive();
+        let nextProbeAt = 0;
+        let lastTick = Date.now();
         this.keepAliveInterval = setInterval(() => {
+            const elapsed = Date.now() - lastTick;
+            lastTick = Date.now();
+            // After suspend the old socket may still appear connected until its ping timeout.
+            if (elapsed > 90_000 && !this.isShuttingDown && !this.authenticationRejected && this.socket.connected) {
+                this.socket.disconnect();
+                this.startSmartReconnect();
+                return;
+            }
             const payload = {
                 machineId: this.machine.id,
                 time: Date.now()
@@ -1121,7 +1274,9 @@ export class ApiMachineClient {
             if (process.env.DEBUG) {
                 logger.debugLargeJson(`[API MACHINE] Emitting machine-alive`, payload);
             }
-            this.socket.emit('machine-alive', payload);
+            this.socket.volatile.emit('machine-alive', payload);
+            if (payload.time < nextProbeAt) return;
+            nextProbeAt = payload.time + 120_000;
 
             // Re-detect CLI availability and push metadata update if changed
             const newAvailability = detectCLIAvailability();
@@ -1149,32 +1304,45 @@ export class ApiMachineClient {
     }
 
     private startSmartReconnect() {
-        if (this.isShuttingDown) return;
+        if (this.isShuttingDown || this.authenticationRejected) return;
         if (this.reconnectInterval) return;
 
-        this.reconnectInterval = setInterval(() => {
-            if (this.isShuttingDown) {
-                clearInterval(this.reconnectInterval!);
-                this.reconnectInterval = null;
-                return;
-            }
-            if (this.socket.connected) {
-                clearInterval(this.reconnectInterval!);
-                this.reconnectInterval = null;
-                return;
-            }
-            if (!shouldReconnect()) {
-                logger.debug('[API MACHINE] Still not ready to reconnect');
-                return;
+        let failures = 0;
+        let retryAt = 0;
+        const isCurrent = () => this.reconnectInterval === retry && !this.isShuttingDown &&
+            !this.authenticationRejected && !this.socket.connected;
+        const attempt = async () => {
+            if (!isCurrent() || this.registrationAbort || Date.now() < retryAt || !shouldReconnect()) return;
+            if (this.retryRegistration) {
+                const token = this.token;
+                const abort = this.registrationAbort = new AbortController();
+                try {
+                    const refreshed = await this.retryRegistration(abort.signal);
+                    if (abort.signal.aborted || !isCurrent() || token !== this.token) return;
+                    if (refreshed === 'rejected') {
+                        this.authenticationRejected = true;
+                        clearInterval(retry);
+                        this.reconnectInterval = null;
+                        return;
+                    }
+                    if (!refreshed || refreshed.id !== this.machine.id) return;
+                    this.machine = refreshed;
+                    this.retryRegistration = undefined;
+                } catch {
+                    logger.debug('[API MACHINE] Registration retry failed');
+                    return;
+                } finally {
+                    if (this.registrationAbort === abort) this.registrationAbort = undefined;
+                    if (!abort.signal.aborted && isCurrent() && this.retryRegistration) {
+                        retryAt = Date.now() + Math.min(30_000, 1500 * 2 ** Math.min(failures++, 5));
+                    }
+                }
             }
             logger.debug('[API MACHINE] Attempting reconnect');
             this.socket.connect();
-        }, 3000);
-
-        if (shouldReconnect()) {
-            logger.debug('[API MACHINE] Network up + lid open — reconnecting in 1s');
-            setTimeout(() => { if (!this.isShuttingDown && !this.socket.connected) this.socket.connect() }, 1000);
-        }
+        };
+        const retry = this.reconnectInterval = setInterval(attempt, 3000);
+        if (shouldReconnect()) setTimeout(attempt, 1000);
     }
 
     private stopKeepAlive() {
@@ -1188,6 +1356,10 @@ export class ApiMachineClient {
     shutdown() {
         logger.debug('[API MACHINE] Shutting down');
         this.isShuttingDown = true;
+        this.connectionGeneration++;
+        this.stopTransportWatch?.();
+        this.registrationAbort?.abort();
+        this.rpcMonitor.disconnected();
         this.stopKeepAlive();
         if (this.reconnectInterval) {
             clearInterval(this.reconnectInterval);
@@ -1196,6 +1368,18 @@ export class ApiMachineClient {
         if (this.socket) {
             this.socket.close();
             logger.debug('[API MACHINE] Socket closed');
+        }
+    }
+
+    replaceToken(token: string) {
+        this.registrationAbort?.abort();
+        this.token = token;
+        this.authenticationRejected = false;
+        if (this.socket) {
+            this.socket.auth = { ...(this.socket.auth as Record<string, unknown>), token };
+            this.socket.disconnect();
+            if (this.retryRegistration) this.startSmartReconnect();
+            else if (!this.isShuttingDown) this.socket.connect();
         }
     }
 }

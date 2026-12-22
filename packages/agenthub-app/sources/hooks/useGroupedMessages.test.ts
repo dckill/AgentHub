@@ -103,7 +103,7 @@ describe('useGroupedMessages', () => {
             [...result.messages].sort((left, right) => right.createdAt - left.createdAt),
             true,
         );
-        expect(display.map((item) => item.type)).toEqual(['message', 'agent-work-group']);
+        expect(display.map((item) => item.type)).toEqual(['message', 'message']);
         expect(display[0]).toMatchObject({ type: 'message', id: finalMessage?.id });
     });
 
@@ -118,7 +118,7 @@ describe('useGroupedMessages', () => {
             olderTool,
             olderUser,
         ]);
-        const olderItem = first.find((item) => item.id === olderTool.id);
+        const olderItem = first.find((item) => item.id === 'work-user-old');
 
         const second = grouper.group([
             { kind: 'agent-text', id: 'current-answer', localId: null, createdAt: 12, text: 'done' },
@@ -128,7 +128,7 @@ describe('useGroupedMessages', () => {
             olderUser,
         ]);
 
-        expect(second.find((item) => item.id === olderTool.id)).toBe(olderItem);
+        expect(second.find((item) => item.id === 'work-user-old')).toBe(olderItem);
     });
 
     it('reprojects an unchanged current turn when it becomes eligible for collapsing', () => {
@@ -141,7 +141,7 @@ describe('useGroupedMessages', () => {
         ];
 
         expect(grouper.group(messages, true, { collapseCurrentTurn: false }).map((item) => item.type))
-            .toEqual(['message', 'message', 'message']);
+            .toEqual(['message', 'agent-work-group', 'message']);
         expect(grouper.group(messages, true, { collapseCurrentTurn: true }).map((item) => item.type))
             .toEqual(['message', 'agent-work-group', 'message']);
     });
@@ -236,7 +236,7 @@ describe('useGroupedMessages', () => {
         expect(groups[1]?.messages.map((message) => message.id)).toEqual(['tool-1', 'tool-2']);
     });
 
-    it('keeps the final agent message visible and collapses earlier agent work', () => {
+    it('keeps progress and final text visible around a single tool card', () => {
         const messages: Message[] = [
             completedTurn('agent-final', 6),
             {
@@ -266,17 +266,8 @@ describe('useGroupedMessages', () => {
 
         const items = groupMessagesForDisplay(messages, true);
 
-        expect(items.map((item) => item.type)).toEqual(['message', 'agent-work-group', 'message']);
-        expect(items[0]).toMatchObject({ type: 'message', id: 'agent-final' });
-        expect(items[1]).toMatchObject({ type: 'agent-work-group', id: 'work-turn-end-agent-final' });
-        if (items[1].type !== 'agent-work-group') {
-            throw new Error('Expected an agent work group');
-        }
-        expect(items[1].messages.map((message) => message.id)).toEqual([
-            'tool-latest',
-            'agent-progress',
-            'tool-earliest',
-        ]);
+        expect(items.map(item => item.id)).toEqual(['agent-final', 'agent-progress', 'work-user', 'user']);
+        expect(items[2]).toMatchObject({ messages: [{ id: 'tool-latest' }, { id: 'tool-earliest' }] });
     });
 
     it('keeps agent work and nested tool group ids stable when older pages extend the turn', () => {
@@ -308,120 +299,32 @@ describe('useGroupedMessages', () => {
         expect(initialNested?.id).toBe(extendedNested?.id);
     });
 
-    it('does not collapse the current turn while the agent is still working', () => {
-        const messages: Message[] = [
-            {
-                kind: 'agent-text',
-                id: 'agent-streaming',
-                localId: null,
-                createdAt: 5,
-                text: 'still working',
-            },
-            toolMessage('tool-latest', 4),
-            {
-                kind: 'agent-text',
-                id: 'agent-progress',
-                localId: null,
-                createdAt: 3,
-                text: 'checking',
-            },
-            toolMessage('tool-earliest', 2),
-            {
-                kind: 'user-text',
-                id: 'user',
-                localId: null,
-                createdAt: 1,
-                text: 'run tools',
-            },
-        ];
-
-        const items = groupMessagesForDisplay(messages, true, { collapseCurrentTurn: false });
-
-        expect(items.map((item) => item.type)).toEqual([
-            'message',
-            'message',
-            'message',
-            'message',
-            'message',
-        ]);
-        expect(items.map((item) => item.id)).toEqual([
-            'agent-streaming',
-            'tool-latest',
-            'agent-progress',
-            'tool-earliest',
-            'user',
-        ]);
+    it('keeps one stable, collapsed card per turn while streaming, waiting and cancelling', () => {
+        const user: Message = { kind: 'user-text', id: 'u', createdAt: 1, text: 'go', localId: null };
+        const first = toolMessage('first', 2);
+        const latest = toolMessage('latest', 7);
+        latest.tool.state = 'running';
+        const messages = [latest, toolMessage('approval', 6, { pendingPermission: true }),
+            namedToolMessage('plan', 'TodoWrite', 5), namedToolMessage('photo','file',4),
+            agentText('progress', 3, 'checking'), first, user];
+        const grouped = groupMessagesForDisplay(messages, true, { collapseCurrentTurn: false });
+        expect(grouped.map(i => i.id)).toEqual(['approval','plan','photo','progress','work-u','u']);
+        expect(grouped[4]).toMatchObject({ hasRunning: true, messages: [latest, first] });
+        expect(resolveCollapsedGroupIds(grouped, null, 's').has('work-u')).toBe(true);
+        expect(groupMessagesForDisplay([first,user])[0].id).toBe('work-u');
+        expect(groupMessagesForDisplay([completedTurn('progress',8,'cancelled'), ...messages])[4])
+            .toMatchObject({ id: 'work-u', hasRunning: false });
+        expect(groupMessagesForDisplay(messages, false)).toHaveLength(messages.length);
+        const older = { ...user, id: 'old' };
+        expect(groupMessagesForDisplay([...messages, toolMessage('other',0), older]).at(-2)?.id).toBe('work-old');
     });
 
-    it('does not collapse a cancelled turn that only has partial agent text', () => {
-        const messages: Message[] = [
-            completedTurn('partial', 6, 'cancelled'),
-            agentText('partial', 5, 'partial progress'),
-            toolMessage('tool-latest', 4),
-            toolMessage('tool-earliest', 2),
-            { kind: 'user-text', id: 'user', localId: null, createdAt: 1, text: 'work' },
-        ];
-
-        expect(groupMessagesForDisplay(messages, true).some((item) => item.type === 'agent-work-group')).toBe(false);
-    });
-
-    it('keeps adjacent current-turn tools individually visible while the agent is still working', () => {
-        const messages: Message[] = [
-            toolMessage('tool-latest', 4),
-            toolMessage('tool-earliest', 3),
-            { kind: 'user-text', id: 'user', localId: null, createdAt: 1, text: 'run tools' },
-        ];
-
-        const items = groupMessagesForDisplay(messages, true, { collapseCurrentTurn: false });
-
-        expect(items.map((item) => item.type)).toEqual(['message', 'message', 'message']);
-    });
-
-    it('still groups adjacent tools in completed historical turns', () => {
-        const messages: Message[] = [
-            toolMessage('current-tool', 8),
-            { kind: 'user-text', id: 'current-user', localId: null, createdAt: 7, text: 'current' },
-            toolMessage('tool-latest', 5),
-            toolMessage('tool-earliest', 4),
-            {
-                kind: 'user-text',
-                id: 'older-user',
-                localId: null,
-                createdAt: 1,
-                text: 'run tools',
-            },
-        ];
-
-        const items = groupMessagesForDisplay(messages, true, { collapseCurrentTurn: false });
-
-        expect(items.map((item) => item.type)).toEqual(['message', 'message', 'tool-group', 'message']);
-        expect(items[2]).toMatchObject({
-            type: 'tool-group',
-            id: 'group-tool-latest',
-            hasPendingPermission: false,
-        });
-    });
-
-    it('marks a tool group when it contains a pending permission', () => {
-        const messages: Message[] = [
-            toolMessage('tool-latest', 3, { pendingPermission: true }),
-            toolMessage('tool-earliest', 2),
-            {
-                kind: 'user-text',
-                id: 'user',
-                localId: null,
-                createdAt: 1,
-                text: 'run tools',
-            },
-        ];
-
-        const group = groupMessagesForDisplay(messages, true).find((item) => item.type === 'tool-group');
-
-        expect(group).toMatchObject({
-            type: 'tool-group',
-            id: 'group-tool-latest',
-            hasPendingPermission: true,
-        });
+    it('keeps the active label between rapid tool calls until the turn ends', () => {
+        const tool = toolMessage('fast', 1);
+        const live = groupMessagesForDisplay([tool], true, { collapseCurrentTurn: false });
+        expect(live[0]).toMatchObject({ completedAt: null });
+        const done = groupMessagesForDisplay([completedTurn('last', 4), agentText('last', 3, 'ok'), tool]);
+        expect(done[1]).toMatchObject({ completedAt: 4, id: live[0].id });
     });
 
     it('keeps a running AskUserQuestion outside completed agent work', () => {
@@ -471,7 +374,7 @@ describe('useGroupedMessages', () => {
         }, '1s')).toBe('toolGroup.usedTools:1 · toolGroup.editedFiles:2 · toolGroup.errors:1 · toolGroup.workedFor:1s');
     });
 
-    it('does not collapse a single standalone tool call into a tool group', () => {
+    it('starts a card with the very first tool', () => {
         const messages: Message[] = [
             toolMessage('tool-only', 2),
             {
@@ -485,8 +388,7 @@ describe('useGroupedMessages', () => {
 
         const items = groupMessagesForDisplay(messages, true);
 
-        expect(items.map((item) => item.type)).toEqual(['message', 'message']);
-        expect(items[0]).toMatchObject({ type: 'message', id: 'tool-only' });
+        expect(items.map(item => item.id)).toEqual(['work-user', 'user']);
     });
 
     it('hides Claude Skill tool calls from the display list', () => {

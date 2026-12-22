@@ -1,3 +1,4 @@
+import { findDesktopBinding } from '@/native/desktopSessions';
 import fs from 'fs/promises';
 import axios from 'axios';
 import psList from 'ps-list';
@@ -5,34 +6,39 @@ import psList from 'ps-list';
 import { ApiClient } from '@/api/api';
 import { TrackedSession, SessionEncryptionData } from './types';
 import {
-  markSessionExited,
   markSessionTimeout,
   requestSessionStop,
-  SessionStopStateRegistry,
   type StopSessionResult,
 } from './sessionStopState';
 import { DaemonState, Metadata } from '@/api/types';
 import { SpawnSessionOptions, SpawnSessionResult } from '@/modules/common/registerCommonHandlers';
 import { logger } from '@/ui/logger';
-import { authAndSetupMachineIfNeeded } from '@/ui/auth';
+import { authAndSetupMachineIfNeeded, TerminalLoginRequiredError } from '@/ui/auth';
+import { renewCredentialsIfNeeded } from '@/auth/credentialRenewal';
+import { inspectTokenLifetime } from '@/auth/tokenLifecycle';
 import { configuration } from '@/configuration';
 import { startCaffeinate, stopCaffeinate } from '@/utils/caffeinate';
 import { spawnAgentHubCLI } from '@/utils/spawnAgentHubCLI';
 import { writeDaemonState, DaemonLocallyPersistedState, readDaemonState, acquireDaemonLock, releaseDaemonLock, readPersistedSessions, persistSession } from '@/persistence';
-import type { PersistedSession } from '@/persistence';
+import { restoreSession, olderSessionRevision } from './sessionHistory';
 
 import { checkIfDaemonRunningAndCleanupStaleState, cleanupDaemonState, isDaemonRunningCurrentlyInstalledAgentHubVersion, stopDaemon } from './controlClient';
+import { armBootRecovery, beginBootRecovery } from './bootRecovery';
+import { probeControl } from './maintenancePolicy';
+import { startSystemdWatchdog } from './systemdWatchdog';
 import { startDaemonControlServer } from './controlServer';
 import { randomBytes } from 'node:crypto';
 import { join } from 'path';
 import { projectPath } from '@/projectPath';
 import { getTmuxUtilities, isTmuxAvailable, parseTmuxSessionIdentifier, formatTmuxSessionIdentifier } from '@/utils/tmux';
 import { expandEnvironmentVariables } from '@/utils/expandEnvVars';
+import { createRunnerLifecycle, createHeartbeatTask } from './runnerLifecycle';
+import { createProviderGate, createResumeGate, launchKey, mirrorKey } from './resumeGate';
 import { buildResumeLaunch } from '@/resume/handleResumeCommand';
 import { getEnvironmentInfo, initialMachineMetadata } from './machineMetadata';
 import packageJson from '../../package.json';
 import { encodeBase64, decodeBase64, decrypt, encrypt } from '@/api/encryption';
-import { getDaemonBundleReplacementRestartMode } from './restartPolicy';
+import { daemonExitCode, getDaemonBundleReplacementRestartMode } from './restartPolicy';
 import { recoverPersistedDaemonSessions } from './recoverPersistedSessions';
 import { createTemporaryCodexAuthHome } from './codexAuthHome';
 import { bindSensitiveCleanupToChild } from './sensitiveResource';
@@ -72,7 +78,6 @@ function appendInitialModeArgs(args: string[], options: Pick<SpawnSessionOptions
 
 const SESSION_WEBHOOK_TIMEOUT_MS = 75_000;
 const SESSION_STOP_TIMEOUT_MS = 10_000;
-const SESSION_STOP_STATE_RETENTION_MS = 60_000;
 const SESSION_EXTERNAL_EXIT_POLL_INTERVAL_MS = 100;
 const SESSION_EXTERNAL_EXIT_POLL_TIMEOUT_MS = 5_000;
 
@@ -86,6 +91,7 @@ export async function startDaemon(): Promise<void> {
   //
   // In case the setup malfunctions - our signal handlers will not properly
   // shut down. We will force exit the process with code 1.
+  const heartbeatLifetime = new AbortController();
   let requestShutdown: (source: 'agenthub-app' | 'agenthub-cli' | 'os-signal' | 'exception', errorMessage?: string) => void;
   const shutdownWatchdog = createShutdownWatchdog(async () => {
     logger.debug('[DAEMON RUN] Startup malfunctioned, forcing exit with code 1');
@@ -97,6 +103,7 @@ export async function startDaemon(): Promise<void> {
   });
   let resolvesWhenShutdownRequested = new Promise<({ source: 'agenthub-app' | 'agenthub-cli' | 'os-signal' | 'exception', errorMessage?: string })>((resolve) => {
     requestShutdown = (source, errorMessage) => {
+      heartbeatLifetime.abort();
       logger.debug(`[DAEMON RUN] Requesting shutdown (source: ${source}, errorMessage: ${errorMessage})`);
 
       // Fallback - in case startup malfunctions - we will force exit the process with code 1.
@@ -193,17 +200,23 @@ export async function startDaemon(): Promise<void> {
     }
 
     // Ensure auth and machine registration BEFORE anything else
-    const { credentials, machineId } = await authAndSetupMachineIfNeeded();
+    const { credentials, machineId } = await authAndSetupMachineIfNeeded({allowInteractiveReauthentication:false});
     logger.debug('[DAEMON RUN] Auth and machine setup complete');
+
+    const bundleDirectory = join(projectPath(), 'dist');
+    const supervised = getDaemonBundleReplacementRestartMode(process.env) === 'systemd';
+    const boot = supervised ? await beginBootRecovery(configuration.agentHubHomeDir, bundleDirectory) : null;
+    if (boot?.restored) {
+      logger.warn('[DAEMON RUN] Restored previous bundle after two failed local starts');
+      await releaseDaemonLock(daemonLockHandle);
+      await stopCaffeinate();
+      process.exit(1);
+    }
 
     // Setup state - key by PID
     const pidToTrackedSession = new Map<number, TrackedSession>();
-    const stopStateRegistry = new SessionStopStateRegistry({
-      retentionMs: SESSION_STOP_STATE_RETENTION_MS,
-    });
-
     // Retain session data after process exits so resume can still find it.
-    // Pre-populate from disk so sessions survive daemon restarts.
+    // Only keep recent exits hot. Cold lookups read the durable history.
     const sessionIdToFinishedSession = new Map<string, TrackedSession>();
 
     const archiveServerSessionAfterProcessExit = async (
@@ -216,7 +229,9 @@ export async function startDaemon(): Promise<void> {
         `${encodeURIComponent(sessionId)}.json`,
       ));
       const pendingSessionEnd = journal.pendingSessionEnd();
-      const fallbackMetadata = pendingSessionEnd?.sessionId === sessionId
+      const sameEnd = pendingSessionEnd?.sessionId === sessionId &&
+        (pendingSessionEnd.runnerEpoch ?? 0) === (trackedSession.encryption?.runnerEpoch ?? 0);
+      const fallbackMetadata = sameEnd
         && trackedSession.encryption
         && trackedSession.agenthubSessionMetadataFromLocalWebhook
         ? {
@@ -236,6 +251,7 @@ export async function startDaemon(): Promise<void> {
         serverUrl: configuration.serverUrl,
         sessionId,
         token: credentials.token,
+        runnerEpoch: trackedSession.encryption?.runnerEpoch ?? 0,
         ...(fallbackMetadata ? {
           metadata: encodeBase64(encrypt(
             fallbackMetadata.encryption.encryptionKey,
@@ -247,16 +263,16 @@ export async function startDaemon(): Promise<void> {
       });
       if (result.ok) {
         try {
-          if (pendingSessionEnd?.sessionId === sessionId) {
+          if (sameEnd) {
             journal.consumeSessionEnd();
           }
-          if (fallbackMetadata) {
+          if (fallbackMetadata && !result.metadataSkipped) {
             fallbackMetadata.encryption.metadataVersion += 1;
             trackedSession.agenthubSessionMetadataFromLocalWebhook = fallbackMetadata.value;
             persistSession(sessionId, {
               encryptionKey: encodeBase64(fallbackMetadata.encryption.encryptionKey),
               encryptionVariant: fallbackMetadata.encryption.encryptionVariant,
-              seq: fallbackMetadata.encryption.seq,
+              runnerEpoch: fallbackMetadata.encryption.runnerEpoch, seq: fallbackMetadata.encryption.seq,
               metadataVersion: fallbackMetadata.encryption.metadataVersion,
               agentStateVersion: fallbackMetadata.encryption.agentStateVersion,
               metadata: fallbackMetadata.value,
@@ -272,21 +288,6 @@ export async function startDaemon(): Promise<void> {
       }
     };
     const persisted = readPersistedSessions();
-    for (const [id, s] of Object.entries(persisted)) {
-      sessionIdToFinishedSession.set(id, {
-        startedBy: 'persisted',
-        agentHubSessionId: id,
-        agenthubSessionMetadataFromLocalWebhook: s.metadata,
-        encryption: {
-          encryptionKey: decodeBase64(s.encryptionKey),
-          encryptionVariant: s.encryptionVariant,
-          seq: s.seq,
-          metadataVersion: s.metadataVersion,
-          agentStateVersion: s.agentStateVersion,
-        },
-        pid: 0,
-      });
-    }
     if (Object.keys(persisted).length > 0) {
       logger.debug(`[DAEMON RUN] Loaded ${Object.keys(persisted).length} persisted sessions from disk`);
     }
@@ -303,38 +304,12 @@ export async function startDaemon(): Promise<void> {
       logger.debug('[DAEMON RUN] Failed to recover persisted daemon-spawned sessions', error);
     }
 
-    // Session spawning awaiter system
-    const pidToAwaiter = new Map<number, (session: TrackedSession) => void>();
-
-    const awaitSessionWebhook = (
-      pid: number,
-      resolve: (result: SpawnSessionResult) => void,
-      suffix = '',
-    ) => {
-      const timeout = setTimeout(() => {
-        pidToAwaiter.delete(pid);
-        const trackedSession = pidToTrackedSession.get(pid);
-        const elapsedMs = trackedSession?.spawnStartedAt ? Date.now() - trackedSession.spawnStartedAt : undefined;
-        const childError = trackedSession?.error;
-        const timeoutMessage = childError
-          ? `Session failed before webhook for PID ${pid}${suffix}: ${childError}`
-          : `Session webhook timeout for PID ${pid}${suffix}${elapsedMs !== undefined ? ` after ${elapsedMs}ms` : ''}`;
-        logger.debug(`[DAEMON RUN] ${timeoutMessage}`);
-        resolve({
-          type: 'error',
-          errorMessage: timeoutMessage,
-        });
-      }, SESSION_WEBHOOK_TIMEOUT_MS);
-
-      pidToAwaiter.set(pid, (completedSession) => {
-        clearTimeout(timeout);
-        logger.debug(`[DAEMON RUN] Session ${completedSession.agentHubSessionId} fully spawned with webhook${suffix}`);
-        resolve({
-          type: 'success',
-          sessionId: completedSession.agentHubSessionId!,
-        });
-      });
-    };
+    const lifecycle = createRunnerLifecycle({
+      live: pidToTrackedSession,
+      finished: sessionIdToFinishedSession,
+      archive: archiveServerSessionAfterProcessExit,
+      onError: error => logger.warn('[DAEMON RUN] Failed to finalize runner', error),
+    });
 
     // Helper functions
     const getCurrentChildren = () => Array.from(pidToTrackedSession.values());
@@ -352,12 +327,23 @@ export async function startDaemon(): Promise<void> {
       logger.debug(`[DAEMON RUN] Session webhook: ${sessionId}, PID: ${pid}, started by: ${sessionMetadata.startedBy || 'unknown'}, hasEncryption: ${!!encryption}`);
       logger.debug(`[DAEMON RUN] Current tracked sessions before webhook: ${Array.from(pidToTrackedSession.keys()).join(', ')}`);
 
+      const existingSession = pidToTrackedSession.get(pid);
+      const expectedId = existingSession?.agentHubSessionId ?? existingSession?.requestedResume;
+      if (expectedId && expectedId !== sessionId) {
+        logger.warn(`[DAEMON RUN] Ignoring mismatched registration for PID ${pid}`);
+        return;
+      }
+
+      if (encryption && olderSessionRevision(encryption, existingSession?.encryption)) {
+        logger.warn('[DAEMON RUN] Ignoring outdated session registration');
+        return;
+      }
       // Persist encryption data to disk so it survives daemon restarts
       if (encryption) {
         persistSession(sessionId, {
           encryptionKey: encodeBase64(encryption.encryptionKey),
           encryptionVariant: encryption.encryptionVariant,
-          seq: encryption.seq,
+          runnerEpoch: encryption.runnerEpoch, seq: encryption.seq,
           metadataVersion: encryption.metadataVersion,
           agentStateVersion: encryption.agentStateVersion,
           metadata: sessionMetadata,
@@ -365,24 +351,15 @@ export async function startDaemon(): Promise<void> {
         });
       }
 
-      // Check if we already have this PID (daemon-spawned)
-      const existingSession = pidToTrackedSession.get(pid);
-
-      if (existingSession && existingSession.startedBy === 'daemon') {
-        // Update daemon-spawned session with reported data
+      if (existingSession) {
+        // External sessions also refresh their thread binding on a later webhook.
         existingSession.agentHubSessionId = sessionId;
         existingSession.agenthubSessionMetadataFromLocalWebhook = sessionMetadata;
-        existingSession.encryption = encryption;
+        existingSession.encryption = encryption ?? existingSession.encryption;
         logger.debug(`[DAEMON RUN] Updated daemon-spawned session ${sessionId} with metadata`);
 
-        // Resolve any awaiter for this PID
-        const awaiter = pidToAwaiter.get(pid);
-        if (awaiter) {
-          pidToAwaiter.delete(pid);
-          awaiter(existingSession);
-          logger.debug(`[DAEMON RUN] Resolved session awaiter for PID ${pid}`);
-        }
-      } else if (!existingSession) {
+        lifecycle.registered(existingSession);
+      } else {
         // New session started externally
         const trackedSession: TrackedSession = {
           startedBy: 'agenthub directly - likely by user from terminal',
@@ -397,7 +374,13 @@ export async function startDaemon(): Promise<void> {
     };
 
     // Spawn a new session (sessionId reserved for future --resume functionality)
-    const spawnSession = async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
+    const launchProvider = createProviderGate(getCurrentChildren);
+    const spawnSession = (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
+      const key = launchKey(options);
+      return launchProvider(key, undefined, () => launchSession(options));
+    };
+
+    const launchSession = async (options: SpawnSessionOptions): Promise<SpawnSessionResult> => {
       logger.debugLargeJson('[DAEMON RUN] Spawning session', options);
 
       const { directory, sessionId, machineId, approvedNewDirectoryCreation = true } = options;
@@ -621,6 +604,7 @@ export async function startDaemon(): Promise<void> {
             // Create a tracked session for tmux windows - now we have the real PID!
             const trackedSession: TrackedSession = {
               startedBy: 'daemon',
+              requestedMirror: launchKey(options),
               pid: tmuxResult.pid, // Real PID from tmux -P flag
               spawnStartedAt: Date.now(),
               tmuxSessionId: tmuxResult.sessionId,
@@ -636,9 +620,7 @@ export async function startDaemon(): Promise<void> {
             // Wait for webhook to populate session with agentHubSessionId (exact same as regular flow)
             logger.debug(`[DAEMON RUN] Waiting for session webhook for PID ${tmuxResult.pid} (tmux)`);
 
-            return new Promise((resolve) => {
-              awaitSessionWebhook(tmuxResult.pid!, resolve, ' (tmux)');
-            });
+            return lifecycle.waitForRegistration(trackedSession, SESSION_WEBHOOK_TIMEOUT_MS);
           } else {
             logger.debug(`[DAEMON RUN] Failed to spawn in tmux: ${tmuxResult.error}, falling back to regular spawning`);
             useTmux = false;
@@ -681,6 +663,7 @@ export async function startDaemon(): Promise<void> {
           // TODO: In future, sessionId could be used with --resume to continue existing sessions
           // For now, we ignore it - each spawn creates a new session
           return spawnTrackedAgentHubProcess({
+            providerKey: launchKey(options),
             args,
             cwd: directory,
             env: {
@@ -710,6 +693,7 @@ export async function startDaemon(): Promise<void> {
     };
 
     const spawnTrackedAgentHubProcess = ({
+      providerKey,
       args,
       cwd,
       env,
@@ -717,6 +701,7 @@ export async function startDaemon(): Promise<void> {
       message,
       cleanup,
     }: {
+      providerKey?: string;
       args: string[];
       cwd: string;
       env: NodeJS.ProcessEnv;
@@ -732,6 +717,8 @@ export async function startDaemon(): Promise<void> {
       });
 
       if (!agenthubProcess.pid) {
+        // ChildProcess also emits an asynchronous error on spawn failure.
+        agenthubProcess.once('error', error => logger.debug('[DAEMON RUN] Spawn failed', error));
         cleanup?.();
         logger.debug('[DAEMON RUN] Failed to spawn process - no PID returned');
         return Promise.resolve({
@@ -745,6 +732,8 @@ export async function startDaemon(): Promise<void> {
       const trackedSession: TrackedSession = {
         startedBy: 'daemon',
         pid: agenthubProcess.pid,
+        requestedMirror: providerKey ?? mirrorKey(env.AGENTHUB_MIRROR_CODEX_THREAD_ID, env.AGENTHUB_MIRROR_CLAUDE_SESSION_ID),
+        requestedResume: env.AGENTHUB_RECONNECT_SESSION_ID,
         childProcess: agenthubProcess,
         spawnStartedAt: Date.now(),
         directoryCreated,
@@ -755,73 +744,46 @@ export async function startDaemon(): Promise<void> {
 
       bindSensitiveCleanupToChild(agenthubProcess, cleanup);
 
-      agenthubProcess.on('exit', (code, signal) => {
-        logger.debug(`[DAEMON RUN] Child PID ${agenthubProcess.pid} exited with code ${code}, signal ${signal}`);
-        if (agenthubProcess.pid) {
-          const tracked = pidToTrackedSession.get(agenthubProcess.pid);
-          if (tracked && !tracked.agentHubSessionId) {
-            tracked.error = code === null
-              ? `process exited with signal ${signal ?? 'unknown'}`
-              : `process exited with code ${code}`;
-            const awaiter = pidToAwaiter.get(agenthubProcess.pid);
-            if (awaiter) {
-              pidToAwaiter.delete(agenthubProcess.pid);
-              awaiter(tracked);
-            }
-          }
-          onChildExited(agenthubProcess.pid);
-        }
+      agenthubProcess.once('exit', (code, signal) => {
+        lifecycle.exit(trackedSession, code === null ? `process exited with signal ${signal}` : `process exited with code ${code}`);
       });
-
-      agenthubProcess.on('error', (error) => {
-        logger.debug(`[DAEMON RUN] Child process error:`, error);
-        if (agenthubProcess.pid) {
-          const tracked = pidToTrackedSession.get(agenthubProcess.pid);
-          if (tracked && !tracked.agentHubSessionId) {
-            tracked.error = error instanceof Error ? error.message : String(error);
-            const awaiter = pidToAwaiter.get(agenthubProcess.pid);
-            if (awaiter) {
-              pidToAwaiter.delete(agenthubProcess.pid);
-              awaiter(tracked);
-            }
-          }
-          onChildExited(agenthubProcess.pid);
-        }
+      agenthubProcess.on('error', error => {
+        // An error can be a failed signal or IPC send. Only a confirmed exit
+        // should remove a running child or archive its session.
+        logger.debug('[DAEMON RUN] Child process error:', error);
+        void probeExternalProcessState(trackedSession.pid).then(state => {
+          if (state === 'exited') lifecycle.exit(trackedSession, error.message);
+        });
       });
-
-      logger.debug(`[DAEMON RUN] Waiting for session webhook for PID ${agenthubProcess.pid}`);
-
-      return new Promise((resolve) => {
-        awaitSessionWebhook(agenthubProcess.pid!, resolve);
-      });
+      return lifecycle.waitForRegistration(trackedSession, SESSION_WEBHOOK_TIMEOUT_MS);
     };
 
-    const findTrackedSessionById = (agentHubSessionId: string): TrackedSession | undefined => {
-      for (const session of pidToTrackedSession.values()) {
-        if (session.agentHubSessionId === agentHubSessionId) return session;
-      }
-      return sessionIdToFinishedSession.get(agentHubSessionId);
-    };
+    const findTrackedSessionById = (id: string) =>
+      lifecycle.lookup(id, key => restoreSession(key, readPersistedSessions()[key]));
 
-    const fetchServerSessionMetadata = async (sessionId: string, encryptionKey: Uint8Array, encryptionVariant: 'legacy' | 'dataKey'): Promise<Metadata | null> => {
+    const fetchServerSessionMetadata = async (sessionId: string, encryptionKey: Uint8Array, encryptionVariant: 'legacy' | 'dataKey'): Promise<{ metadata: Metadata; seq: number; runnerEpoch: number; metadataVersion: number } | null> => {
       try {
-        const response = await axios.get(`${configuration.serverUrl}/v1/sessions`, {
+        const response = await axios.get(`${configuration.serverUrl}/v1/sessions/${encodeURIComponent(sessionId)}`, {
           headers: { Authorization: `Bearer ${credentials.token}` },
           timeout: 10_000,
         });
-        const sessions = (response.data as { sessions: { id: string; metadata: string }[] }).sessions;
-        const matched = sessions.find(s => s.id === sessionId);
-        if (!matched) return null;
+        const matched = response.data?.session;
+        if (matched?.id !== sessionId || typeof matched.metadata !== 'string') return null;
         const decrypted = decrypt(encryptionKey, encryptionVariant, decodeBase64(matched.metadata));
-        return decrypted as Metadata | null;
+        if (!decrypted || !Number.isSafeInteger(matched.seq) || matched.seq < 0) return null;
+        if (!Number.isSafeInteger(matched.runnerEpoch) || !Number.isSafeInteger(matched.metadataVersion)) return null;
+        return { metadata: decrypted as Metadata, seq: matched.seq, runnerEpoch: matched.runnerEpoch,
+          metadataVersion: matched.metadataVersion };
       } catch (error) {
         logger.debug(`[DAEMON RUN] Failed to fetch session metadata from server: ${error instanceof Error ? error.message : error}`);
         return null;
       }
     };
 
-    const resumeSession = async (agentHubSessionId: string, options?: { model?: string; permissionMode?: string }): Promise<SpawnSessionResult> => {
+    const resumeOnce = createResumeGate();
+    const resumeSession = async (agentHubSessionId: string, options?: { model?: string; permissionMode?: string; runnerEpoch?: number }): Promise<SpawnSessionResult> => {
       try {
+        await lifecycle.beforeResume(agentHubSessionId);
         const tracked = findTrackedSessionById(agentHubSessionId);
         if (!tracked) {
           return { type: 'error', errorMessage: `Session ${agentHubSessionId} is not tracked by this daemon. It may have been started before the daemon or on another machine.` };
@@ -833,18 +795,22 @@ export async function startDaemon(): Promise<void> {
           return { type: 'error', errorMessage: `Session ${agentHubSessionId} has no stored encryption data. It was likely started before this feature was available. Restart the daemon and start a new session to enable resume.` };
         }
 
-        // Webhook metadata may be stale (missing claudeSessionId/codexThreadId set after startup).
-        // Fetch fresh metadata from server if needed.
-        let metadata = tracked.agenthubSessionMetadataFromLocalWebhook;
-        const needsFetch = (!metadata.claudeSessionId && (!metadata.flavor || metadata.flavor === 'claude'))
-          || (!metadata.codexThreadId && metadata.flavor === 'codex');
-        if (needsFetch) {
-          logger.debug(`[DAEMON RUN] Session ${agentHubSessionId} missing agent session ID in webhook metadata, fetching from server`);
-          const serverMetadata = await fetchServerSessionMetadata(agentHubSessionId, tracked.encryption.encryptionKey, tracked.encryption.encryptionVariant);
-          if (serverMetadata) {
-            metadata = serverMetadata;
-            tracked.agenthubSessionMetadataFromLocalWebhook = serverMetadata;
-          }
+        // Freeze the message boundary before spawning. The persisted webhook
+        // sequence is from the previous runner's startup, not its last prompt.
+        const snapshot = await fetchServerSessionMetadata(agentHubSessionId, tracked.encryption.encryptionKey, tracked.encryption.encryptionVariant);
+        if (!snapshot) {
+          return { type: 'error', errorMessage: 'Cannot confirm the session resume cursor. Please retry when the server is reachable.' };
+        }
+        const prior = tracked.agenthubSessionMetadataFromLocalWebhook;
+        const metadata = snapshot.metadata;
+        if (options?.runnerEpoch !== snapshot.runnerEpoch) {
+          return { type: 'error', errorMessage: 'Session changed after resume was requested. Refresh and try again.' };
+        }
+        if (prior.path !== metadata.path || (prior.machineId && prior.machineId !== metadata.machineId)
+          || (prior.flavor && metadata.flavor !== prior.flavor)
+          || (prior.codexThreadId && metadata.codexThreadId !== prior.codexThreadId)
+          || (prior.claudeSessionId && metadata.claudeSessionId !== prior.claudeSessionId)) {
+          return { type: 'error', errorMessage: 'Session binding changed. Verify the machine, path and thread before resuming.' };
         }
 
         const launch = buildResumeLaunch(
@@ -861,19 +827,24 @@ export async function startDaemon(): Promise<void> {
 
         await fs.access(launch.cwd);
 
-        return spawnTrackedAgentHubProcess({
+        const encryption = tracked.encryption;
+        const providerKey = mirrorKey(metadata.codexThreadId, metadata.claudeSessionId);
+        return launchProvider(providerKey, agentHubSessionId, () => spawnTrackedAgentHubProcess({
+          providerKey,
           args: launch.args,
           cwd: launch.cwd,
           env: {
             ...process.env,
             AGENTHUB_RECONNECT_SESSION_ID: agentHubSessionId,
-            AGENTHUB_RECONNECT_ENCRYPTION_KEY: encodeBase64(tracked.encryption.encryptionKey),
-            AGENTHUB_RECONNECT_ENCRYPTION_VARIANT: tracked.encryption.encryptionVariant,
-            AGENTHUB_RECONNECT_SEQ: String(tracked.encryption.seq),
-            AGENTHUB_RECONNECT_METADATA_VERSION: String(tracked.encryption.metadataVersion),
-            AGENTHUB_RECONNECT_AGENT_STATE_VERSION: String(tracked.encryption.agentStateVersion),
+            AGENTHUB_RECONNECT_ENCRYPTION_KEY: encodeBase64(encryption.encryptionKey),
+            AGENTHUB_RECONNECT_ENCRYPTION_VARIANT: encryption.encryptionVariant,
+            AGENTHUB_RECONNECT_SEQ: String(snapshot.seq),
+            AGENTHUB_RECONNECT_SNAPSHOT_SEQ: String(snapshot.seq),
+            AGENTHUB_RECONNECT_RUNNER_EPOCH: String(snapshot.runnerEpoch),
+            AGENTHUB_RECONNECT_METADATA_VERSION: String(snapshot.metadataVersion),
+            AGENTHUB_RECONNECT_AGENT_STATE_VERSION: String(encryption.agentStateVersion),
           },
-        });
+        }));
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : (error && typeof error === 'object' ? JSON.stringify(error) : String(error));
         logger.debug(`[DAEMON RUN] Failed to resume session: ${errorMessage}`, error instanceof Error ? error.stack : undefined);
@@ -888,109 +859,65 @@ export async function startDaemon(): Promise<void> {
     const stopSession = (sessionId: string): StopSessionResult => {
       logger.debug(`[DAEMON RUN] Attempting to stop session ${sessionId}`);
 
-      const terminalState = stopStateRegistry.get(sessionId);
-      if (terminalState) {
-        logger.debug(`[DAEMON RUN] Session ${sessionId} already reached terminal state ${terminalState}`);
-        return { success: true, state: terminalState };
+      const target = lifecycle.stopTarget(sessionId);
+      if ('state' in target) return { success: target.state !== 'not-found', state: target.state };
+      const session = target.runner;
+      const { pid } = session;
+      const transition = requestSessionStop(session.lifecycleState ?? 'running');
+      session.lifecycleState = transition.state;
+      if (!transition.shouldSignal) {
+        logger.debug(`[DAEMON RUN] Session ${sessionId} is already ${session.lifecycleState}; stop is idempotent`);
+        return { success: true, state: session.lifecycleState as StopSessionResult['state'] };
       }
+      session.stopRequestedAt = Date.now();
 
-      // Try to find by sessionId first
-      for (const [pid, session] of pidToTrackedSession.entries()) {
-        if (session.agentHubSessionId === sessionId ||
-          (sessionId.startsWith('PID-') && pid === parseInt(sessionId.replace('PID-', '')))) {
-
-          const transition = requestSessionStop(session.lifecycleState ?? 'running');
-          session.lifecycleState = transition.state;
-          if (!transition.shouldSignal) {
-            logger.debug(`[DAEMON RUN] Session ${sessionId} is already ${session.lifecycleState}; stop is idempotent`);
-            return { success: true, state: session.lifecycleState as StopSessionResult['state'] };
-          }
-          session.stopRequestedAt = Date.now();
-
-          if (session.startedBy === 'daemon' && session.childProcess) {
-            try {
-              session.childProcess.kill('SIGTERM');
-              logger.debug(`[DAEMON RUN] Sent SIGTERM to daemon-spawned session ${sessionId}`);
-            } catch (error) {
-              logger.debug(`[DAEMON RUN] Failed to kill session ${sessionId}:`, error);
-            }
-          } else {
-            // For externally started sessions, try to kill by PID
-            try {
-              process.kill(pid, 'SIGTERM');
-              logger.debug(`[DAEMON RUN] Sent SIGTERM to external session PID ${pid}`);
-            } catch (error) {
-              logger.debug(`[DAEMON RUN] Failed to kill external session PID ${pid}:`, error);
-            }
-            monitorExternalSessionExit(pid, session);
-          }
-
-          const trackedAtRequest = session;
-          session.stopTimer = setTimeout(() => {
-            if (pidToTrackedSession.get(pid) !== trackedAtRequest || trackedAtRequest.lifecycleState !== 'stopping') {
-              return;
-            }
-            trackedAtRequest.lifecycleState = markSessionTimeout(trackedAtRequest.lifecycleState);
-            if (trackedAtRequest.agentHubSessionId) {
-              stopStateRegistry.record(trackedAtRequest.agentHubSessionId, 'timeout');
-            }
-            trackedAtRequest.stopTimer = undefined;
-            logger.warn(`[DAEMON RUN] Session ${sessionId} did not exit after ${SESSION_STOP_TIMEOUT_MS}ms; marked timeout and escalating after confirmed SIGTERM timeout`);
-            try {
-              if (trackedAtRequest.childProcess) {
-                trackedAtRequest.childProcess.kill('SIGKILL');
-              } else {
-                process.kill(pid, 'SIGKILL');
-              }
-              logger.warn(`[DAEMON RUN] Force-terminated timed-out session ${sessionId} (PID ${pid}) after SIGTERM timeout`);
-              if (!trackedAtRequest.childProcess) {
-                // A successful SIGKILL cannot be handled or ignored by the
-                // target. Do not depend on the external parent reaping its
-                // zombie within a short polling window before converging the
-                // daemon and server projections.
-                onChildExited(pid);
-              }
-            } catch (error) {
-              logger.warn(`[DAEMON RUN] Failed to force-terminate timed-out session ${sessionId} (PID ${pid})`, error);
-            }
-          }, SESSION_STOP_TIMEOUT_MS);
-          session.stopTimer.unref?.();
-          return { success: true, state: 'stopping' };
+      if (session.startedBy === 'daemon' && session.childProcess) {
+        try {
+          session.childProcess.kill('SIGTERM');
+          logger.debug(`[DAEMON RUN] Sent SIGTERM to daemon-spawned session ${sessionId}`);
+        } catch (error) {
+          logger.debug(`[DAEMON RUN] Failed to kill session ${sessionId}:`, error);
         }
-      }
-
-      logger.debug(`[DAEMON RUN] Session ${sessionId} not found`);
-      return { success: false, state: 'not-found' };
-    };
-
-    // Handle child process exit — preserve session data for resume
-    function onChildExited(pid: number): void {
-      const session = pidToTrackedSession.get(pid);
-      if (session?.stopTimer) {
-        clearTimeout(session.stopTimer);
-        session.stopTimer = undefined;
-      }
-      if (session) {
-        session.lifecycleState = markSessionExited(session.lifecycleState ?? 'running');
-        if (session.agentHubSessionId) {
-          stopStateRegistry.record(
-            session.agentHubSessionId,
-            session.lifecycleState === 'timeout' ? 'timeout' : 'exited',
-          );
-          // The runner normally emits session-end itself. Daemon-owned stop
-          // and crash paths must still converge the server projection when a
-          // process exits before that final event reaches the server.
-          void archiveServerSessionAfterProcessExit(session.agentHubSessionId, session);
-        }
-      }
-      if (session?.agentHubSessionId && session.encryption) {
-        sessionIdToFinishedSession.set(session.agentHubSessionId, session);
-        logger.debug(`[DAEMON RUN] Process PID ${pid} exited, preserved session ${session.agentHubSessionId} for resume`);
       } else {
-        logger.debug(`[DAEMON RUN] Removing exited process PID ${pid} from tracking`);
+        // For externally started sessions, try to kill by PID
+        try {
+          process.kill(pid, 'SIGTERM');
+          logger.debug(`[DAEMON RUN] Sent SIGTERM to external session PID ${pid}`);
+        } catch (error) {
+          logger.debug(`[DAEMON RUN] Failed to kill external session PID ${pid}:`, error);
+        }
+        monitorExternalSessionExit(pid, session);
       }
-      pidToTrackedSession.delete(pid);
-    }
+
+      const trackedAtRequest = session;
+      session.stopTimer = setTimeout(() => {
+        if (pidToTrackedSession.get(pid) !== trackedAtRequest || trackedAtRequest.lifecycleState !== 'stopping') {
+          return;
+        }
+        trackedAtRequest.lifecycleState = markSessionTimeout(trackedAtRequest.lifecycleState);
+        trackedAtRequest.stopTimer = undefined;
+        logger.warn(`[DAEMON RUN] Session ${sessionId} did not exit after ${SESSION_STOP_TIMEOUT_MS}ms; marked timeout and escalating after confirmed SIGTERM timeout`);
+        try {
+          if (trackedAtRequest.childProcess) {
+            trackedAtRequest.childProcess.kill('SIGKILL');
+          } else {
+            process.kill(pid, 'SIGKILL');
+          }
+          logger.warn(`[DAEMON RUN] Force-terminated timed-out session ${sessionId} (PID ${pid}) after SIGTERM timeout`);
+          if (!trackedAtRequest.childProcess) {
+            // A successful SIGKILL cannot be handled or ignored by the
+            // target. Do not depend on the external parent reaping its
+            // zombie within a short polling window before converging the
+            // daemon and server projections.
+            lifecycle.exit(trackedAtRequest);
+          }
+        } catch (error) {
+          logger.warn(`[DAEMON RUN] Failed to force-terminate timed-out session ${sessionId} (PID ${pid})`, error);
+        }
+      }, SESSION_STOP_TIMEOUT_MS);
+      session.stopTimer.unref?.();
+      return { success: true, state: 'stopping' };
+    };
 
     function monitorExternalSessionExit(pid: number, trackedSession: TrackedSession): void {
       const deadline = Date.now() + SESSION_EXTERNAL_EXIT_POLL_TIMEOUT_MS;
@@ -1000,7 +927,7 @@ export async function startDaemon(): Promise<void> {
         const processState = await probeExternalProcessState(pid);
         if (pidToTrackedSession.get(pid) !== trackedSession) return;
         if (processState === 'exited') {
-          onChildExited(pid);
+          lifecycle.exit(trackedSession);
           return;
         }
 
@@ -1018,9 +945,11 @@ export async function startDaemon(): Promise<void> {
 
     // Start control server
     const controlToken = randomBytes(32).toString('base64url');
+    let getTransport = (): string => 'pending';
     const { port: controlPort, stop: stopControlServer } = await startDaemonControlServer({
       controlToken,
       ownerNonce,
+      getTransport: () => getTransport(),
       getChildren: getCurrentChildren,
       stopSession,
       spawnSession,
@@ -1036,9 +965,14 @@ export async function startDaemon(): Promise<void> {
       ownerNonce,
       processIdentity,
       startTime: new Date().toLocaleString(),
+      heartbeatAt: Date.now(),
       startedWithCliVersion: packageJson.version,
       daemonLogPath: logger.logFilePath
     };
+    if (boot) {
+      if (!(await probeControl(fileState)).ok) throw new Error('Local daemon control probe failed');
+      await boot.confirm();
+    }
     // Capture the bundled CLI's mtime at startup so the heartbeat can detect
     // when npm replaces `dist/index.mjs` on disk (= the user ran `npm i -g @artsum/agenthub`).
     // We previously compared disk `package.json.version` to our bundled version,
@@ -1046,7 +980,6 @@ export async function startDaemon(): Promise<void> {
     // diverged from the bundled version (e.g. `agenthub-coder@0.13.1` deprecation
     // stub bumped package.json without rebuilding dist). File mtime is a more
     // reliable signal: it only changes when the bundle is actually replaced.
-    const bundleDirectory = join(projectPath(), 'dist');
     const bundlePath = join(bundleDirectory, 'index.mjs');
     const bundleBackupPath = join(configuration.agentHubHomeDir, 'daemon.bundle.previous');
     let initialBundleFingerprint: BundleFingerprint | null = null;
@@ -1067,6 +1000,8 @@ export async function startDaemon(): Promise<void> {
     // backup during the first heartbeat.
     writeDaemonState(fileState);
     logger.debug('[DAEMON RUN] Daemon state written');
+
+    const stopWatchdog = startSystemdWatchdog(fileState);
 
     // Prepare initial daemon state
     let publishCliUpdateStatus: ((status: CliUpdateStatus) => Promise<void>) | undefined;
@@ -1096,12 +1031,14 @@ export async function startDaemon(): Promise<void> {
 
     // Create realtime machine session
     const apiMachine = api.machineSyncClient(machine);
+    getTransport = () => apiMachine.transportHealth();
     let cliUpdatePublishQueue = Promise.resolve();
     publishCliUpdateStatus = (status) => {
       cliUpdatePublishQueue = cliUpdatePublishQueue
         .then(() => apiMachine.updateDaemonState((state: DaemonState | null) => ({
           ...state,
           status: state?.status ?? 'running',
+          startedWithCliVersion: packageJson.version,
           cliUpdate: status,
         })))
         .catch((error) => {
@@ -1112,8 +1049,23 @@ export async function startDaemon(): Promise<void> {
 
     // Set RPC handlers
     apiMachine.setRPCHandlers({
+      claimDesktop: async target => {
+        const bound = findDesktopBinding(readPersistedSessions(), machineId, target);
+        if (bound) {
+          const [id, saved] = bound;
+          if (saved.runnerEpoch === undefined) return {type:'error', errorMessage:'Missing runner epoch. Refresh before resuming.'};
+          const options={runnerEpoch:saved.runnerEpoch};
+          return resumeOnce(id, () => lifecycle.owner(id), () => resumeSession(id, options), options);
+        }
+        return spawnSession({
+          directory:target.cwd, approvedNewDirectoryCreation:false, agent:target.provider,
+          ...(target.provider==='codex' ? {officialMirrorCodexThreadId:target.id} : {officialMirrorClaudeSessionId:target.id})
+        });
+      },
       spawnSession,
-      resumeSession,
+      resumeSession: (id, options) => options?.runnerEpoch === undefined
+        ? Promise.resolve({type:'error',errorMessage:'Missing runner epoch. Update the client and server before resuming.'})
+        : resumeOnce(id, () => lifecycle.owner(id), () => resumeSession(id, options), options),
       stopSession,
       requestShutdown: () => requestShutdown('agenthub-app'),
       checkCliUpdate: () => cliUpdateManager.check(),
@@ -1122,7 +1074,11 @@ export async function startDaemon(): Promise<void> {
     });
 
     // Connect to server
-    apiMachine.connect();
+    apiMachine.connect(() => ({
+      ...initialDaemonState,
+      status: 'running',
+      cliUpdate: cliUpdateManager.getStatus(),
+    }));
 
     const updateCheckIntervalMs = Math.max(
       60_000,
@@ -1143,28 +1099,13 @@ export async function startDaemon(): Promise<void> {
     // 3. If outdated, restart with latest version
     // 4. Write heartbeat
     const heartbeatIntervalMs = parseInt(process.env.AGENTHUB_DAEMON_HEARTBEAT_INTERVAL || '60000');
-    let heartbeatRunning = false
-    const restartOnStaleVersionAndHeartbeat = setInterval(async () => {
-      if (heartbeatRunning) {
-        return;
-      }
-      heartbeatRunning = true;
-
+    const heartbeat = createHeartbeatTask(async (signal) => {
       if (process.env.DEBUG) {
         logger.debug(`[DAEMON RUN] Health check started at ${new Date().toLocaleString()}`);
       }
 
-      // Prune stale sessions
-      for (const [pid, _] of pidToTrackedSession.entries()) {
-        try {
-          // Check if process is still alive (signal 0 doesn't kill, just checks)
-          process.kill(pid, 0);
-        } catch (error) {
-          // Process is dead, remove from tracking
-          logger.debug(`[DAEMON RUN] Removing stale session with PID ${pid} (process no longer exists)`);
-          pidToTrackedSession.delete(pid);
-        }
-      }
+      await lifecycle.reconcile();
+      if (signal.aborted) return;
 
       // Check if daemon needs update by detecting whether `dist/index.mjs` was
       // replaced on disk since the daemon started (npm install rewrites the file).
@@ -1197,8 +1138,10 @@ export async function startDaemon(): Promise<void> {
           }
         }
       }
+      if (signal.aborted) return;
       if (bundleReplaced && !cliUpdateManager.isUpdating()) {
         const validation = await validateBundleCandidate(bundlePath);
+        if (signal.aborted) return;
         if (!validation.ok) {
           logger.warn(`[DAEMON RUN] Rejected invalid bundle replacement: ${validation.reason}`);
           if (bundleBackupReady) {
@@ -1210,23 +1153,45 @@ export async function startDaemon(): Promise<void> {
               logger.warn('[DAEMON RUN] Failed to restore previous daemon bundle:', error);
             }
           }
-          heartbeatRunning = false;
           return;
         }
 
         const restartMode = getDaemonBundleReplacementRestartMode(process.env);
         logger.debug(`[DAEMON RUN] Daemon bundle replaced on disk, restartMode=${restartMode}`);
+        if (restartMode === 'systemd' && initialBundleFingerprint && bundleBackupReady) {
+          try {
+            await armBootRecovery(configuration.agentHubHomeDir, bundleDirectory, initialBundleFingerprint.sha256);
+          } catch (error) {
+            logger.warn('[DAEMON RUN] Cannot arm boot recovery; keeping the current daemon', error);
+            return;
+          }
+        }
 
+        if (signal.aborted) return;
+        // After this point the timer cannot recover the daemon. Bound a
+        // stalled handoff and let the service supervisor restart on failure.
+        shutdownWatchdog.request();
+        stopWatchdog();
         clearInterval(restartOnStaleVersionAndHeartbeat);
 
         // Release ownership BEFORE replacement. Otherwise a replacement daemon
         // sees our still-present daemon.state.json and exits as already running.
-        apiMachine.shutdown();
-        await stopControlServer();
-        await cleanupDaemonState(ownerNonce);
-        await releaseDaemonLock(daemonLockHandle);
-        await stopCaffeinate();
+        try {
+          apiMachine.shutdown();
+          await stopControlServer();
+          await cleanupDaemonState(ownerNonce);
+          await releaseDaemonLock(daemonLockHandle);
+          await stopCaffeinate();
+        } catch (error) {
+          requestShutdown('exception', 'Bundle handoff failed');
+          logger.warn('[DAEMON RUN] Failed to hand off daemon ownership', error);
+          return;
+        }
 
+        if (process.platform === 'win32' && process.env.AGENTHUB_TASK_HOST === '1') {
+          // The task host waits for this process to exit before launching the replacement.
+          process.exit(75);
+        }
         if (restartMode === 'systemd') {
           logger.debug('[DAEMON RUN] Exiting with failure so systemd restarts the updated daemon');
           process.exit(1);
@@ -1248,12 +1213,30 @@ export async function startDaemon(): Promise<void> {
       // nonce is the authoritative signal that another writer replaced our state;
       // persisted process-identity fields may normalize differently on Windows.
       const daemonState = await readDaemonState();
+      if (signal.aborted) return;
       if (hasDaemonStateOwnerChanged(daemonState, ownerNonce)) {
         logger.debug('[DAEMON RUN] Daemon state ownership changed while this process held the lock; shutting down.')
         requestShutdown('exception', 'Daemon state ownership changed while this process held the lock.')
+        return;
       }
 
-      // Heartbeat
+      // Keep recording local liveness even when the server rejects a refresh.
+      let authenticationRejected = false;
+      try {
+        if (['expired', 'expiring'].includes(inspectTokenLifetime(credentials.token).status) && credentials.refreshToken) {
+          const renewed = await renewCredentialsIfNeeded(credentials);
+          if (signal.aborted) return;
+          if (renewed.token !== credentials.token) {
+            Object.assign(credentials, renewed);
+            apiMachine.replaceToken(renewed.token);
+            logger.debug('[DAEMON RUN] Authentication token renewed and realtime connection rotated');
+          }
+        }
+      } catch (error) {
+        authenticationRejected = axios.isAxiosError(error) && error.response?.status === 401;
+        logger.debug('[DAEMON RUN] Credential renewal failed; keeping the local heartbeat active');
+      }
+      if (signal.aborted) return;
       try {
         const updatedState: DaemonLocallyPersistedState = {
           pid: process.pid,
@@ -1264,6 +1247,9 @@ export async function startDaemon(): Promise<void> {
           startTime: fileState.startTime,
           startedWithCliVersion: packageJson.version,
           lastHeartbeat: new Date().toLocaleString(),
+          heartbeatAt: Date.now(),
+          heartbeatIntervalMs,
+          transportHealth: authenticationRejected ? 'auth-rejected' : apiMachine.transportHealth(),
           daemonLogPath: fileState.daemonLogPath
         };
         writeDaemonState(updatedState);
@@ -1273,9 +1259,8 @@ export async function startDaemon(): Promise<void> {
       } catch (error) {
         logger.debug('[DAEMON RUN] Failed to write heartbeat', error);
       }
-
-      heartbeatRunning = false;
-    }, heartbeatIntervalMs); // Every 60 seconds in production
+    }, error => logger.warn('[DAEMON RUN] Heartbeat failed, retrying on next tick', error), heartbeatLifetime.signal);
+    const restartOnStaleVersionAndHeartbeat = setInterval(heartbeat, heartbeatIntervalMs); // Every 60 seconds in production
 
     // Setup signal handlers
     const cleanupAndShutdown = async (source: 'agenthub-app' | 'agenthub-cli' | 'os-signal' | 'exception', errorMessage?: string) => {
@@ -1283,6 +1268,7 @@ export async function startDaemon(): Promise<void> {
 
       // Clear health check interval
       if (restartOnStaleVersionAndHeartbeat) {
+        stopWatchdog();
         clearInterval(restartOnStaleVersionAndHeartbeat);
         logger.debug('[DAEMON RUN] Health check interval cleared');
       }
@@ -1313,7 +1299,7 @@ export async function startDaemon(): Promise<void> {
       });
 
       logger.debug('[DAEMON RUN] Cleanup completed, exiting process');
-      process.exit(0);
+      process.exit(daemonExitCode(source));
     };
 
     logger.debug('[DAEMON RUN] Daemon started successfully, waiting for shutdown request');
@@ -1322,6 +1308,13 @@ export async function startDaemon(): Promise<void> {
     const shutdownRequest = await resolvesWhenShutdownRequested;
     await cleanupAndShutdown(shutdownRequest.source, shutdownRequest.errorMessage);
   } catch (error) {
+    if (error instanceof TerminalLoginRequiredError) {
+      // No local retry can approve a pairing. Login will start the service again.
+      logger.warn(error.message);
+      await releaseDaemonLock(daemonLockHandle);
+      await stopCaffeinate();
+      process.exit(0);
+    }
     logger.debug('[DAEMON RUN][FATAL] Failed somewhere unexpectedly - exiting with code 1', error);
     process.exit(1);
   }

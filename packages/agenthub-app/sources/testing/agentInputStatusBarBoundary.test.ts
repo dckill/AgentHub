@@ -20,6 +20,6 @@ describe('agent input status bar boundary', () => {
     it('keeps AgentInput responsible for deciding when the status bar is visible', () => {
         expect(agentInputSource).toContain("import { AgentInputStatusBar } from './AgentInputStatusBar';");
         expect(agentInputSource).toContain('<AgentInputStatusBar');
-        expect(agentInputSource).toContain('props.connectionStatus || contextWarning');
+        expect(agentInputSource.replace(/\s+/g, ' ')).toContain('props.connectionStatus || contextWarning');
     });
 });

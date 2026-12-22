@@ -53,9 +53,6 @@ export function handleCodexRawNotification(params: HandleCodexRawNotificationPar
     if (threadRoute.kind !== 'ignored') {
         switch (threadRoute.kind) {
             case 'status':
-                if (threadRoute.statusType === 'idle' && params.hasPendingTurn()) {
-                    params.emitRawTurnCompletion(params.getTurnId(), 'completed', null, params.method);
-                }
                 return true;
             case 'goal-updated':
                 params.emit({
@@ -84,6 +81,13 @@ export function handleCodexRawNotification(params: HandleCodexRawNotificationPar
         return params.method.startsWith('item/');
     }
 
+    if (item.type === 'imageGeneration' && params.method === 'item/completed') {
+        params.emit({
+            type: 'generated_image', turn_id: extractCodexTurnId(params.params), item_id: item.id,
+            savedPath: item.savedPath, result: item.result, status: item.status,
+        });
+        return true;
+    }
     const itemRoute = classifyCodexRawItem(params.method, item);
     switch (itemRoute.kind) {
         case 'command-start':
@@ -139,14 +143,6 @@ export function handleCodexRawNotification(params: HandleCodexRawNotificationPar
                     item_id: itemRoute.itemId,
                     phase: itemRoute.phase,
                 });
-            }
-            if (itemRoute.isFinalAnswer && params.hasPendingTurn()) {
-                params.emitRawTurnCompletion(
-                    extractCodexTurnId(params.params),
-                    'completed',
-                    null,
-                    `${params.method}:final_answer`,
-                );
             }
             return true;
         case 'ignored':

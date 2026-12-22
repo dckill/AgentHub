@@ -25,7 +25,7 @@ git fetch upstream main
 | --- | --- |
 | `master` | AgentHub 当前稳定主线。 |
 | `vendor/upstream-main` | `upstream/main` 的只读镜像，不在其上解决产品冲突。 |
-| `sync/upstream-main` | 只用于一次性冲突研究，不作为默认集成路径。 |
+| `public-main` | 跟踪 GitHub 的独立公开历史，按[开源发布准备](open-source-release.md)同步。 |
 
 更新只读镜像：
 

@@ -36,11 +36,10 @@ export async function maybeCleanupWorktree(
     }
 
     // 1. Check if other active sessions use the same worktree
-    const allSessions = storage.getState().getActiveSessions();
-    const otherOnSameWorktree = allSessions.some(
-        s => s.id !== sessionId && s.metadata?.path === sessionPath,
+    const otherOnSameWorktree = () => storage.getState().getActiveSessions().some(
+        s => s.id !== sessionId && s.metadata?.machineId === machineId && s.metadata?.path === sessionPath,
     );
-    if (otherOnSameWorktree) {
+    if (otherOnSameWorktree()) {
         return;
     }
 
@@ -67,7 +66,8 @@ export async function maybeCleanupWorktree(
         },
     );
 
-    if (isCurrent() && shouldDelete) {
-        await removeWorktree(machineId, sessionPath).catch(() => {});
+    if (isCurrent() && shouldDelete && !otherOnSameWorktree()) {
+        const result = await removeWorktree(machineId, sessionPath).catch(() => ({ success: false }));
+        if (!result.success && isCurrent()) Modal.alert(t('common.error'), t('sessionInfo.removeWorktreeFailed'));
     }
 }

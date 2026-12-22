@@ -1,19 +1,11 @@
 import * as React from 'react';
-import {
-    View,
-    Text,
-    Pressable,
-    FlatList,
-    TextInput,
-    ActivityIndicator,
-    Platform,
-} from 'react-native';
+import { View, Text, Pressable, FlatList, TextInput, ActivityIndicator, Platform } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { hapticsLight } from './haptics';
 import { getAmberRaisedButtonVisuals } from './amberVisuals';
-import { searchFiles, loadAllFiles, type FileItem } from '@/sync/suggestionFile';
+import { searchFiles, listVisibleFiles, type FileItem } from '@/sync/suggestionFile';
 import { t } from '@/text';
 import { FileIcon } from '@/components/FileIcon';
 import { FolderIcon } from '@/components/FolderIcon';
@@ -42,68 +34,35 @@ export const FileReferencePicker = React.memo(function FileReferencePicker(props
     const searchTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
     const searchRequestIdRef = React.useRef(0);
 
-    // Load initial file list
     React.useEffect(() => {
-        let cancelled = false;
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => !cancelled
-            && generation !== null
-            && sync.getAccountGeneration() === generation;
-        if (!isCurrent()) return;
-        (async () => {
-            try {
-                const allFiles = await loadAllFiles(sessionId);
-                if (isCurrent()) {
-                    setResults(allFiles);
-                    setLoading(false);
-                }
-            } catch {
-                if (isCurrent()) {
-                    setLoading(false);
-                }
-            }
-        })();
-        return () => {
-            cancelled = true;
-            searchRequestIdRef.current += 1;
-            if (searchTimeoutRef.current) {
-                clearTimeout(searchTimeoutRef.current);
-                searchTimeoutRef.current = null;
-            }
-        };
-    }, [sessionId]);
-
-    // Debounced search
-    const handleSearchChange = React.useCallback((text: string) => {
-        setSearchQuery(text);
         const generation = sync.getAccountGeneration();
         const requestId = ++searchRequestIdRef.current;
-        if (searchTimeoutRef.current) {
-            clearTimeout(searchTimeoutRef.current);
-            searchTimeoutRef.current = null;
-        }
-        if (generation === null) return;
-        searchTimeoutRef.current = setTimeout(async () => {
-            const isCurrent = () => generation !== null
-                && sync.getAccountGeneration() === generation
-                && requestId === searchRequestIdRef.current;
+        const isCurrent = () =>
+            generation !== null &&
+            sync.getAccountGeneration() === generation &&
+            requestId === searchRequestIdRef.current;
+        if (!isCurrent()) return;
+        setLoading(true);
+        const load = async () => {
+            if (!isCurrent()) return;
             try {
-                const nextResults = text.trim() === ''
-                    ? await loadAllFiles(sessionId)
-                    : await searchFiles(sessionId, text, { limit: 200 });
-                if (isCurrent()) {
-                    setResults(nextResults);
-                }
+                const items = searchQuery.trim()
+                    ? await searchFiles(sessionId, searchQuery, { limit: 200 })
+                    : await listVisibleFiles(sessionId, { kind: 'children', prefix: currentPath });
+                if (isCurrent()) setResults(items);
             } catch {
-                // Search is best-effort; stale or failed requests must not
-                // surface an unhandled rejection or mutate the current list.
+                if (isCurrent()) setResults([]);
             } finally {
-                if (isCurrent()) {
-                    searchTimeoutRef.current = null;
-                }
+                if (isCurrent()) setLoading(false);
             }
-        }, 200);
-    }, [sessionId]);
+        };
+        if (searchQuery.trim()) searchTimeoutRef.current = setTimeout(load, 200);
+        else void load();
+        return () => {
+            searchRequestIdRef.current++;
+            if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+        };
+    }, [sessionId, currentPath, searchQuery]);
 
     const toggleSelection = React.useCallback((path: string) => {
         hapticsLight();
@@ -175,66 +134,79 @@ export const FileReferencePicker = React.memo(function FileReferencePicker(props
 
     const isSearching = searchQuery.trim() !== '';
 
-    const renderItem = React.useCallback(({ item }: { item: FileItem }) => {
-        const isSelected = localSelected.has(item.fullPath);
-        const isFolder = item.fileType === 'folder';
-        return (
-            <Pressable
-                onPress={() => toggleSelection(item.fullPath)}
-                style={(p) => [
-                    styles.itemRow,
-                    {
-                        paddingHorizontal: s(16),
-                        paddingVertical: s(7),
-                        gap: s(8),
-                        minHeight: s(42),
-                    },
-                    isSelected && styles.itemRowSelected,
-                    p.pressed && { opacity: 0.7 },
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={item.fullPath}
-                accessibilityState={{ selected: isSelected }}
-            >
-                <View style={[styles.checkbox, { width: s(18), height: s(18), borderRadius: s(5) }, isSelected && styles.checkboxSelected]}>
-                    {isSelected && <Ionicons name="checkmark" size={s(13)} color="#fff" />}
-                </View>
-                {isFolder ? (
-                    <FolderIcon size={s(20)} />
-                ) : (
-                    <FileIcon fileName={item.fileName} size={s(24)} />
-                )}
-                <View style={styles.itemTextContainer}>
-                    <Text style={[styles.itemName, { fontSize: s(14), lineHeight: s(20) }]} numberOfLines={1}>
-                        {isFolder ? item.fullPath : item.fileName}
-                    </Text>
-                    {!isFolder && item.filePath !== '' && (
-                        <Text style={[styles.itemPath, { fontSize: s(12), lineHeight: s(17) }]} numberOfLines={1}>
-                            {item.filePath}
-                        </Text>
-                    )}
-                </View>
-                {isFolder && (
-                    <Pressable
-                        onPress={() => navigateToFolder(item.fullPath)}
-                        hitSlop={12}
-                        style={(p) => [styles.chevronButton, { width: s(30), height: s(30) }, p.pressed && { opacity: 0.5 }]}
-                        accessibilityRole="button"
-                        accessibilityLabel={item.fullPath}
+    const renderItem = React.useCallback(
+        ({ item }: { item: FileItem }) => {
+            const isSelected = localSelected.has(item.fullPath);
+            const isFolder = item.fileType === 'folder';
+            return (
+                <Pressable
+                    onPress={() => toggleSelection(item.fullPath)}
+                    style={(p) => [
+                        styles.itemRow,
+                        {
+                            paddingHorizontal: s(16),
+                            paddingVertical: s(7),
+                            gap: s(8),
+                            minHeight: s(42),
+                        },
+                        isSelected && styles.itemRowSelected,
+                        p.pressed && { opacity: 0.7 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.fullPath}
+                    accessibilityState={{ selected: isSelected }}
+                >
+                    <View
+                        style={[
+                            styles.checkbox,
+                            { width: s(18), height: s(18), borderRadius: s(5) },
+                            isSelected && styles.checkboxSelected,
+                        ]}
                     >
-                        <Ionicons name="chevron-forward" size={s(18)} color={theme.colors.textSecondary} />
-                    </Pressable>
-                )}
-            </Pressable>
-        );
-    }, [localSelected, navigateToFolder, s, theme.colors.textSecondary, toggleSelection]);
+                        {isSelected && <Ionicons name="checkmark" size={s(13)} color="#fff" />}
+                    </View>
+                    {isFolder ? <FolderIcon size={s(20)} /> : <FileIcon fileName={item.fileName} size={s(24)} />}
+                    <View style={styles.itemTextContainer}>
+                        <Text style={[styles.itemName, { fontSize: s(14), lineHeight: s(20) }]} numberOfLines={1}>
+                            {isFolder ? item.fullPath : item.fileName}
+                        </Text>
+                        {!isFolder && item.filePath !== '' && (
+                            <Text style={[styles.itemPath, { fontSize: s(12), lineHeight: s(17) }]} numberOfLines={1}>
+                                {item.filePath}
+                            </Text>
+                        )}
+                    </View>
+                    {isFolder && (
+                        <Pressable
+                            onPress={() => navigateToFolder(item.fullPath)}
+                            hitSlop={12}
+                            style={(p) => [
+                                styles.chevronButton,
+                                { width: s(30), height: s(30) },
+                                p.pressed && { opacity: 0.5 },
+                            ]}
+                            accessibilityRole="button"
+                            accessibilityLabel={item.fullPath}
+                        >
+                            <Ionicons name="chevron-forward" size={s(18)} color={theme.colors.textSecondary} />
+                        </Pressable>
+                    )}
+                </Pressable>
+            );
+        },
+        [localSelected, navigateToFolder, s, theme.colors.textSecondary, toggleSelection],
+    );
 
     const renderParentRow = React.useCallback(() => {
         if (isSearching || currentPath === '') return null;
         return (
             <Pressable
                 onPress={navigateToParent}
-                style={(p) => [styles.itemRow, { paddingHorizontal: s(16), paddingVertical: s(7), gap: s(8), minHeight: s(42) }, p.pressed && { opacity: 0.7 }]}
+                style={(p) => [
+                    styles.itemRow,
+                    { paddingHorizontal: s(16), paddingVertical: s(7), gap: s(8), minHeight: s(42) },
+                    p.pressed && { opacity: 0.7 },
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.back')}
             >
@@ -298,14 +270,26 @@ export const FileReferencePicker = React.memo(function FileReferencePicker(props
             </View>
 
             {/* Search */}
-            <View style={[styles.searchContainer, { marginHorizontal: s(16), marginBottom: s(8), paddingHorizontal: s(12), height: s(40), borderRadius: s(12), gap: s(8) }]}>
+            <View
+                style={[
+                    styles.searchContainer,
+                    {
+                        marginHorizontal: s(16),
+                        marginBottom: s(8),
+                        paddingHorizontal: s(12),
+                        height: s(40),
+                        borderRadius: s(12),
+                        gap: s(8),
+                    },
+                ]}
+            >
                 <Ionicons name="search" size={s(18)} style={styles.searchIcon} />
                 <TextInput
                     style={[styles.searchInput, { fontSize: s(15), height: s(40) }]}
                     placeholder={t('fileReferencePicker.searchPlaceholder')}
                     placeholderTextColor={theme.colors.textSecondary}
                     value={searchQuery}
-                    onChangeText={handleSearchChange}
+                    onChangeText={setSearchQuery}
                     autoFocus
                     returnKeyType="done"
                     clearButtonMode="while-editing"
@@ -364,9 +348,7 @@ export const FileReferencePicker = React.memo(function FileReferencePicker(props
             {loading ? (
                 <View style={styles.centerContent}>
                     <ActivityIndicator size="large" />
-                    <Text style={styles.loadingText}>
-                        {t('fileReferencePicker.loading')}
-                    </Text>
+                    <Text style={styles.loadingText}>{t('fileReferencePicker.loading')}</Text>
                 </View>
             ) : displayResults.length === 0 && currentPath === '' ? (
                 <View style={styles.centerContent}>

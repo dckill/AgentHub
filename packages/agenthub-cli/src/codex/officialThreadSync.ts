@@ -4,7 +4,7 @@ import type { Thread } from './codexAppServerTypes';
 import { mapCodexThreadToSessionEnvelopes } from './utils/sessionProtocolMapper';
 
 type OfficialThreadSyncClient = {
-    readThread: (opts: { threadId: string; includeTurns?: boolean }) => Promise<{ thread: Thread }>;
+    readThread: (opts: { threadId: string; includeTurns?: boolean; throughTurnId?: string }) => Promise<{ thread: Thread }>;
 };
 
 type OfficialThreadSyncSession = {
@@ -152,9 +152,13 @@ export function createOfficialCodexThreadSync(opts: {
     skipInitialHistory?: boolean;
 }) {
     const seenEnvelopeIds = new Set<string>();
-    const unmatchedTextFingerprints = new Map<string, number>();
+    let stopped = false;
+    // Exact IDs consume their own echo. Only use a short, bounded fallback
+    // for older native versions which reassign IDs.
+    const candidates = new Map<string, {fingerprint:string; expires:number}>();
     let lastTitle: string | null = null;
     let pollInFlight: Promise<void> | null = null;
+    let throughTurnId: string | undefined;
     let initialHistoryPending = opts.skipInitialHistory === true;
 
     const textFingerprint = (envelope: SessionEnvelope): string | null => {
@@ -175,7 +179,8 @@ export function createOfficialCodexThreadSync(opts: {
         seenEnvelopeIds.add(envelope.id);
         const fingerprint = textFingerprint(envelope);
         if (fingerprint) {
-            unmatchedTextFingerprints.set(fingerprint, (unmatchedTextFingerprints.get(fingerprint) ?? 0) + 1);
+            candidates.set(envelope.id, {fingerprint, expires: Date.now()+30_000});
+            if (candidates.size > 256) candidates.delete(candidates.keys().next().value!);
         }
     };
 
@@ -187,6 +192,7 @@ export function createOfficialCodexThreadSync(opts: {
     }
 
     const poll = async () => {
+        if (stopped) return;
         if (pollInFlight) {
             return pollInFlight;
         }
@@ -195,8 +201,10 @@ export function createOfficialCodexThreadSync(opts: {
             const { thread } = await opts.client.readThread({
                 threadId: opts.threadId,
                 includeTurns: true,
+                ...(throughTurnId ? { throughTurnId } : {}),
             });
 
+            if (stopped || (thread.id && thread.id !== opts.threadId)) return;
             const title = pickThreadTitle(thread);
             if (title && title !== lastTitle) {
                 lastTitle = title;
@@ -204,31 +212,42 @@ export function createOfficialCodexThreadSync(opts: {
             }
 
             const closedTurns = completedTurnIds(thread);
+            // Keep the last closed anchor in the next poll to catch late items.
+            throughTurnId = thread.turns?.filter(t => closedTurns.has(t.id)).at(-1)?.id;
             const envelopes = mapCodexThreadToSessionEnvelopes(thread);
+            const clientIds = new Map<string, string>();
+            for (const turn of thread.turns ?? []) {
+                for (const item of turn.items ?? []) {
+                    if (item.type === 'userMessage' && 'clientId' in item && typeof item.clientId === 'string' && item.clientId) {
+                        clientIds.set(item.id, item.clientId);
+                    }
+                }
+            }
+            const now = Date.now();
+            for (const [id,candidate] of candidates) if (candidate.expires < now) candidates.delete(id);
+            for (const envelope of envelopes) candidates.delete(envelope.id);
             if (initialHistoryPending) {
                 initialHistoryPending = false;
                 for (const envelope of envelopes) seenEnvelopeIds.add(envelope.id);
                 return;
             }
             for (const envelope of envelopes) {
-                if (envelope.ev.t === 'turn-end' && envelope.turn && !closedTurns.has(envelope.turn)) {
-                    continue;
-                }
-                if (seenEnvelopeIds.has(envelope.id)) {
-                    continue;
-                }
+                if (stopped) return;
+                if (envelope.ev.t === 'turn-end' && envelope.turn && !closedTurns.has(envelope.turn)) continue;
+                if (seenEnvelopeIds.has(envelope.id)) continue;
                 const fingerprint = textFingerprint(envelope);
-                const remainingMatches = fingerprint ? (unmatchedTextFingerprints.get(fingerprint) ?? 0) : 0;
-                if (fingerprint && remainingMatches > 0) {
-                    if (remainingMatches === 1) {
-                        unmatchedTextFingerprints.delete(fingerprint);
-                    } else {
-                        unmatchedTextFingerprints.set(fingerprint, remainingMatches - 1);
-                    }
+                const clientId = clientIds.get(envelope.id);
+                if (clientId && seenEnvelopeIds.has(clientId)) {
+                    candidates.delete(clientId);
                     seenEnvelopeIds.add(envelope.id);
                     continue;
                 }
+                const match = !clientId && fingerprint && [...candidates].find(([,candidate]) => candidate.fingerprint === fingerprint);
                 seenEnvelopeIds.add(envelope.id);
+                if (match) {
+                    candidates.delete(match[0]);
+                    continue;
+                }
                 opts.session.sendSessionProtocolMessage(envelope);
             }
         })();
@@ -243,5 +262,6 @@ export function createOfficialCodexThreadSync(opts: {
     return {
         poll,
         rememberEnvelope,
+        stop() { stopped = true; candidates.clear(); },
     };
 }

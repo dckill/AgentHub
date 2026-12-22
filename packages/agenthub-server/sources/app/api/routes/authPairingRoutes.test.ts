@@ -15,7 +15,7 @@ type PairingRecord = {
 
 const state = vi.hoisted(() => ({ account: null as PairingRecord | null }));
 const { auth } = vi.hoisted(() => ({
-    auth: { createToken: vi.fn(async () => 'issued-token') },
+    auth: { claimPairingToken: vi.fn(async () => ({ token: 'issued-token', response: 'ciphertext' })) },
 }));
 const { db } = vi.hoisted(() => ({
     db: {
@@ -115,9 +115,9 @@ describe('account pairing lifecycle', () => {
 
         expect(first.statusCode).toBe(200);
         expect(first.json()).toEqual({ state: 'authorized', token: 'issued-token', response: 'ciphertext' });
-        expect(replay.statusCode).toBe(410);
-        expect(replay.json()).toEqual({ error: 'Pairing request expired or already consumed' });
-        expect(auth.createToken).toHaveBeenCalledTimes(1);
+        expect(replay.statusCode).toBe(200);
+        expect(replay.json()).toEqual({ state: 'authorized', token: 'issued-token', response: 'ciphertext' });
+        expect(auth.claimPairingToken).toHaveBeenCalledTimes(2);
         await app.close();
     });
 
@@ -136,7 +136,7 @@ describe('account pairing lifecycle', () => {
 
         expect(approval.statusCode).toBe(410);
         expect(poll.statusCode).toBe(410);
-        expect(auth.createToken).not.toHaveBeenCalled();
+        expect(auth.claimPairingToken).not.toHaveBeenCalled();
         await app.close();
     });
 });

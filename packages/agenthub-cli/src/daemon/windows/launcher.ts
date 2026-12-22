@@ -12,8 +12,11 @@ export function getWindowsDaemonLauncherPath(agentHubHomeDir: string): string {
 
 export function buildWindowsDaemonLauncherScript(nodeExec: string, entrypoint: string): string {
     return [
-        "$ErrorActionPreference = 'Stop'",
+        "\uFEFF$ErrorActionPreference = 'Stop'",
+        "$env:AGENTHUB_TASK_HOST = '1'",
+        'do {',
         `& ${quotePowerShellLiteral(nodeExec)} --no-warnings --no-deprecation ${quotePowerShellLiteral(entrypoint)} daemon start-sync`,
+        '} while ($LASTEXITCODE -eq 75)',
         'exit $LASTEXITCODE',
         '',
     ].join('\r\n');

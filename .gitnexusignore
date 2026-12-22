@@ -1,0 +1,4 @@
+# 外部参考仓库不参与 AgentHub 的调用关系分析。
+/references/agent-ides/orca/
+/references/agent-ides/paseo/
+/references/agent-ides/t3code/

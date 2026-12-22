@@ -31,7 +31,7 @@ AgentHub 在你的电脑上启动并管理 Claude Code 或 Codex，通过端到�
 - **代理仍在本机运行**：代码、工具链和工作目录不必迁移到陌生的远程执行环境。
 - **真正的跨设备接管**：在手机、Web、桌面端查看在线机器，创建、恢复、接管或停止会话。
 - **专注两个生产运行时**：当前明确支持 Claude Code 与 Codex，不提供无法维护的“万能 Provider”抽象。
-- **端到端加密同步**：服务端负责认证、转发和持久化，加密域与密钥材料由客户端管理。
+- **端到端加密同步**：会话和用户加密数据由客户端管理密钥；服务端负责认证、转发和密文持久化。托管 API 凭据属于独立的服务端托管模式，详见信任边界说明。
 - **不仅是聊天窗口**：内置项目工作台、权限审批、Markdown/Mermaid、Git、文件、Artifacts 与用量视图。
 - **可自托管、可自动化**：Server 支持标准部署和轻量 standalone 模式，`agenthub-agent` 可从脚本远程控制机器与会话。
 
@@ -96,7 +96,7 @@ agenthub codex        # 启动 Codex
 | Claude Code / Codex | 本地或远程创建会话，处理权限请求；Codex 支持动态模型目录、steer、fork 与官方线程恢复。 |
 | 机器与文件 | 查看在线机器、远程 RPC、目录浏览、分块下载、暂停重试与断线续传。 |
 | 开发上下文 | 在会话内查看 Markdown、Mermaid、工具调用、Git status/diff/log、文件内容与 Artifacts。 |
-| 加密数据 | 端到端加密会话、托管凭据、用户 KV，以及可设置有效期和随时撤销的加密文本分享。 |
+| 加密数据 | 端到端加密会话、用户 KV 和可撤销的加密文本分享；托管凭据使用服务端密钥加密，并只在经授权的代理启动流程中解密。 |
 | 跨平台常驻 | Linux systemd、macOS LaunchAgent、Windows 登录计划任务，以及带检查和回滚的 CLI 自更新。 |
 | 自动化控制 | 使用 `agenthub-agent` 列出机器与会话，执行 spawn、send、history、wait 和 stop。 |
 

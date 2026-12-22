@@ -26,6 +26,20 @@ export async function reconcileDisconnectedCodexTurns(
 
     try {
         const { thread } = await options.readThread(options.threadId);
+        // A persisted failure or cancellation closes the disconnected turn
+        // without converting its last agent text into a successful answer.
+        for (const turn of thread.turns ?? []) {
+            if (typeof turn.status !== 'string' || !['failed','cancelled','canceled','interrupted','aborted'].includes(turn.status)
+                || !options.disconnectedTurnIds.delete(turn.id)) continue;
+            options.markRecoveredTurnId(turn.id);
+            if (options.completedTurnIds.has(turn.id)) continue;
+            options.rememberCompletedTurnId(turn.id);
+            options.emitEvent({
+                type: turn.status === 'failed' ? 'task_complete' : 'turn_aborted',
+                turn_id: turn.id, status: turn.status, recovered: true,
+                ...(turn.error ? { error: turn.error } : {}),
+            });
+        }
         const recoverableTurns = selectRecoverableCodexTurns({
             turns: thread.turns ?? [],
             disconnectedTurnIds: options.disconnectedTurnIds,

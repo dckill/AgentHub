@@ -3,17 +3,31 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mmkvState = vi.hoisted(() => ({
     values: new Map<string, string>(),
     getString: vi.fn((key: string) => mmkvState.values.get(key)),
-    set: vi.fn((key: string, value: string) => { mmkvState.values.set(key, value); }),
-    delete: vi.fn((key: string) => { mmkvState.values.delete(key); }),
-    clearAll: vi.fn(() => { mmkvState.values.clear(); }),
+    set: vi.fn((key: string, value: string) => {
+        mmkvState.values.set(key, value);
+    }),
+    delete: vi.fn((key: string) => {
+        mmkvState.values.delete(key);
+    }),
+    clearAll: vi.fn(() => {
+        mmkvState.values.clear();
+    }),
 }));
 
 vi.mock('react-native-mmkv', () => ({
     MMKV: class {
-        getString(key: string) { return mmkvState.getString(key); }
-        set(key: string, value: string) { mmkvState.set(key, value); }
-        delete(key: string) { mmkvState.delete(key); }
-        clearAll() { mmkvState.clearAll(); }
+        getString(key: string) {
+            return mmkvState.getString(key);
+        }
+        set(key: string, value: string) {
+            mmkvState.set(key, value);
+        }
+        delete(key: string) {
+            mmkvState.delete(key);
+        }
+        clearAll() {
+            mmkvState.clearAll();
+        }
     },
 }));
 
@@ -62,11 +76,14 @@ describe('new session draft persistence cache', () => {
 
     it('caches local settings while returning defensive nested copies', async () => {
         const { loadLocalSettings } = await import('./persistence');
-        mmkvState.values.set('local-settings', JSON.stringify({
-            consoleLoggingEnabled: true,
-            sidebarPanelsOpen: ['sideChat'],
-            acknowledgedCliVersions: { 'machine-1': '1.0.0' },
-        }));
+        mmkvState.values.set(
+            'local-settings',
+            JSON.stringify({
+                consoleLoggingEnabled: true,
+                sidebarPanelsOpen: ['sideChat'],
+                acknowledgedCliVersions: { 'machine-1': '1.0.0' },
+            }),
+        );
 
         const first = loadLocalSettings();
         first.sidebarPanelsOpen.push('changes');
@@ -81,14 +98,17 @@ describe('new session draft persistence cache', () => {
 
     it('caches synced settings while returning defensive nested copies', async () => {
         const { loadSettings } = await import('./persistence');
-        mmkvState.values.set('settings', JSON.stringify({
-            settings: {
-                preferredLanguage: 'zh',
-                recentMachinePaths: [{ machineId: 'machine-1', path: '/repo' }],
-                projectCustomizations: { 'machine-1:/repo': { name: 'Project' } },
-            },
-            version: 7,
-        }));
+        mmkvState.values.set(
+            'settings',
+            JSON.stringify({
+                settings: {
+                    preferredLanguage: 'zh',
+                    recentMachinePaths: [{ machineId: 'machine-1', path: '/repo' }],
+                    projectCustomizations: { 'machine-1:/repo': { name: 'Project' } },
+                },
+                version: 7,
+            }),
+        );
 
         const first = loadSettings();
         first.settings.recentMachinePaths.push({ machineId: 'machine-2', path: '/other' });
@@ -102,13 +122,36 @@ describe('new session draft persistence cache', () => {
         expect(mmkvState.getString).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps pending settings sparse across reloads without discarding explicit clears', async () => {
+        const { loadPendingSettings, savePendingSettings } = await import('./persistence');
+        const { applySettings, settingsDefaults } = await import('./settings');
+        mmkvState.values.set('pending-settings', '{}');
+        expect(Object.keys(loadPendingSettings())).toEqual([]);
+        expect(Object.keys(loadPendingSettings())).toEqual([]);
+        const remote = { ...settingsDefaults, machineGroups: { pc: 'Home' }, machineGroupOrder: ['Home'] };
+        savePendingSettings({ preferredLanguage: 'en' });
+        expect(loadPendingSettings()).toStrictEqual({ preferredLanguage: 'en' });
+        expect(applySettings(remote, loadPendingSettings())).toMatchObject({
+            machineGroups: { pc: 'Home' },
+            machineGroupOrder: ['Home'],
+        });
+        savePendingSettings({ machineGroups: {}, machineGroupOrder: [] });
+        expect(applySettings(remote, loadPendingSettings())).toMatchObject({
+            machineGroups: {},
+            machineGroupOrder: [],
+        });
+    });
+
     it('caches pending settings while returning defensive nested copies', async () => {
         const { loadPendingSettings } = await import('./persistence');
-        mmkvState.values.set('pending-settings', JSON.stringify({
-            preferredLanguage: 'zh',
-            recentMachinePaths: [{ machineId: 'machine-1', path: '/repo' }],
-            projectCustomizations: { 'machine-1:/repo': { name: 'Project' } },
-        }));
+        mmkvState.values.set(
+            'pending-settings',
+            JSON.stringify({
+                preferredLanguage: 'zh',
+                recentMachinePaths: [{ machineId: 'machine-1', path: '/repo' }],
+                projectCustomizations: { 'machine-1:/repo': { name: 'Project' } },
+            }),
+        );
 
         const first = loadPendingSettings();
         first.recentMachinePaths?.push({ machineId: 'machine-2', path: '/other' });
@@ -164,10 +207,13 @@ describe('new session draft persistence cache', () => {
 
     it('caches purchases while returning defensive nested copies', async () => {
         const { loadPurchases } = await import('./persistence');
-        mmkvState.values.set('purchases', JSON.stringify({
-            activeSubscriptions: ['pro'],
-            entitlements: { advanced: true },
-        }));
+        mmkvState.values.set(
+            'purchases',
+            JSON.stringify({
+                activeSubscriptions: ['pro'],
+                entitlements: { advanced: true },
+            }),
+        );
 
         const first = loadPurchases();
         first.activeSubscriptions.push('mutated');
@@ -180,10 +226,16 @@ describe('new session draft persistence cache', () => {
 
     it('caches profile and refreshes both caches when saving', async () => {
         const { loadProfile, saveProfile } = await import('./persistence');
-        mmkvState.values.set('profile', JSON.stringify({
-            id: 'user-1', timestamp: 1, firstName: 'A', lastName: null,
-            avatar: { width: 1, height: 1, thumbhash: 'hash', path: '/avatar', url: 'https://avatar' },
-        }));
+        mmkvState.values.set(
+            'profile',
+            JSON.stringify({
+                id: 'user-1',
+                timestamp: 1,
+                firstName: 'A',
+                lastName: null,
+                avatar: { width: 1, height: 1, thumbhash: 'hash', path: '/avatar', url: 'https://avatar' },
+            }),
+        );
 
         const first = loadProfile();
         first.avatar!.url = 'mutated';
@@ -197,13 +249,19 @@ describe('new session draft persistence cache', () => {
     it('clears in-memory caches together with persisted values', async () => {
         const { clearPersistence, loadProfile, loadPurchases } = await import('./persistence');
         mmkvState.values.set('purchases', JSON.stringify({ activeSubscriptions: ['old'], entitlements: {} }));
-        mmkvState.values.set('profile', JSON.stringify({ id: 'old', timestamp: 1, firstName: null, lastName: null, avatar: null }));
+        mmkvState.values.set(
+            'profile',
+            JSON.stringify({ id: 'old', timestamp: 1, firstName: null, lastName: null, avatar: null }),
+        );
 
         expect(loadPurchases().activeSubscriptions).toEqual(['old']);
         expect(loadProfile().id).toBe('old');
         clearPersistence();
         mmkvState.values.set('purchases', JSON.stringify({ activeSubscriptions: ['new'], entitlements: {} }));
-        mmkvState.values.set('profile', JSON.stringify({ id: 'new', timestamp: 2, firstName: null, lastName: null, avatar: null }));
+        mmkvState.values.set(
+            'profile',
+            JSON.stringify({ id: 'new', timestamp: 2, firstName: null, lastName: null, avatar: null }),
+        );
 
         expect(loadPurchases().activeSubscriptions).toEqual(['new']);
         expect(loadProfile().id).toBe('new');
@@ -226,22 +284,30 @@ describe('new session draft persistence cache', () => {
             saveFileTransferSettings,
             saveFileTransferTasks,
         } = await import('./persistence');
-        mmkvState.values.set('file-transfer-tasks-v1', JSON.stringify([{
-            id: 'transfer-1',
-            machineId: 'machine-1',
-            direction: 'download',
-            remotePath: '/remote/file.txt',
-            fileName: 'file.txt',
-            status: 'queued',
-            downloadedBytes: 0,
-            createdAt: 1,
-            updatedAt: 1,
-        }]));
-        mmkvState.values.set('file-transfer-settings-v1', JSON.stringify({
-            downloadDirectoryUri: 'file:///downloads',
-            downloadDirectoryLabel: 'Downloads',
-            deleteLocalFileOnRemove: true,
-        }));
+        mmkvState.values.set(
+            'file-transfer-tasks-v1',
+            JSON.stringify([
+                {
+                    id: 'transfer-1',
+                    machineId: 'machine-1',
+                    direction: 'download',
+                    remotePath: '/remote/file.txt',
+                    fileName: 'file.txt',
+                    status: 'queued',
+                    downloadedBytes: 0,
+                    createdAt: 1,
+                    updatedAt: 1,
+                },
+            ]),
+        );
+        mmkvState.values.set(
+            'file-transfer-settings-v1',
+            JSON.stringify({
+                downloadDirectoryUri: 'file:///downloads',
+                downloadDirectoryLabel: 'Downloads',
+                deleteLocalFileOnRemove: true,
+            }),
+        );
 
         const firstTasks = loadFileTransferTasks();
         firstTasks[0].status = 'completed';

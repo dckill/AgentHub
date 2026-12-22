@@ -81,6 +81,7 @@ export async function notifyDaemonSessionStarted(
     encryptionKey: string;
     encryptionVariant: 'legacy' | 'dataKey';
     seq: number;
+  runnerEpoch?: number;
     metadataVersion: number;
     agentStateVersion: number;
   }

@@ -1,3 +1,5 @@
+import { AmberRaisedFill, amberFrameStyle } from './AmberRaisedFill';
+import { getAmberRaisedButtonVisuals } from './amberVisuals';
 import * as React from 'react';
 import { ActivityIndicator, View, Pressable, Text, Platform, useWindowDimensions } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
@@ -208,21 +210,18 @@ const stylesheet = StyleSheet.create((theme) => ({
     dashboardAction: {
         minWidth: 96,
         minHeight: 44,
+        maxWidth: '52%',
+        flexDirection: 'row',
+        gap: 5,
         paddingHorizontal: 14,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: theme.colors.accent,
-        backgroundColor: theme.colors.accentSoft,
+        paddingVertical: 8,
+        borderRadius: 22,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    dashboardActionPressed: { opacity: 0.78 },
+    dashboardActionPressed: { opacity: 0.82 },
     dashboardActionDisabled: { opacity: 0.45 },
-    dashboardActionText: {
-        color: theme.colors.accent,
-        fontSize: 13,
-        ...Typography.default('semiBold'),
-    },
+    dashboardActionText: { flexShrink: 1, fontSize: 14, textAlign: 'center', ...Typography.default('semiBold') },
     dashboardStats: { flexDirection: 'row', gap: 8, marginTop: 15 },
     dashboardStat: {
         flex: 1,
@@ -310,6 +309,7 @@ function getOperationalCopy(state: Exclude<MachinesViewState, 'ready'>) {
 
 export const MachinesView = React.memo(function MachinesView() {
     const { theme } = useUnistyles();
+    const amber = getAmberRaisedButtonVisuals(theme);
     const router = useRouter();
     const navigateToSession = useNavigateToSession();
     const styles = stylesheet;
@@ -323,145 +323,171 @@ export const MachinesView = React.memo(function MachinesView() {
     const socketStatus = useSocketStatus();
     const [machineGroups, setMachineGroups] = useSettingMutable('machineGroups');
     const [machineGroupOrder, setMachineGroupOrder] = useSettingMutable('machineGroupOrder');
-    const [groupActions, setGroupActions] = React.useState<{ anchor: ActionMenuAnchor; groupName: string } | null>(null);
-    const [machineActions, setMachineActions] = React.useState<{ anchor: ActionMenuAnchor; machineId: string } | null>(null);
+    const [groupActions, setGroupActions] = React.useState<{ anchor: ActionMenuAnchor; groupName: string } | null>(
+        null,
+    );
+    const [machineActions, setMachineActions] = React.useState<{ anchor: ActionMenuAnchor; machineId: string } | null>(
+        null,
+    );
     const [groupPicker, setGroupPicker] = React.useState<{ anchor: ActionMenuAnchor; machineId: string } | null>(null);
-    const transferTasks = useFileTransferStore(state => state.tasks);
+    const transferTasks = useFileTransferStore((state) => state.tasks);
 
     const visibleMachines = React.useMemo(
         () => getVisibleDeviceMachines(allMachinesWithOffline),
         [allMachinesWithOffline],
     );
-    const pageModel = React.useMemo(() => buildMachinesViewModel({
-        dataReady: isDataReady,
-        socketStatus: socketStatus.status,
-        visibleMachineCount: visibleMachines.length,
-    }), [isDataReady, socketStatus.status, visibleMachines.length]);
-    const dashboardModel = React.useMemo(() => buildHomeOverviewModel({
-        dataReady: isDataReady,
-        socketStatus: socketStatus.status,
-        machines: visibleMachines.map((machine) => ({ id: machine.id, online: isMachineOnline(machine) })),
-        sessions: allSessions.map((session) => ({
-            id: session.id,
-            updatedAt: session.updatedAt,
-            active: session.active,
-            title: resolveSessionDisplayTitle(session.metadata),
-        })),
-    }), [allSessions, isDataReady, socketStatus.status, visibleMachines]);
+    const pageModel = React.useMemo(
+        () =>
+            buildMachinesViewModel({
+                dataReady: isDataReady,
+                socketStatus: socketStatus.status,
+                visibleMachineCount: visibleMachines.length,
+            }),
+        [isDataReady, socketStatus.status, visibleMachines.length],
+    );
+    const dashboardModel = React.useMemo(
+        () =>
+            buildHomeOverviewModel({
+                dataReady: isDataReady,
+                socketStatus: socketStatus.status,
+                machines: visibleMachines.map((machine) => ({ id: machine.id, online: isMachineOnline(machine) })),
+                sessions: allSessions.map((session) => ({
+                    id: session.id,
+                    updatedAt: session.updatedAt,
+                    active: session.active,
+                    title: resolveSessionDisplayTitle(session.metadata),
+                })),
+            }),
+        [allSessions, isDataReady, socketStatus.status, visibleMachines],
+    );
     const dashboardConnected = socketStatus.status === 'connected';
 
     const groups = React.useMemo(
-        () => buildMachineGroups(visibleMachines.map(m => m.id), machineGroups, machineGroupOrder),
-        [visibleMachines, machineGroups, machineGroupOrder]
+        () =>
+            buildMachineGroups(
+                visibleMachines.map((m) => m.id),
+                machineGroups,
+                machineGroupOrder,
+            ),
+        [visibleMachines, machineGroups, machineGroupOrder],
     );
 
-    const transferSummary = React.useMemo(
-        () => buildTransferSummary(transferTasks),
-        [transferTasks],
-    );
+    const transferSummary = React.useMemo(() => buildTransferSummary(transferTasks), [transferTasks]);
 
     const groupNames = React.useMemo(
         () => getOrderedMachineGroupNames(machineGroups, machineGroupOrder),
-        [machineGroups, machineGroupOrder]
+        [machineGroups, machineGroupOrder],
     );
 
-    const handleRenameGroup = React.useCallback(async (oldName: string) => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        const newName = await runSessionActionRequest({
-            isCurrent,
-            request: () => Modal.prompt(
-                t('machines.renameGroup'),
-                t('machines.enterGroupName'),
-                { placeholder: oldName, confirmText: t('common.save'), defaultValue: oldName }
-            ),
-        });
-        const trimmed = newName?.trim();
-        if (!isCurrent() || !trimmed || trimmed === oldName) return;
-        if (groupNames.includes(trimmed)) {
-            Modal.alert(t('common.error'), t('machines.groupAlreadyExists'));
-            return;
-        }
-
-        const updated = { ...machineGroups };
-        for (const key of Object.keys(updated)) {
-            if (updated[key] === oldName) {
-                updated[key] = trimmed;
+    const handleRenameGroup = React.useCallback(
+        async (oldName: string) => {
+            const generation = sync.getAccountGeneration();
+            const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+            const newName = await runSessionActionRequest({
+                isCurrent,
+                request: () =>
+                    Modal.prompt(t('machines.renameGroup'), t('machines.enterGroupName'), {
+                        placeholder: oldName,
+                        confirmText: t('common.save'),
+                        defaultValue: oldName,
+                    }),
+            });
+            const trimmed = newName?.trim();
+            if (!isCurrent() || !trimmed || trimmed === oldName) return;
+            if (groupNames.includes(trimmed)) {
+                Modal.alert(t('common.error'), t('machines.groupAlreadyExists'));
+                return;
             }
-        }
-        setMachineGroups(updated);
-        setMachineGroupOrder(groupNames.map(name => name === oldName ? trimmed : name));
-    }, [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups]);
 
-    const handleDeleteGroup = React.useCallback(async (groupName: string) => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        const confirmed = await runSessionActionRequest({
-            isCurrent,
-            request: () => Modal.confirm(
-                t('machines.deleteGroup'),
-                t('machines.deleteGroupConfirm', { name: groupName }),
-                { confirmText: t('common.delete'), destructive: true }
-            ),
-        });
-        if (confirmed === true && isCurrent()) {
             const updated = { ...machineGroups };
             for (const key of Object.keys(updated)) {
-                if (updated[key] === groupName) {
-                    delete updated[key];
+                if (updated[key] === oldName) {
+                    updated[key] = trimmed;
                 }
             }
             setMachineGroups(updated);
-            setMachineGroupOrder(groupNames.filter(name => name !== groupName));
-        }
-    }, [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups]);
+            setMachineGroupOrder(groupNames.map((name) => (name === oldName ? trimmed : name)));
+        },
+        [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups],
+    );
 
-    const assignMachineToGroup = React.useCallback((machineId: string, groupName: string) => {
-        const updated = { ...machineGroups };
-        const trimmed = groupName.trim();
+    const handleDeleteGroup = React.useCallback(
+        async (groupName: string) => {
+            const generation = sync.getAccountGeneration();
+            const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+            const confirmed = await runSessionActionRequest({
+                isCurrent,
+                request: () =>
+                    Modal.confirm(t('machines.deleteGroup'), t('machines.deleteGroupConfirm', { name: groupName }), {
+                        confirmText: t('common.delete'),
+                        destructive: true,
+                    }),
+            });
+            if (confirmed === true && isCurrent()) {
+                const updated = { ...machineGroups };
+                for (const key of Object.keys(updated)) {
+                    if (updated[key] === groupName) {
+                        delete updated[key];
+                    }
+                }
+                setMachineGroups(updated);
+                setMachineGroupOrder(groupNames.filter((name) => name !== groupName));
+            }
+        },
+        [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups],
+    );
 
-        if (!trimmed || trimmed === UNGROUPED_MACHINE_GROUP_KEY) {
-            delete updated[machineId];
-        } else {
-            updated[machineId] = trimmed;
-        }
-        setMachineGroups(updated);
-        setMachineGroupOrder(appendMachineGroupOrderIfMissing(groupNames, trimmed));
-    }, [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups]);
+    const assignMachineToGroup = React.useCallback(
+        (machineId: string, groupName: string) => {
+            const updated = { ...machineGroups };
+            const trimmed = groupName.trim();
 
-    const handleCreateGroupForMachine = React.useCallback(async (machineId: string) => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        const name = await runSessionActionRequest({
-            isCurrent,
-            request: () => Modal.prompt(
-                t('machines.newGroup'),
-                t('machines.enterGroupName'),
-                { placeholder: t('machines.groupName'), confirmText: t('common.create') }
-            ),
-        });
-        const trimmed = name?.trim();
-        if (!isCurrent() || !trimmed) return;
-        if (groupNames.includes(trimmed)) {
-            Modal.alert(t('common.error'), t('machines.groupAlreadyExists'));
-            return;
-        }
+            if (!trimmed || trimmed === UNGROUPED_MACHINE_GROUP_KEY) {
+                delete updated[machineId];
+            } else {
+                updated[machineId] = trimmed;
+            }
+            setMachineGroups(updated);
+            setMachineGroupOrder(appendMachineGroupOrderIfMissing(groupNames, trimmed));
+        },
+        [groupNames, machineGroups, setMachineGroupOrder, setMachineGroups],
+    );
 
-        assignMachineToGroup(machineId, trimmed);
-    }, [assignMachineToGroup, groupNames]);
+    const handleCreateGroupForMachine = React.useCallback(
+        async (machineId: string) => {
+            const generation = sync.getAccountGeneration();
+            const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+            const name = await runSessionActionRequest({
+                isCurrent,
+                request: () =>
+                    Modal.prompt(t('machines.newGroup'), t('machines.enterGroupName'), {
+                        placeholder: t('machines.groupName'),
+                        confirmText: t('common.create'),
+                    }),
+            });
+            const trimmed = name?.trim();
+            if (!isCurrent() || !trimmed) return;
+            if (groupNames.includes(trimmed)) {
+                Modal.alert(t('common.error'), t('machines.groupAlreadyExists'));
+                return;
+            }
 
-    const handleMoveGroup = React.useCallback((groupName: string, direction: 'up' | 'down' | 'top') => {
-        const currentOrder = groupNames;
-        const currentIndex = currentOrder.indexOf(groupName);
-        if (currentIndex === -1) return;
+            assignMachineToGroup(machineId, trimmed);
+        },
+        [assignMachineToGroup, groupNames],
+    );
 
-        const targetIndex = direction === 'top'
-            ? 0
-            : direction === 'up'
-                ? currentIndex - 1
-                : currentIndex + 1;
-        setMachineGroupOrder(moveMachineGroupOrderItem(currentOrder, groupName, targetIndex));
-    }, [groupNames, setMachineGroupOrder]);
+    const handleMoveGroup = React.useCallback(
+        (groupName: string, direction: 'up' | 'down' | 'top') => {
+            const currentOrder = groupNames;
+            const currentIndex = currentOrder.indexOf(groupName);
+            if (currentIndex === -1) return;
+
+            const targetIndex = direction === 'top' ? 0 : direction === 'up' ? currentIndex - 1 : currentIndex + 1;
+            setMachineGroupOrder(moveMachineGroupOrderItem(currentOrder, groupName, targetIndex));
+        },
+        [groupNames, setMachineGroupOrder],
+    );
 
     const openGroupActions = React.useCallback((event: any, groupName: string) => {
         event.stopPropagation?.();
@@ -489,14 +515,40 @@ export const MachinesView = React.memo(function MachinesView() {
         const items: ActionMenuItem[] = [];
 
         if (currentIndex > 0) {
-            items.push({ id: 'pin-to-top', icon: 'arrow-up-circle-outline', label: t('machines.pinToTop'), onPress: () => handleMoveGroup(groupName, 'top') });
-            items.push({ id: 'move-up', icon: 'arrow-up-outline', label: t('machines.moveUp'), onPress: () => handleMoveGroup(groupName, 'up') });
+            items.push({
+                id: 'pin-to-top',
+                icon: 'arrow-up-circle-outline',
+                label: t('machines.pinToTop'),
+                onPress: () => handleMoveGroup(groupName, 'top'),
+            });
+            items.push({
+                id: 'move-up',
+                icon: 'arrow-up-outline',
+                label: t('machines.moveUp'),
+                onPress: () => handleMoveGroup(groupName, 'up'),
+            });
         }
         if (currentIndex >= 0 && currentIndex < groupNames.length - 1) {
-            items.push({ id: 'move-down', icon: 'arrow-down-outline', label: t('machines.moveDown'), onPress: () => handleMoveGroup(groupName, 'down') });
+            items.push({
+                id: 'move-down',
+                icon: 'arrow-down-outline',
+                label: t('machines.moveDown'),
+                onPress: () => handleMoveGroup(groupName, 'down'),
+            });
         }
-        items.push({ id: 'rename', icon: 'create-outline', label: t('machines.renameGroup'), onPress: () => handleRenameGroup(groupName) });
-        items.push({ id: 'delete', icon: 'trash-outline', label: t('machines.deleteGroup'), destructive: true, onPress: () => handleDeleteGroup(groupName) });
+        items.push({
+            id: 'rename',
+            icon: 'create-outline',
+            label: t('machines.renameGroup'),
+            onPress: () => handleRenameGroup(groupName),
+        });
+        items.push({
+            id: 'delete',
+            icon: 'trash-outline',
+            label: t('machines.deleteGroup'),
+            destructive: true,
+            onPress: () => handleDeleteGroup(groupName),
+        });
 
         return items;
     }, [groupActions, groupNames, handleDeleteGroup, handleMoveGroup, handleRenameGroup]);
@@ -532,15 +584,10 @@ export const MachinesView = React.memo(function MachinesView() {
             return [];
         }
 
-        return buildMachineGroupPickerOptions(
-            machineGroups,
-            machineGroupOrder,
-            groupPicker.machineId,
-            {
-                ungrouped: t('machines.ungrouped'),
-                newGroup: t('machines.newGroup'),
-            },
-        ).map((option) => {
+        return buildMachineGroupPickerOptions(machineGroups, machineGroupOrder, groupPicker.machineId, {
+            ungrouped: t('machines.ungrouped'),
+            newGroup: t('machines.newGroup'),
+        }).map((option) => {
             if (option.key === NEW_MACHINE_GROUP_KEY) {
                 return {
                     id: option.key,
@@ -560,82 +607,103 @@ export const MachinesView = React.memo(function MachinesView() {
         });
     }, [assignMachineToGroup, groupPicker, handleCreateGroupForMachine, machineGroupOrder, machineGroups]);
 
-    const renderMachine = React.useCallback((machine: typeof allMachinesWithOffline[0]) => {
-        const isOnline = pageModel.state !== 'offline' && isMachineOnline(machine);
-        const host = machine.metadata?.host || t('status.unknown');
-        const displayName = machine.metadata?.displayName;
-        const platform = machine.metadata?.platform || '';
-        const title = displayName || host;
-        const transferBadge = getMachineTransferBadge(transferSummary.byMachine[machine.id]);
-        const cliUpdate = getMachineCliUpdateView(machine);
+    const renderMachine = React.useCallback(
+        (machine: (typeof allMachinesWithOffline)[0]) => {
+            const isOnline = pageModel.state !== 'offline' && isMachineOnline(machine);
+            const host = machine.metadata?.host || t('status.unknown');
+            const displayName = machine.metadata?.displayName;
+            const platform = machine.metadata?.platform || '';
+            const title = displayName || host;
+            const transferBadge = getMachineTransferBadge(transferSummary.byMachine[machine.id]);
+            const cliUpdate = getMachineCliUpdateView(machine);
 
-        let subtitle = '';
-        if (displayName && displayName !== host) {
-            subtitle = host;
-        }
-        if (platform) {
-            subtitle = subtitle ? `${subtitle} • ${platform}` : platform;
-        }
-        subtitle = subtitle ? `${subtitle} • ${isOnline ? t('status.online') : t('status.offline')}` : (isOnline ? t('status.online') : t('status.offline'));
+            let subtitle = '';
+            if (displayName && displayName !== host) {
+                subtitle = host;
+            }
+            if (platform) {
+                subtitle = subtitle ? `${subtitle} • ${platform}` : platform;
+            }
+            subtitle = subtitle
+                ? `${subtitle} • ${isOnline ? t('status.online') : t('status.offline')}`
+                : isOnline
+                  ? t('status.online')
+                  : t('status.offline');
 
-        return (
-            <Item
-                key={machine.id}
-                title={title}
-                subtitle={subtitle}
-                icon={
-                    <Ionicons
-                        name="desktop-outline"
-                        size={29}
-                        color={isOnline ? theme.colors.status.connected : theme.colors.status.disconnected}
-                    />
-                }
-                onPress={() => router.push(`/machine/${machine.id}`)}
-                rightElementInteractive
-                rightElement={
-                    <View style={[styles.machineRightActions, { gap: s(6) }]}>
-                        {cliUpdate.needsUpdate ? (
-                            <View
-                                role="status"
-                                accessible
-                                accessibilityLabel={`${t('updateBanner.updateAvailable')}: ${cliUpdate.latestVersion ?? ''}`}
-                                style={[
-                                    styles.cliUpdateBadge,
-                                    { borderColor: theme.colors.warning, backgroundColor: `${theme.colors.warning}18` },
-                                ]}
-                            >
-                                <Ionicons name="cloud-download-outline" size={s(13)} color={theme.colors.warning} />
-                                {viewportWidth >= 420 ? (
-                                    <Text style={[styles.cliUpdateBadgeText, { color: theme.colors.warning }]}>
-                                        {t('updateBanner.updateAvailable')}
-                                    </Text>
-                                ) : null}
-                            </View>
-                        ) : null}
-                        <FileTransferBadge
-                            badge={transferBadge}
-                            onPress={() => router.push(`/transfers?machineId=${encodeURIComponent(machine.id)}` as any)}
+            return (
+                <Item
+                    key={machine.id}
+                    title={title}
+                    subtitle={subtitle}
+                    icon={
+                        <Ionicons
+                            name="desktop-outline"
+                            size={29}
+                            color={isOnline ? theme.colors.status.connected : theme.colors.status.disconnected}
                         />
-                        <Pressable
-                            {...getAccessibleActionProps(t('machines.deviceActions'), {
-                                expanded: machineActions?.machineId === machine.id,
-                            })}
-                            onPress={(event) => {
-                                openMachineActions(event, machine.id);
-                            }}
-                            hitSlop={10}
-                            style={[
-                                styles.groupActionButton,
-                                { width: s(32), height: s(32), borderRadius: s(8) }
-                            ]}
-                        >
-                            <Ionicons name="ellipsis-horizontal" size={s(18)} color={theme.colors.textSecondary} />
-                        </Pressable>
-                    </View>
-                }
-            />
-        );
-    }, [openMachineActions, pageModel.state, router, s, styles.cliUpdateBadge, styles.cliUpdateBadgeText, styles.groupActionButton, styles.machineRightActions, theme, transferSummary.byMachine, viewportWidth]);
+                    }
+                    onPress={() => router.push(`/machine/${machine.id}`)}
+                    rightElementInteractive
+                    rightElement={
+                        <View style={[styles.machineRightActions, { gap: s(6) }]}>
+                            {cliUpdate.needsUpdate ? (
+                                <View
+                                    role="status"
+                                    accessible
+                                    accessibilityLabel={`${t('updateBanner.updateAvailable')}: ${cliUpdate.latestVersion ?? ''}`}
+                                    style={[
+                                        styles.cliUpdateBadge,
+                                        {
+                                            borderColor: theme.colors.warning,
+                                            backgroundColor: `${theme.colors.warning}18`,
+                                        },
+                                    ]}
+                                >
+                                    <Ionicons name="cloud-download-outline" size={s(13)} color={theme.colors.warning} />
+                                    {viewportWidth >= 420 ? (
+                                        <Text style={[styles.cliUpdateBadgeText, { color: theme.colors.warning }]}>
+                                            {t('updateBanner.updateAvailable')}
+                                        </Text>
+                                    ) : null}
+                                </View>
+                            ) : null}
+                            <FileTransferBadge
+                                badge={transferBadge}
+                                onPress={() =>
+                                    router.push(`/transfers?machineId=${encodeURIComponent(machine.id)}` as any)
+                                }
+                            />
+                            <Pressable
+                                {...getAccessibleActionProps(t('machines.deviceActions'), {
+                                    expanded: machineActions?.machineId === machine.id,
+                                })}
+                                onPress={(event) => {
+                                    openMachineActions(event, machine.id);
+                                }}
+                                hitSlop={10}
+                                style={[styles.groupActionButton, { width: s(32), height: s(32), borderRadius: s(8) }]}
+                            >
+                                <Ionicons name="ellipsis-horizontal" size={s(18)} color={theme.colors.textSecondary} />
+                            </Pressable>
+                        </View>
+                    }
+                />
+            );
+        },
+        [
+            openMachineActions,
+            pageModel.state,
+            router,
+            s,
+            styles.cliUpdateBadge,
+            styles.cliUpdateBadgeText,
+            styles.groupActionButton,
+            styles.machineRightActions,
+            theme,
+            transferSummary.byMachine,
+            viewportWidth,
+        ],
+    );
 
     if (!pageModel.showMachineList) {
         const copy = getOperationalCopy(pageModel.state as Exclude<MachinesViewState, 'ready'>);
@@ -652,13 +720,29 @@ export const MachinesView = React.memo(function MachinesView() {
                         style={{ alignItems: 'center' }}
                     >
                         {isLoading ? (
-                            <ActivityIndicator color={theme.colors.textSecondary} style={[styles.emptyIcon, { marginBottom: s(12) }]} />
+                            <ActivityIndicator
+                                color={theme.colors.textSecondary}
+                                style={[styles.emptyIcon, { marginBottom: s(12) }]}
+                            />
                         ) : copy.icon ? (
-                            <Ionicons name={copy.icon} size={s(48)} color={theme.colors.textSecondary} style={[styles.emptyIcon, { marginBottom: s(12) }]} />
+                            <Ionicons
+                                name={copy.icon}
+                                size={s(48)}
+                                color={theme.colors.textSecondary}
+                                style={[styles.emptyIcon, { marginBottom: s(12) }]}
+                            />
                         ) : null}
-                        <Text role="heading" aria-level={1} style={[styles.emptyTitle, { fontSize: s(17), marginBottom: s(4) }]}>{copy.title}</Text>
+                        <Text
+                            role="heading"
+                            aria-level={1}
+                            style={[styles.emptyTitle, { fontSize: s(17), marginBottom: s(4) }]}
+                        >
+                            {copy.title}
+                        </Text>
                         {copy.description ? (
-                            <Text style={[styles.emptySubtitle, { fontSize: s(14), lineHeight: s(20) }]}>{copy.description}</Text>
+                            <Text style={[styles.emptySubtitle, { fontSize: s(14), lineHeight: s(20) }]}>
+                                {copy.description}
+                            </Text>
                         ) : null}
                     </View>
                     {canOpenConnectionSettings ? (
@@ -675,186 +759,241 @@ export const MachinesView = React.memo(function MachinesView() {
         );
     }
 
-    const connectionCopy = pageModel.state === 'connecting' || pageModel.state === 'offline'
-        ? getOperationalCopy(pageModel.state)
-        : null;
-    const connectionColor = pageModel.state === 'connecting'
-        ? theme.colors.status.connecting
-        : theme.colors.status.disconnected;
+    const connectionCopy =
+        pageModel.state === 'connecting' || pageModel.state === 'offline' ? getOperationalCopy(pageModel.state) : null;
+    const connectionColor =
+        pageModel.state === 'connecting' ? theme.colors.status.connecting : theme.colors.status.disconnected;
 
     return (
         <View role="main" style={styles.pageContainer}>
-            <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>{t('tabs.machines')}</Text>
+            <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>
+                {t('tabs.machines')}
+            </Text>
             <ItemList style={{ paddingTop: 0 }} itemScale={listScale}>
-            <View style={styles.dashboard}>
-                <View style={styles.dashboardTop}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.dashboardEyebrow}>{t('homeOverview.eyebrow')}</Text>
-                        <Text accessibilityRole="header" style={styles.dashboardTitle}>{t('homeOverview.title')}</Text>
-                    </View>
-                    <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={t('newSession.title')}
-                        accessibilityState={{ disabled: !dashboardModel.canStartSession }}
-                        disabled={!dashboardModel.canStartSession}
-                        onPress={() => router.navigate('/new')}
-                        style={({ pressed }) => [
-                            styles.dashboardAction,
-                            pressed && styles.dashboardActionPressed,
-                            !dashboardModel.canStartSession && styles.dashboardActionDisabled,
-                        ]}
-                    >
-                        <Text style={styles.dashboardActionText}>{t('newSession.title')}</Text>
-                    </Pressable>
-                </View>
-                <View style={styles.dashboardStats}>
-                    <View style={styles.dashboardStat}>
-                        <Text style={styles.dashboardStatValue}>{dashboardModel.onlineMachineCount}/{dashboardModel.totalMachineCount}</Text>
-                        <Text style={styles.dashboardStatLabel}>{t('homeOverview.deviceHealth')}</Text>
-                    </View>
-                    <View style={styles.dashboardStat}>
-                        <Text style={styles.dashboardStatValue}>{dashboardModel.activeSessionCount}</Text>
-                        <Text style={styles.dashboardStatLabel}>{t('project.activeSessionCount')}</Text>
-                    </View>
-                    <View style={styles.dashboardStat}>
-                        <Text style={[styles.dashboardStatValue, { color: dashboardConnected ? theme.colors.status.connected : theme.colors.warning }]}>●</Text>
-                        <Text style={styles.dashboardStatLabel}>{t(dashboardConnected ? 'status.online' : 'homeOverview.restoringConnection')}</Text>
-                    </View>
-                </View>
-                {dashboardModel.recentWork.length > 0 ? (
-                    <View style={styles.recentSection}>
-                        <Text style={styles.recentHeading}>{t('homeOverview.recentWork')}</Text>
-                        {dashboardModel.recentWork.map((session) => (
-                            <Pressable
-                                key={session.id}
-                                accessibilityRole="button"
-                                accessibilityLabel={session.title ?? t('homeOverview.sessionFallback')}
-                                onPress={() => navigateToSession(session.id)}
-                                style={({ pressed }) => [styles.recentRow, pressed && styles.recentRowPressed]}
-                            >
-                                <Ionicons name={session.active ? 'radio-button-on-outline' : 'archive-outline'} size={15} color={session.active ? theme.colors.status.connected : theme.colors.textSecondary} />
-                                <Text numberOfLines={1} style={styles.recentTitle}>{session.title ?? t('homeOverview.sessionFallback')}</Text>
-                                <Ionicons name="chevron-forward" size={14} color={theme.colors.textSecondary} />
-                            </Pressable>
-                        ))}
-                    </View>
-                ) : null}
-            </View>
-            <View style={styles.deviceListHeading}>
-                <Ionicons name="desktop-outline" size={17} color={theme.colors.textSecondary} />
-                <Text accessibilityRole="header" style={styles.deviceListTitle}>{t('project.machine')}</Text>
-            </View>
-            {connectionCopy ? (
-                <View
-                    style={[
-                        styles.connectionNotice,
-                        { borderColor: connectionColor },
-                        compactNotice && { flexDirection: 'column', alignItems: 'stretch' },
-                    ]}
-                >
-                    <View style={styles.connectionNoticeStatus}>
-                        {pageModel.state === 'connecting' ? (
-                            <ActivityIndicator color={connectionColor} />
-                        ) : connectionCopy.icon ? (
-                            <Ionicons name={connectionCopy.icon} size={22} color={connectionColor} />
-                        ) : null}
-                        <View
-                            role="status"
-                            accessible
-                            accessibilityLabel={[connectionCopy.title, connectionCopy.description].filter(Boolean).join('. ')}
-                            accessibilityLiveRegion="polite"
-                            style={styles.connectionNoticeCopy}
-                        >
-                            <Text style={styles.connectionNoticeTitle}>{connectionCopy.title}</Text>
-                            {connectionCopy.description ? (
-                                <Text style={styles.connectionNoticeDescription}>{connectionCopy.description}</Text>
-                            ) : null}
+                <View style={styles.dashboard}>
+                    <View style={styles.dashboardTop}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text style={styles.dashboardEyebrow}>{t('homeOverview.eyebrow')}</Text>
+                            <Text accessibilityRole="header" style={styles.dashboardTitle}>
+                                {t('homeOverview.title')}
+                            </Text>
                         </View>
-                    </View>
-                    {pageModel.state === 'offline' ? (
                         <Pressable
-                            {...getAccessibleActionProps(t('homeOverview.connectionSettings'))}
-                            onPress={() => router.push('/server')}
-                            style={[
-                                styles.connectionNoticeAction,
-                                compactNotice && { alignSelf: 'stretch' },
+                            accessibilityRole="button"
+                            accessibilityLabel={t('newSession.title')}
+                            accessibilityState={{ disabled: !dashboardModel.canStartSession }}
+                            disabled={!dashboardModel.canStartSession}
+                            onPress={() => router.navigate('/new')}
+                            style={({ pressed }) => [
+                                styles.dashboardAction,
+                                amberFrameStyle(theme, amber),
+                                pressed && styles.dashboardActionPressed,
+                                !dashboardModel.canStartSession && styles.dashboardActionDisabled,
                             ]}
                         >
-                            <Text style={styles.connectionNoticeActionText}>{t('homeOverview.connectionSettings')}</Text>
+                            <AmberRaisedFill visuals={amber} />
+                            <Ionicons name="chatbubble-ellipses-outline" size={17} color={amber.textColor} />
+                            <Text
+                                style={[styles.dashboardActionText, { color: amber.textColor }]}
+                                adjustsFontSizeToFit
+                                minimumFontScale={0.8}
+                                numberOfLines={1}
+                            >
+                                {t('newSession.title')}
+                            </Text>
                         </Pressable>
+                    </View>
+                    <View style={styles.dashboardStats}>
+                        <View style={styles.dashboardStat}>
+                            <Text style={styles.dashboardStatValue}>
+                                {dashboardModel.onlineMachineCount}/{dashboardModel.totalMachineCount}
+                            </Text>
+                            <Text style={styles.dashboardStatLabel}>{t('homeOverview.deviceHealth')}</Text>
+                        </View>
+                        <View style={styles.dashboardStat}>
+                            <Text style={styles.dashboardStatValue}>{dashboardModel.activeSessionCount}</Text>
+                            <Text style={styles.dashboardStatLabel}>{t('project.activeSessionCount')}</Text>
+                        </View>
+                        <View style={styles.dashboardStat}>
+                            <Text
+                                style={[
+                                    styles.dashboardStatValue,
+                                    {
+                                        color: dashboardConnected
+                                            ? theme.colors.status.connected
+                                            : theme.colors.warning,
+                                    },
+                                ]}
+                            >
+                                ●
+                            </Text>
+                            <Text style={styles.dashboardStatLabel}>
+                                {t(dashboardConnected ? 'status.online' : 'homeOverview.restoringConnection')}
+                            </Text>
+                        </View>
+                    </View>
+                    {dashboardModel.recentWork.length > 0 ? (
+                        <View style={styles.recentSection}>
+                            <Text style={styles.recentHeading}>{t('homeOverview.recentWork')}</Text>
+                            {dashboardModel.recentWork.map((session) => (
+                                <Pressable
+                                    key={session.id}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={session.title ?? t('homeOverview.sessionFallback')}
+                                    onPress={() => navigateToSession(session.id)}
+                                    style={({ pressed }) => [styles.recentRow, pressed && styles.recentRowPressed]}
+                                >
+                                    <Ionicons
+                                        name={session.active ? 'radio-button-on-outline' : 'archive-outline'}
+                                        size={15}
+                                        color={
+                                            session.active ? theme.colors.status.connected : theme.colors.textSecondary
+                                        }
+                                    />
+                                    <Text numberOfLines={1} style={styles.recentTitle}>
+                                        {session.title ?? t('homeOverview.sessionFallback')}
+                                    </Text>
+                                    <Ionicons name="chevron-forward" size={14} color={theme.colors.textSecondary} />
+                                </Pressable>
+                            ))}
+                        </View>
                     ) : null}
                 </View>
-            ) : null}
-            {groups.map((group) => {
-                const isUngrouped = group.name === UNGROUPED_MACHINE_GROUP_KEY;
-                const groupTitle = isUngrouped ? t('machines.ungrouped') : group.name;
-                const machinesInGroup = sortMachinesOnlineFirst(
-                    visibleMachines.filter(m => group.machineIds.includes(m.id)),
-                    machine => pageModel.state !== 'offline' && isMachineOnline(machine),
-                );
-
-                return (
-                    <ItemGroup
-                        key={group.name}
-                        title={
-                            <View style={styles.groupHeader}>
-                                <Text style={{ fontSize: s(13), lineHeight: s(18), fontWeight: '600', color: theme.colors.textSecondary, ...Typography.default('semiBold') }}>
-                                    {groupTitle}
-                                    <Text style={{ fontWeight: '400', color: theme.colors.textSecondary }}> ({machinesInGroup.length})</Text>
-                                </Text>
-                                {!isUngrouped && (
-                                    <View style={[styles.groupActions, { gap: s(4) }]}>
-                                        <Pressable
-                                            {...getAccessibleActionProps(t('machines.groupActions'), {
-                                                expanded: groupActions?.groupName === group.name,
-                                            })}
-                                            style={[
-                                                styles.groupActionButton,
-                                                { width: s(32), height: s(32), borderRadius: s(8) }
-                                            ]}
-                                            onPress={(event) => openGroupActions(event, group.name)}
-                                            hitSlop={8}
-                                        >
-                                            <Ionicons name="ellipsis-horizontal" size={s(18)} color={theme.colors.textSecondary} />
-                                        </Pressable>
-                                    </View>
-                                )}
-                            </View>
-                        }
-                        headerStyle={{ paddingHorizontal: Platform.select({ ios: s(32), default: s(28) }) }}
+                <View style={styles.deviceListHeading}>
+                    <Ionicons name="desktop-outline" size={17} color={theme.colors.textSecondary} />
+                    <Text accessibilityRole="header" style={styles.deviceListTitle}>
+                        {t('project.machine')}
+                    </Text>
+                </View>
+                {connectionCopy ? (
+                    <View
+                        style={[
+                            styles.connectionNotice,
+                            { borderColor: connectionColor },
+                            compactNotice && { flexDirection: 'column', alignItems: 'stretch' },
+                        ]}
                     >
-                        {machinesInGroup.length === 0 ? (
-                            <Item
-                                title={t('machines.emptyGroup')}
-                                subtitle={t('machines.emptyGroupSubtitle')}
-                                showChevron={false}
-                            />
-                        ) : machinesInGroup.map(machine => renderMachine(machine))}
-                    </ItemGroup>
-                );
-            })}
+                        <View style={styles.connectionNoticeStatus}>
+                            {pageModel.state === 'connecting' ? (
+                                <ActivityIndicator color={connectionColor} />
+                            ) : connectionCopy.icon ? (
+                                <Ionicons name={connectionCopy.icon} size={22} color={connectionColor} />
+                            ) : null}
+                            <View
+                                role="status"
+                                accessible
+                                accessibilityLabel={[connectionCopy.title, connectionCopy.description]
+                                    .filter(Boolean)
+                                    .join('. ')}
+                                accessibilityLiveRegion="polite"
+                                style={styles.connectionNoticeCopy}
+                            >
+                                <Text style={styles.connectionNoticeTitle}>{connectionCopy.title}</Text>
+                                {connectionCopy.description ? (
+                                    <Text style={styles.connectionNoticeDescription}>{connectionCopy.description}</Text>
+                                ) : null}
+                            </View>
+                        </View>
+                        {pageModel.state === 'offline' ? (
+                            <Pressable
+                                {...getAccessibleActionProps(t('homeOverview.connectionSettings'))}
+                                onPress={() => router.push('/server')}
+                                style={[styles.connectionNoticeAction, compactNotice && { alignSelf: 'stretch' }]}
+                            >
+                                <Text style={styles.connectionNoticeActionText}>
+                                    {t('homeOverview.connectionSettings')}
+                                </Text>
+                            </Pressable>
+                        ) : null}
+                    </View>
+                ) : null}
+                {groups.map((group) => {
+                    const isUngrouped = group.name === UNGROUPED_MACHINE_GROUP_KEY;
+                    const groupTitle = isUngrouped ? t('machines.ungrouped') : group.name;
+                    const machinesInGroup = sortMachinesOnlineFirst(
+                        visibleMachines.filter((m) => group.machineIds.includes(m.id)),
+                        (machine) => pageModel.state !== 'offline' && isMachineOnline(machine),
+                    );
 
-            <ActionMenu
-                anchor={groupActions?.anchor ?? null}
-                items={groupActionItems}
-                onClose={() => setGroupActions(null)}
-                title={groupActions?.groupName}
-                visible={!!groupActions}
-            />
-            <ActionMenu
-                anchor={machineActions?.anchor ?? null}
-                items={machineActionItems}
-                onClose={() => setMachineActions(null)}
-                title={t('machines.deviceActions')}
-                visible={!!machineActions}
-            />
-            <ActionMenu
-                anchor={groupPicker?.anchor ?? null}
-                items={groupPickerItems}
-                onClose={() => setGroupPicker(null)}
-                title={t('machines.moveToGroup')}
-                visible={!!groupPicker}
-            />
+                    return (
+                        <ItemGroup
+                            key={group.name}
+                            title={
+                                <View style={styles.groupHeader}>
+                                    <Text
+                                        style={{
+                                            fontSize: s(13),
+                                            lineHeight: s(18),
+                                            fontWeight: '600',
+                                            color: theme.colors.textSecondary,
+                                            ...Typography.default('semiBold'),
+                                        }}
+                                    >
+                                        {groupTitle}
+                                        <Text style={{ fontWeight: '400', color: theme.colors.textSecondary }}>
+                                            {' '}
+                                            ({machinesInGroup.length})
+                                        </Text>
+                                    </Text>
+                                    {!isUngrouped && (
+                                        <View style={[styles.groupActions, { gap: s(4) }]}>
+                                            <Pressable
+                                                {...getAccessibleActionProps(t('machines.groupActions'), {
+                                                    expanded: groupActions?.groupName === group.name,
+                                                })}
+                                                style={[
+                                                    styles.groupActionButton,
+                                                    { width: s(32), height: s(32), borderRadius: s(8) },
+                                                ]}
+                                                onPress={(event) => openGroupActions(event, group.name)}
+                                                hitSlop={8}
+                                            >
+                                                <Ionicons
+                                                    name="ellipsis-horizontal"
+                                                    size={s(18)}
+                                                    color={theme.colors.textSecondary}
+                                                />
+                                            </Pressable>
+                                        </View>
+                                    )}
+                                </View>
+                            }
+                            headerStyle={{ paddingHorizontal: Platform.select({ ios: s(32), default: s(28) }) }}
+                        >
+                            {machinesInGroup.length === 0 ? (
+                                <Item
+                                    title={t('machines.emptyGroup')}
+                                    subtitle={t('machines.emptyGroupSubtitle')}
+                                    showChevron={false}
+                                />
+                            ) : (
+                                machinesInGroup.map((machine) => renderMachine(machine))
+                            )}
+                        </ItemGroup>
+                    );
+                })}
+
+                <ActionMenu
+                    anchor={groupActions?.anchor ?? null}
+                    items={groupActionItems}
+                    onClose={() => setGroupActions(null)}
+                    title={groupActions?.groupName}
+                    visible={!!groupActions}
+                />
+                <ActionMenu
+                    anchor={machineActions?.anchor ?? null}
+                    items={machineActionItems}
+                    onClose={() => setMachineActions(null)}
+                    title={t('machines.deviceActions')}
+                    visible={!!machineActions}
+                />
+                <ActionMenu
+                    anchor={groupPicker?.anchor ?? null}
+                    items={groupPickerItems}
+                    onClose={() => setGroupPicker(null)}
+                    title={t('machines.moveToGroup')}
+                    visible={!!groupPicker}
+                />
             </ItemList>
         </View>
     );

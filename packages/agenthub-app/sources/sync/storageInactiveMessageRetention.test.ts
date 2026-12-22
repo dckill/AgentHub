@@ -75,14 +75,20 @@ describe('storage inactive message retention', () => {
     });
 
     it.each([
-        ['message', () => storage.getState().applyMessages('inactive-0', [{
-            role: 'user',
-            content: { type: 'text', text: 'late message' },
-            id: 'late-message',
-            localId: null,
-            createdAt: 100,
-            isSidechain: false,
-        }])],
+        [
+            'message',
+            () =>
+                storage.getState().applyMessages('inactive-0', [
+                    {
+                        role: 'user',
+                        content: { type: 'text', text: 'late message' },
+                        id: 'late-message',
+                        localId: null,
+                        createdAt: 100,
+                        isSidechain: false,
+                    },
+                ]),
+        ],
         ['load error', () => storage.getState().applyMessagesLoadError('inactive-0', 'network')],
         ['loaded state', () => storage.getState().applyMessagesLoaded('inactive-0')],
         ['history state', () => storage.getState().applyMessageHistoryState('inactive-0', { isLoadingBefore: true })],
@@ -101,4 +107,63 @@ describe('storage inactive message retention', () => {
         expect(Object.keys(storage.getState().sessionMessages)).toHaveLength(20);
         expect(storage.getState().sessionMessages['inactive-0']).toBeUndefined();
     });
+});
+
+it('restores an all-inactive account after cold start, refresh and a runner restart without duplicating history', async () => {
+    const { visibleSessionHistory } = await import('./visibleSessionHistory');
+    const rows = Array.from({ length: 32 }, (_, i) => {
+        const session = inactiveSession(i);
+        return {
+            ...session,
+            runnerEpoch: 2,
+            metadata: {
+                ...session.metadata!,
+                path: '/repo',
+                flavor: i % 2 ? 'claude' : 'codex',
+                ...(i < 5 ? {} : { lifecycleState: 'archived', archivedBy: 'cli', archiveReason: 'Session ended' }),
+            },
+        } as Session;
+    });
+    const project = () =>
+        storage.getState().projectListViewData?.find((item) => item.type === 'project-group')!.project;
+    const oldest = rows[0];
+    storage.getState().resetAccountState();
+    storage.setState({ settings: { ...settingsDefaults, hideInactiveSessions: false } });
+    storage.getState().applySessions(rows, true);
+    expect(project()?.inactiveSessions).toHaveLength(32);
+    expect(project()?.activeSessions).toHaveLength(0);
+    for (const row of rows.slice(1)) storage.getState().applyMessagesLoaded(row.id);
+    expect(storage.getState().sessionMessages[oldest.id]).toBeUndefined();
+    const close = visibleSessionHistory.watch(oldest.id);
+    try {
+        storage.getState().applyMessages(oldest.id, [
+            {
+                role: 'user',
+                content: { type: 'text', text: 'history' },
+                id: 'original',
+                localId: null,
+                createdAt: 10,
+                isSidechain: false,
+            },
+        ]);
+        storage.getState().applySessions(rows, true);
+        expect(storage.getState().sessionMessages[oldest.id]?.messages).toHaveLength(1);
+        storage.getState().applySessions([
+            {
+                ...oldest,
+                active: true,
+                activeAt: 100,
+                runnerEpoch: 3,
+                metadataVersion: 2,
+                metadata: { ...oldest.metadata!, lifecycleState: 'running' },
+            },
+        ]);
+        expect(project()?.activeSessions.map((s) => s.id)).toEqual([oldest.id]);
+        expect(project()?.inactiveSessions).toHaveLength(31);
+        expect(project()?.inactiveSessions?.some((s) => s.id === oldest.id)).toBe(false);
+        expect(storage.getState().sessionMessages[oldest.id]?.messages).toHaveLength(1);
+    } finally {
+        close();
+        storage.getState().resetAccountState();
+    }
 });

@@ -162,3 +162,7 @@ describe('getProjectPath', () => {
         });
     });
 });
+
+it('uses the runner config directory without changing process settings', () => {
+    expect(getProjectPath('/repo', { CLAUDE_CONFIG_DIR: '/runner' })).toBe('/runner/projects/-repo');
+});

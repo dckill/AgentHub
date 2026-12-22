@@ -6,8 +6,8 @@ describe('getMessageFetchMode', () => {
         expect(getMessageFetchMode({ afterSeq: 0, hasLocalMessages: false })).toBe('latest');
     });
 
-    it('catches up incrementally when a sequence baseline exists', () => {
-        expect(getMessageFetchMode({ afterSeq: 12, hasLocalMessages: false })).toBe('catchup');
+    it('recovers history when only the old sequence baseline remains', () => {
+        expect(getMessageFetchMode({ afterSeq: 12, hasLocalMessages: false })).toBe('latest');
     });
 
     it('catches up when local messages exist even without a sequence baseline', () => {

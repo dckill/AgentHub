@@ -5,6 +5,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Keep parallel test workers away from the development PGlite data
+    // directory; each worker receives its own in-memory database.
+    env: { PGLITE_DIR: 'memory://' },
     include: ['**/*.test.ts', '**/*.spec.ts'],
   },
   // Restrict path mapping discovery to this package. Crawling the repository

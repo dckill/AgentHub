@@ -64,6 +64,7 @@ export function recoverPersistedDaemonSessions(
                 encryptionKey: decodeBase64(session.encryptionKey),
                 encryptionVariant: session.encryptionVariant,
                 seq: session.seq,
+                runnerEpoch: session.runnerEpoch,
                 metadataVersion: session.metadataVersion,
                 agentStateVersion: session.agentStateVersion,
             },

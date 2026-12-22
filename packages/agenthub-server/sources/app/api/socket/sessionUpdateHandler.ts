@@ -1,3 +1,5 @@
+import { notifySessionInvalidation } from '@/app/presence/sessionInvalidation';
+import type { SessionMetadataWrite } from '@artsum/agenthub-wire';
 import { getMetricsLabelsFromSocket, sessionAliveEventsCounter, websocketEventsCounter } from "@/app/monitoring/metrics2";
 import { activityCache } from "@/app/presence/sessionCache";
 import { buildNewMessageUpdate, buildSessionActivityEphemeral, buildUpdateSessionUpdate, ClientConnection, eventRouter } from "@/app/events/eventRouter";
@@ -12,12 +14,20 @@ import { canControlSession } from "@/app/session/sessionControl";
 import { isUserAppState } from '@/app/presence/appStatePresence';
 
 async function canWriteSession(userId: string, connection: ClientConnection, sessionId: string): Promise<boolean> {
+    if (connection.connectionType === 'session-scoped') return connection.sessionId === sessionId;
     // Daemon/session-scoped connections own the agent-side writes. Active Device
     // only arbitrates user-scoped App control actions.
-    if (connection.connectionType !== 'user-scoped' || !connection.deviceId) {
+    if (connection.connectionType !== 'user-scoped') {
         return true;
     }
     return canControlSession(userId, sessionId, connection.deviceId);
+}
+
+// A controller can change while an asynchronous permission check is in flight.
+// Fence user edits against the ownership generation read with the session.
+function controlFence(connection: ClientConnection, session: { controlEpoch: number; runnerEpoch?: number }) {
+    if (connection.connectionType === "session-scoped") return { runnerEpoch: session.runnerEpoch ?? 0 };
+    return connection.connectionType === 'user-scoped' ? { controlEpoch: session.controlEpoch } : {};
 }
 
 export function sessionUpdateHandler(userId: string, socket: Socket, connection: ClientConnection) {
@@ -29,7 +39,7 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
         socket.data.appState = state;
         socket.data.appStateAt = Date.now();
     });
-    socket.on('update-metadata', async (data: any, callback: (response: any) => void) => {
+    socket.on('update-metadata', async (data: SessionMetadataWrite, callback: (response: any) => void) => {
         try {
             const { sid, metadata, expectedVersion } = data;
 
@@ -55,23 +65,61 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
                 return;
             }
 
+            if (connection.connectionType === 'session-scoped' && data.resume === true &&
+                (!Number.isSafeInteger(data.runnerEpoch) || data.runnerEpoch! < 0)) {
+                callback({ result: 'stale-runner' });
+                return;
+            }
+            if (connection.connectionType === 'session-scoped' && (data.runnerEpoch ?? 0) !== (session.runnerEpoch ?? 0)) {
+                // Identical ciphertext identifies the one committed resume if its ACK was lost.
+                if (data.resume === true && (data.runnerEpoch ?? 0) + 1 === session.runnerEpoch &&
+                    session.metadata === metadata && session.metadataVersion === expectedVersion + 1 && session.active) {
+                    callback({ result: 'success', version: session.metadataVersion, metadata, runnerEpoch: session.runnerEpoch });
+                } else callback({ result: 'stale-runner' });
+                return;
+            }
+
             // Check version
             if (session.metadataVersion !== expectedVersion) {
                 callback({ result: 'version-mismatch', version: session.metadataVersion, metadata: session.metadata });
                 return null;
             }
 
-            // Update metadata
+            const resume = data.resume === true && connection.connectionType === 'session-scoped';
+            const resumedAt = new Date();
+            // Reactivation and the version check must be one write. A stale
+            // resume or an ordinary title edit cannot reopen an archived row.
             const { count } = await db.session.updateMany({
-                where: { id: sid, metadataVersion: expectedVersion },
+                where: { id: sid, accountId: userId, ...controlFence(connection, session), metadataVersion: expectedVersion },
                 data: {
                     metadata: metadata,
-                    metadataVersion: expectedVersion + 1
+                    metadataVersion: expectedVersion + 1,
+                    ...(resume ? { runnerEpoch: { increment: 1 }, active: true, thinking: false, lastActiveAt: resumedAt, thinkingAt: resumedAt } : {}),
                 }
             });
             if (count === 0) {
-                callback({ result: 'version-mismatch', version: session.metadataVersion, metadata: session.metadata });
+                const latest = await db.session.findUnique({
+                    where: { id: sid, accountId: userId },
+                    select: { controlEpoch: true, metadataVersion: true, metadata: true },
+                });
+                if (!latest) callback({ result: 'error' });
+                else if (connection.connectionType === 'user-scoped' && latest.controlEpoch !== session.controlEpoch) {
+                    callback({ result: 'control-denied' });
+                } else {
+                    callback({ result: 'version-mismatch', version: latest.metadataVersion, metadata: latest.metadata });
+                }
                 return null;
+            }
+
+            if (resume) {
+                activityCache.invalidateSession(sid, userId);
+                activityCache.resumeSessionUpdates(sid);
+                notifySessionInvalidation(sid, userId);
+                eventRouter.emitEphemeral({
+                    userId,
+                    payload: buildSessionActivityEphemeral(sid, true, resumedAt.getTime(), false),
+                    recipientFilter: { type: 'user-scoped-only' },
+                });
             }
 
             // Generate session metadata update
@@ -88,7 +136,7 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
             });
 
             // Send success response with new version via callback
-            callback({ result: 'success', version: expectedVersion + 1, metadata: metadata });
+            callback({ result: 'success', version: expectedVersion + 1, metadata: metadata, ...(resume ? { runnerEpoch: (session.runnerEpoch ?? 0) + 1 } : {}) });
         } catch (error) {
             log({ module: 'websocket', level: 'error' }, `Error in update-metadata: ${error}`);
             if (callback) {
@@ -126,6 +174,11 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
                 return null;
             }
 
+            if (connection.connectionType === 'session-scoped' && (data.runnerEpoch ?? 0) !== (session.runnerEpoch ?? 0)) {
+                callback({result:'stale-runner'});
+                return;
+            }
+
             // Check version
             if (session.agentStateVersion !== expectedVersion) {
                 callback({ result: 'version-mismatch', version: session.agentStateVersion, agentState: session.agentState });
@@ -134,14 +187,23 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
 
             // Update agent state
             const { count } = await db.session.updateMany({
-                where: { id: sid, agentStateVersion: expectedVersion },
+                where: { id: sid, accountId: userId, ...controlFence(connection, session), agentStateVersion: expectedVersion },
                 data: {
                     agentState: agentState,
                     agentStateVersion: expectedVersion + 1
                 }
             });
             if (count === 0) {
-                callback({ result: 'version-mismatch', version: session.agentStateVersion, agentState: session.agentState });
+                const latest = await db.session.findUnique({
+                    where: { id: sid, accountId: userId },
+                    select: { controlEpoch: true, agentStateVersion: true, agentState: true },
+                });
+                if (!latest) callback({ result: 'error' });
+                else if (connection.connectionType === 'user-scoped' && latest.controlEpoch !== session.controlEpoch) {
+                    callback({ result: 'control-denied' });
+                } else {
+                    callback({ result: 'version-mismatch', version: latest.agentStateVersion, agentState: latest.agentState });
+                }
                 return null;
             }
 
@@ -169,6 +231,7 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
     });
     socket.on('session-alive', async (data: {
         sid: string;
+        runnerEpoch?: number;
         time: number;
         thinking?: boolean;
     }) => {
@@ -178,7 +241,7 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
             sessionAliveEventsCounter.inc();
 
             // Basic validation
-            if (!data || typeof data.time !== 'number' || !data.sid) {
+            if (!data || !Number.isFinite(data.time) || !data.sid) {
                 return;
             }
             if (data.thinking !== undefined && typeof data.thinking !== 'boolean') {
@@ -204,13 +267,16 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
             const { sid, thinking = false } = data;
 
             // Check session validity using cache
-            const isValid = await activityCache.isSessionValid(sid, userId);
-            if (!isValid) {
+            const isValid = await activityCache.isSessionValid(
+                sid, userId, connection.connectionType === 'session-scoped' ? t : undefined, () => !socket.disconnected,
+                connection.connectionType === 'session-scoped' ? data.runnerEpoch ?? 0 : undefined,
+            );
+            if (!isValid || socket.disconnected) {
                 return;
             }
 
             // Queue database update (will only update if time difference is significant)
-            activityCache.queueSessionUpdate(sid, t, thinking);
+            if (!activityCache.queueSessionUpdate(sid, t, thinking)) return;
 
             // Emit session activity update
             const sessionActivity = buildSessionActivityEphemeral(sid, true, t, thinking);
@@ -248,7 +314,7 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
                 const result = await appendEncryptedSessionMessages(userId, sid, [{
                     content: message,
                     localId: typeof localId === 'string' ? localId : null
-                }]);
+                }], connection.connectionType === 'session-scoped' ? data.runnerEpoch ?? 0 : undefined);
 
                 for (const msg of result.createdMessages) {
                     if (!msg.updateSeq) {
@@ -270,12 +336,13 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
 
     socket.on('session-end', async (data: {
         sid: string;
+        runnerEpoch?: number;
         time: number;
     }, callback?: (response: { result: 'success' | 'error' | 'control-denied' }) => void) => {
         try {
             const { sid, time } = data;
             let t = time;
-            if (typeof t !== 'number') {
+            if (!Number.isFinite(t) || typeof sid !== 'string' || !sid) {
                 callback?.({ result: 'error' });
                 return;
             }
@@ -301,15 +368,42 @@ export function sessionUpdateHandler(userId: string, socket: Socket, connection:
                 return;
             }
 
-            // Clear before the deactivating write so an in-flight heartbeat
-            // cannot repopulate the cache during this window.
-            activityCache.clearSessionUpdates(sid);
+            if (connection.connectionType === 'session-scoped' && (data.runnerEpoch ?? 0) !== (session.runnerEpoch ?? 0)) {
+                callback?.({result:'success'});
+                return;
+            }
 
-            // Update last active at
-            await db.session.update({
-                where: { id: sid },
-                data: { lastActiveAt: new Date(t), active: false, thinking: false, thinkingAt: new Date(t) }
-            });
+            // Delayed journal replay may belong to an earlier runner. Acknowledge
+            // superseded ends so they cannot be replayed indefinitely.
+            if (session.lastActiveAt.getTime() > t || activityCache.hasRecentSessionHeartbeat(sid, t)) {
+                callback?.({ result: 'success' });
+                return;
+            }
+            activityCache.clearSessionUpdates(sid);
+            let committed = false;
+            try {
+                const result = await db.session.updateMany({
+                    where: { id: sid, accountId: userId, ...controlFence(connection, session), lastActiveAt: { lte: new Date(t) } },
+                    data: { runnerEpoch: { increment: 1 }, lastActiveAt: new Date(t), active: false, thinking: false, thinkingAt: new Date(t) }
+                });
+                committed = result.count > 0;
+            } finally {
+                if (!committed) activityCache.resumeSessionUpdates(sid);
+            }
+            if (!committed) {
+                if (connection.connectionType === 'user-scoped') {
+                    const latest = await db.session.findUnique({
+                        where: { id: sid, accountId: userId }, select: { controlEpoch: true },
+                    });
+                    if (latest?.controlEpoch !== session.controlEpoch) {
+                        callback?.({ result: 'control-denied' });
+                        return;
+                    }
+                }
+                callback?.({ result: 'success' });
+                return;
+            }
+            notifySessionInvalidation(sid, userId);
             // Emit session activity update
             const sessionActivity = buildSessionActivityEphemeral(sid, false, t, false);
             eventRouter.emitEphemeral({

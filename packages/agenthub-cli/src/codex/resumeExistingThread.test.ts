@@ -62,6 +62,8 @@ describe('resumeExistingThread', () => {
             mcpServers: { agenthub: { command: 'agenthub-mcp' } },
         });
         expect(metadataHandlers).toHaveLength(1);
+        expect(metadataHandlers[0]({ officialMirror: { provider: 'codex', id: result.threadId } }))
+            .not.toHaveProperty('officialMirror');
         expect(metadataHandlers[0]({ existing: true })).toEqual({
             existing: true,
             codexThreadId: '019ccca2-1a77-7481-9873-de72f3464372',
@@ -141,4 +143,19 @@ describe('resumeExistingThread', () => {
             }),
         ).rejects.toThrow('Failed to resume Codex thread thread-404: thread not found');
     });
+});
+
+it('rejects a different native ID without publishing it as the resumed session', async () => {
+    const updateMetadata = vi.fn();
+    await expect(
+        resumeExistingThread({
+            client: { resumeThread: async () => ({ threadId: 'wrong', model: 'test' }) },
+            session: { updateMetadata, sendSessionEvent: vi.fn() },
+            messageBuffer: { addMessage: vi.fn() },
+            threadId: 'expected',
+            cwd: '/repo',
+            mcpServers: {},
+        }),
+    ).rejects.toThrow(/mismatch/i);
+    expect(updateMetadata).not.toHaveBeenCalled();
 });

@@ -18,8 +18,7 @@ export interface SessionOutboxLifecycleOptions {
     ) => Promise<T>;
     postMessages: (batch: OutboxMessage[], signal: AbortSignal) => Promise<OutboxFlushResponse>;
     assertCurrent: () => void;
-    currentLastSeq: () => number;
-    setLastSeq: (seq: number) => void;
+    onRemaining: () => void;
     deletePending: () => void;
     onIdle: () => Promise<void>;
     isCurrent: () => boolean;
@@ -47,8 +46,6 @@ export async function runSessionOutboxLifecycle(
             ),
             postMessages: options.postMessages,
             assertCurrent: options.assertCurrent,
-            currentLastSeq: options.currentLastSeq,
-            setLastSeq: options.setLastSeq,
         }),
         deletePending: options.deletePending,
         onIdle: options.onIdle,
@@ -57,4 +54,5 @@ export async function runSessionOutboxLifecycle(
         isBackground: options.isBackground,
         onBackgroundPending: options.onBackgroundPending,
     });
+    if (options.isCurrent() && options.pending?.length) options.onRemaining();
 }

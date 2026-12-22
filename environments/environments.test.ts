@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -211,6 +212,11 @@ describe('authenticated environment CLI isolation', () => {
       expect(lstatSync(launcher).isSymbolicLink()).toBe(false);
       expect(readFileSync(launcher, 'utf8')).toContain("join(projectRoot, 'dist', 'index.mjs')");
       expect(entrypoint.length).toBeGreaterThan(100_000);
+      const output = execFileSync(process.execPath, [join(bundleRoot, 'dist', 'index.mjs'), '--version'], {
+        cwd: envDir, encoding: 'utf8', timeout: 10_000,
+        env: { ...process.env, AGENTHUB_CLI_ROOT: bundleRoot, AGENTHUB_HOME_DIR: join(envDir, 'cli', 'home') },
+      });
+      expect(output).toContain(JSON.parse(readFileSync(join(bundleRoot, 'package.json'), 'utf8')).version);
       expect(entrypoint).toContain('AgentHub - Claude Code and Codex workspace');
     } finally {
       rmSync(envDir, { recursive: true, force: true });

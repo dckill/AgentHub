@@ -70,12 +70,19 @@ Android OTA 发布和设备侧验证流程见 [deployment.md](./deployment.md) �
 | `sources/app/(app)/session/[id].tsx` | 会话详情、消息流、输入框、Git 和工具调用展示。 |
 | `sources/app/(app)/session/[id]/files.tsx` | 会话文件视图。 |
 | `sources/app/(app)/session/[id]/git-log.tsx` | Git 日志和变更详情。 |
+| `sources/app/(app)/session/recent.tsx` | 当前账号最近会话。 |
 | `sources/app/(app)/machines/index.tsx` | 已绑定机器列表。 |
 | `sources/app/(app)/machine/[id].tsx` | 单台机器详情。 |
+| `sources/app/(app)/machine/[id]/files.tsx` | 在线机器目录浏览和文件下载入口。 |
 | `sources/app/(app)/new/index.tsx` | 新建或远程启动会话。 |
 | `sources/app/(app)/artifacts/*` | Artifacts 列表、新建、编辑、详情。 |
 | `sources/app/(app)/settings/*` | 账号、凭据、外观、语言、缩放、用量和实验功能设置。 |
 | `sources/app/(app)/restore/*` | 手动恢复/导入相关流程。 |
+| `sources/app/(app)/transfers.tsx` | 文件下载任务、进度、暂停、重试和本地记录管理。 |
+| `sources/app/(app)/text-selection.tsx` | 选中文本操作和加密外部分享入口。 |
+| `sources/app/(app)/share/[id].tsx` | 公开分享密文的客户端解密页面。 |
+| `sources/app/(app)/server.tsx` | 自定义服务端地址。 |
+| `sources/app/(app)/changelog.tsx` | 版本变更记录。 |
 | `sources/app/(app)/dev/*` | 开发调试页面，仅内部使用。 |
 
 ## 同步层
@@ -88,6 +95,10 @@ Android OTA 发布和设备侧验证流程见 [deployment.md](./deployment.md) �
 - `apiCredentials.ts`、`apiArtifacts.ts`、`apiKv.ts`、`apiUsage.ts`、`apiPush.ts`：对应服务端 API 模块。
 - `encryption/*`：账号、机器、会话和 artifact 的加解密工具。
 - `git-parsers/*`：解析 Git status/diff/branch 输出。
+- `fileTransferStore.ts` / `fileTransferSocket.ts`：机器文件分块下载、续传和本地任务状态。
+- `externalSharesApi.ts` / `publishExternalShare.ts`：加密外部分享的创建、列表、撤销和公开读取。
+
+文件下载的传输边界见 [文件传输](./file-transfers.md)，临时文本分享见 [加密外部分享](./external-sharing.md)。完整页面与能力映射见 [功能与代码映射](./feature-map.md)。
 
 ## 设计系统
 

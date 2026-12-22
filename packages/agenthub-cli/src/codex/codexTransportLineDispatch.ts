@@ -9,7 +9,7 @@ export type CodexTransportLineDispatchOptions = {
     onInvalidJson: (line: string) => void;
     onIgnored: (line: string) => void;
     onStaleResponse: (id: number) => void;
-    onServerRequest: (id: number, method: string, params?: unknown) => Promise<void>;
+    onServerRequest: (id: number | string, method: string, params?: unknown) => Promise<void>;
     onServerRequestError: (error: unknown) => void;
     onNotification: (method: string, params?: unknown) => void;
 };

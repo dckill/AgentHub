@@ -16,7 +16,6 @@ export default function FeaturesSettingsScreen() {
     const [commandPaletteEnabled, setCommandPaletteEnabled] = useLocalSettingMutable('commandPaletteEnabled');
     const [markdownCopyV2, setMarkdownCopyV2] = useLocalSettingMutable('markdownCopyV2');
     const [hideInactiveSessions, setHideInactiveSessions] = useSettingMutable('hideInactiveSessions');
-    const [expResumeSession, setExpResumeSession] = useSettingMutable('expResumeSession');
     const [fileDiffsSidebar, setFileDiffsSidebar] = useSettingMutable('fileDiffsSidebar');
     const supportsFileDiffsSidebar = Platform.OS === 'web' || isRunningOnMac();
 
@@ -24,10 +23,7 @@ export default function FeaturesSettingsScreen() {
         <SettingsPage title={t('settings.featuresTitle')} listStyle={{ paddingTop: 0 }}>
             {/* Interface */}
             {supportsFileDiffsSidebar && (
-                <ItemGroup
-                    title={t('settingsFeatures.interfaceTitle')}
-                    footer={t('settingsFeatures.interfaceFooter')}
-                >
+                <ItemGroup title={t('settingsFeatures.interfaceTitle')} footer={t('settingsFeatures.interfaceFooter')}>
                     <Item
                         title={t('settingsFeatures.fileDiffsSidebar')}
                         titleLines={0}
@@ -47,14 +43,15 @@ export default function FeaturesSettingsScreen() {
             )}
 
             {/* Experimental Features */}
-            <ItemGroup
-                title={t('settingsFeatures.experiments')}
-                footer={t('settingsFeatures.experimentsDescription')}
-            >
+            <ItemGroup title={t('settingsFeatures.experiments')} footer={t('settingsFeatures.experimentsDescription')}>
                 <Item
                     title={t('settingsFeatures.experimentalFeatures')}
                     titleLines={0}
-                    subtitle={experiments ? t('settingsFeatures.experimentalFeaturesEnabled') : t('settingsFeatures.experimentalFeaturesDisabled')}
+                    subtitle={
+                        experiments
+                            ? t('settingsFeatures.experimentalFeaturesEnabled')
+                            : t('settingsFeatures.experimentalFeaturesDisabled')
+                    }
                     subtitleLines={0}
                     icon={<Ionicons name="flask-outline" size={29} color={theme.colors.accent} />}
                     rightElement={
@@ -98,33 +95,22 @@ export default function FeaturesSettingsScreen() {
                     }
                     showChevron={false}
                 />
-                <Item
-                    title={t('settingsFeatures.resumeSessionFeature')}
-                    titleLines={0}
-                    subtitle={t('settingsFeatures.resumeSessionFeatureSubtitle')}
-                    subtitleLines={0}
-                    icon={<Ionicons name="play-circle-outline" size={29} color={theme.colors.accent} />}
-                    rightElement={
-                        <Switch
-                            accessibilityLabel={t('settingsFeatures.resumeSessionFeature')}
-                            value={expResumeSession}
-                            onValueChange={setExpResumeSession}
-                        />
-                    }
-                    showChevron={false}
-                />
             </ItemGroup>
 
             {/* Web-only Features */}
             {Platform.OS === 'web' && (
-                <ItemGroup 
+                <ItemGroup
                     title={t('settingsFeatures.webFeatures')}
                     footer={t('settingsFeatures.webFeaturesDescription')}
                 >
                     <Item
                         title={t('settingsFeatures.enterToSend')}
                         titleLines={0}
-                        subtitle={agentInputEnterToSend ? t('settingsFeatures.enterToSendEnabled') : t('settingsFeatures.enterToSendDisabled')}
+                        subtitle={
+                            agentInputEnterToSend
+                                ? t('settingsFeatures.enterToSendEnabled')
+                                : t('settingsFeatures.enterToSendDisabled')
+                        }
                         subtitleLines={0}
                         icon={<Ionicons name="return-down-forward-outline" size={29} color={theme.colors.accent} />}
                         rightElement={
@@ -139,7 +125,11 @@ export default function FeaturesSettingsScreen() {
                     <Item
                         title={t('settingsFeatures.commandPalette')}
                         titleLines={0}
-                        subtitle={commandPaletteEnabled ? t('settingsFeatures.commandPaletteEnabled') : t('settingsFeatures.commandPaletteDisabled')}
+                        subtitle={
+                            commandPaletteEnabled
+                                ? t('settingsFeatures.commandPaletteEnabled')
+                                : t('settingsFeatures.commandPaletteDisabled')
+                        }
                         subtitleLines={0}
                         icon={<Ionicons name="keypad-outline" size={29} color={theme.colors.accent} />}
                         rightElement={

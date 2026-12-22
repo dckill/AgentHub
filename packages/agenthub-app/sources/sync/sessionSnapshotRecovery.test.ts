@@ -9,7 +9,9 @@ describe('session snapshot decryption recovery', () => {
 
         expect(source).toContain("import { runSessionSnapshotSync } from './sessionSnapshotSyncLifecycle';");
         expect(source).toContain('runSessionSnapshotSync({');
-        expect(source).toMatch(/scheduleRetry:\s*\(\) => this\.sessionsSync\.invalidate\(\)/);
+        expect(source).toMatch(
+            /scheduleRetry:\s*\(\) =>\s*this\.sessionRetry\.schedule[\s\S]*?this\.sessionsSync\.invalidate\(\)/,
+        );
         expect(lifecycle).toMatch(/applySessionSnapshotSync\(\{\s*snapshot:/);
         expect(lifecycle).toMatch(/appliedSnapshot\.reconciledSessions/);
     });

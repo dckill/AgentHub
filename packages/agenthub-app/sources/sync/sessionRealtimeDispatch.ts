@@ -1,17 +1,8 @@
 import type { ApiUpdate, ApiUpdateContainer } from './apiTypes';
 import type { Session } from './storageTypes';
-import {
-    handleNewSessionRealtimeUpdate,
-    type NewSessionRealtimeHandlerParams,
-} from './newSessionRealtimeHandler';
-import {
-    handleDeleteSessionRealtime,
-    type DeleteSessionRealtimeHandlerParams,
-} from './deleteSessionRealtimeHandler';
-import {
-    handleUpdateSessionRealtime,
-    type UpdateSessionRealtimeHandlerParams,
-} from './updateSessionRealtimeHandler';
+import { handleNewSessionRealtimeUpdate, type NewSessionRealtimeHandlerParams } from './newSessionRealtimeHandler';
+import { handleDeleteSessionRealtime, type DeleteSessionRealtimeHandlerParams } from './deleteSessionRealtimeHandler';
+import { handleUpdateSessionRealtime, type UpdateSessionRealtimeHandlerParams } from './updateSessionRealtimeHandler';
 
 type NewSessionUpdate = Extract<ApiUpdate, { t: 'new-session' }>;
 type DeleteSessionUpdate = Extract<ApiUpdate, { t: 'delete-session' }>;
@@ -20,9 +11,7 @@ type UpdateSessionUpdate = Extract<ApiUpdate, { t: 'update-session' }>;
 export type SessionRealtimeDispatchContext = {
     getSession: (sessionId: string) => Session | undefined;
     ensureSessionLoaded: (sessionId: string) => Promise<unknown>;
-    getSessionEncryption: (
-        sessionId: string,
-    ) => UpdateSessionRealtimeHandlerParams['encryption'];
+    getSessionEncryption: (sessionId: string) => UpdateSessionRealtimeHandlerParams['encryption'];
     assertCurrent: NewSessionRealtimeHandlerParams['assertCurrent'];
     refreshMissingSession: UpdateSessionRealtimeHandlerParams['refreshMissingSession'];
     invalidateSessions: UpdateSessionRealtimeHandlerParams['invalidateSessions'];
@@ -83,6 +72,7 @@ export async function dispatchSessionRealtimeUpdate(
         const handler = params.handleUpdateSession ?? handleUpdateSessionRealtime;
         await handler({
             session,
+            getCurrentSession: () => params.getSession(update.id),
             encryption: session ? params.getSessionEncryption(update.id) : null,
             update,
             seq: envelope.seq,

@@ -2,6 +2,7 @@ import { machineReadFile, sessionReadFile } from '@/sync/ops';
 import type { SessionReadFileResponse } from '@/sync/ops';
 import {
     LARGE_FILE_CONFIRMATION_BYTES,
+    MAX_CONFIRMED_FILE_LOAD_BYTES,
     buildBase64DataUri,
     classifyFilePreview,
     getConfirmedFileReadLimit,
@@ -79,6 +80,10 @@ export async function loadFilePreviewContent({
     confirmLargeFile?: ConfirmLargeFile;
     signal?: AbortSignal;
 }): Promise<LoadedFilePreview> {
+    const checkCancelled = () => {
+        if (signal?.aborted) throw new DOMException('File preview cancelled', 'AbortError');
+    };
+    checkCancelled();
     const preview = classifyFilePreview(filePath);
 
     if (preview.kind === 'binary') {
@@ -109,19 +114,19 @@ export async function loadFilePreviewContent({
     let shellSkippedLargeFile = false;
     try {
         response = await readPreviewFile(LARGE_FILE_CONFIRMATION_BYTES);
-    } catch (readError) {
-        if (source.kind !== 'session' || !isBase64Preview(preview)) {
-            throw readError;
-        }
-        const shellResult = await readSessionBase64ViaShellWithLargeFileCheck(source, filePath, fileName, confirmLargeFile);
-        response = shellResult.response;
-        shellSkippedLargeFile = shellResult.skippedLargeFile;
+    } catch (error) {
+        checkCancelled();
+        if (!(error instanceof Error) || !/method not found|unknown method|unsupported method/i.test(error.message)) throw error;
+        response = { success: false, error: error.message };
     }
-
-    if (source.kind === 'session' && (!response.success || typeof response.content !== 'string') && isBase64Preview(preview)) {
-        const shellResult = await readSessionBase64ViaShellWithLargeFileCheck(source, filePath, fileName, confirmLargeFile);
-        response = shellResult.response;
-        shellSkippedLargeFile = shellResult.skippedLargeFile;
+    checkCancelled();
+    // Only older daemons missing readFile may need the compatibility path.
+    if (source.kind === 'session' && !response.success && isBase64Preview(preview)
+        && /method not found|unknown method|unsupported method/i.test(response.error ?? '')) {
+        const fallback = await readSessionBase64ViaShellWithLargeFileCheck(source, filePath, fileName, confirmLargeFile, signal);
+        checkCancelled();
+        response = fallback.response;
+        shellSkippedLargeFile = fallback.skippedLargeFile;
     }
 
     if (isBase64Preview(preview) && shellSkippedLargeFile) {
@@ -137,14 +142,17 @@ export async function loadFilePreviewContent({
     }
 
     let userSkippedFullLoad = false;
-    if (response.success && shouldConfirmLargeFile(response)) {
+    if (response.success && shouldConfirmLargeFile(response) && response.truncated !== false) {
         const size = response.totalSize ? formatFileSize(response.totalSize) : formatFileSize(LARGE_FILE_CONFIRMATION_BYTES);
         const confirmed = confirmLargeFile
             ? await confirmLargeFile({ fileName, size, totalSize: response.totalSize })
             : false;
 
+        checkCancelled();
         if (confirmed) {
-            response = await readPreviewFile(getConfirmedFileReadLimit(response.totalSize));
+            response = await readSessionFileBase64ContentInChunks(source.id, filePath,
+                getConfirmedFileReadLimit(response.totalSize), source.kind === 'machine' ? machineReadFile : sessionReadFile, signal);
+            checkCancelled();
         } else {
             userSkippedFullLoad = true;
         }
@@ -213,9 +221,12 @@ async function readSessionBase64ViaShellWithLargeFileCheck(
     filePath: string,
     fileName: string,
     confirmLargeFile?: ConfirmLargeFile,
+    signal?: AbortSignal,
 ): Promise<ShellBase64ReadResult> {
     const fallbackTotalSize = await getSessionFileByteSizeViaShell(source.id, filePath, source.cwd ?? null);
-    if (fallbackTotalSize != null && fallbackTotalSize > LARGE_FILE_CONFIRMATION_BYTES) {
+    if (signal?.aborted) throw new DOMException('File preview cancelled', 'AbortError');
+    if (fallbackTotalSize === null || fallbackTotalSize > MAX_CONFIRMED_FILE_LOAD_BYTES) throw new Error('File size unavailable or too large');
+    if (fallbackTotalSize > LARGE_FILE_CONFIRMATION_BYTES) {
         const confirmed = confirmLargeFile
             ? await confirmLargeFile({ fileName, size: formatFileSize(fallbackTotalSize), totalSize: fallbackTotalSize })
             : false;
@@ -232,11 +243,12 @@ async function readSessionBase64ViaShellWithLargeFileCheck(
         }
     }
 
+    if (signal?.aborted) throw new DOMException('File preview cancelled', 'AbortError');
     const fallbackContent = await readSessionFileBase64ContentViaShell(source.id, filePath, source.cwd ?? null);
     return {
         response: {
             success: true,
-            content: fallbackContent,
+            content: fallbackContent.replace(/\s/g, ''),
             totalSize: fallbackTotalSize ?? undefined,
             truncated: false,
         },

@@ -8,3 +8,8 @@ export function getDaemonBundleReplacementRestartMode(
     }
     return 'self-spawn';
 }
+
+/** A regular user stop must stay stopped under Restart=on-failure. */
+export function daemonExitCode(reason: 'agenthub-app' | 'agenthub-cli' | 'os-signal' | 'exception') {
+    return reason === 'exception' ? 1 : 0;
+}

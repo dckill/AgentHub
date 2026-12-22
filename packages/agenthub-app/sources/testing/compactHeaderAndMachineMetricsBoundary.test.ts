@@ -14,12 +14,13 @@ describe('compact navigation and machine metrics boundary', () => {
         expect(header).not.toContain('mobileTitle:');
     });
 
-    it('does not add a decorative settings banner above actual settings', () => {
+    it('keeps the themed settings banner above the settings groups', () => {
         const settings = source('components/SettingsView.tsx');
 
-        expect(settings).not.toContain('function SettingsHeader');
-        expect(settings).not.toContain('<SettingsHeader />');
-        expect(settings).not.toContain('agenthub-settings-banner');
+        expect(settings).toContain('function SettingsHeader');
+        expect(settings).toContain('<SettingsHeader />');
+        expect(settings).toContain('agenthub-settings-banner-light.png');
+        expect(settings).toContain('agenthub-settings-banner-dark.png');
     });
 
     it('polls machine metrics only from the machine detail surface', () => {

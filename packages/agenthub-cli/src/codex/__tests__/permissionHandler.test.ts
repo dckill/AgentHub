@@ -170,3 +170,25 @@ describe('CodexPermissionHandler', () => {
         expect(result).toEqual({ decision: 'approved' });
     });
 });
+
+it('routes Codex questions through the answer form and keeps duplicate prompts distinct', async () => {
+    const { session, getState } = createSessionMock();
+    const handler = new CodexPermissionHandler(session as any);
+    const pending = handler.requestUserInput('q1', [
+        { id: 'a', question: 'Which?', header: 'A', options: [{ label: 'one', description: '' }] },
+        { id: 'b', question: 'Which?', header: 'B', options: null },
+    ]);
+    expect(getState().requests.q1.tool).toBe('AskUserQuestion');
+    const respond = session.rpcHandlerManager.registerHandler.mock.calls[0][1];
+    await respond({ id: 'q1', approved: true, updatedInput: { answers: { a: 'one', b: 'typed' } } });
+    await expect(pending).resolves.toEqual({ answers: { a: { answers: ['one'] }, b: { answers: ['typed'] } } });
+    expect(getState().requests).toEqual({});
+});
+
+it('cancels pending Codex questions with the same lifecycle as other approvals', async () => {
+    const { session } = createSessionMock();
+    const handler = new CodexPermissionHandler(session as any);
+    const pending = handler.requestUserInput('input:2', [{ id: 'x', question: 'Answer', header: 'X' }]);
+    handler.abortAll();
+    await expect(pending).resolves.toEqual({ answers: {} });
+});

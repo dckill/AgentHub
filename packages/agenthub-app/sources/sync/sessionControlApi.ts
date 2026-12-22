@@ -27,8 +27,8 @@ export async function claimSessionControl(sessionId: string): Promise<SessionCon
     return parseResponse(await apiSocket.emitWithAck('session-control-claim', request));
 }
 
-export async function releaseSessionControl(sessionId: string): Promise<SessionControlResponse> {
-    const request = SessionControlReleaseRequestSchema.parse({ sessionId, deviceId: getOrCreateDeviceId() });
+export async function releaseSessionControl(sessionId: string, expectedEpoch?: number): Promise<SessionControlResponse> {
+    const request = SessionControlReleaseRequestSchema.parse({ sessionId, deviceId: getOrCreateDeviceId(), expectedEpoch });
     return parseResponse(await apiSocket.emitWithAck('session-control-release', request));
 }
 

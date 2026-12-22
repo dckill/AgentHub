@@ -1,5 +1,6 @@
+import { desktopScope, type DiscoveryOptions } from '../native/desktopSessions';
 import { createReadStream } from 'node:fs';
-import { mkdir, readdir, stat } from 'node:fs/promises';
+import { readdir, stat } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -99,7 +100,10 @@ function titleFromClaudeEvent(event: Record<string, unknown>): string | null {
     return textFromClaudeContent((message as Record<string, unknown>).content);
 }
 
-async function scanClaudeSessionFile(filePath: string): Promise<ClaudeSessionScanResult> {
+const scanCache = new Map<string, { stamp: string; result: ClaudeSessionScanResult }>();
+async function scanClaudeSessionFile(filePath: string, stamp: string): Promise<ClaudeSessionScanResult> {
+    const cached = scanCache.get(filePath);
+    if (cached?.stamp === stamp) return cached.result;
     const result: ClaudeSessionScanResult = {
         cwd: null,
         title: null,
@@ -152,25 +156,31 @@ async function scanClaudeSessionFile(filePath: string): Promise<ClaudeSessionSca
         }
     } catch (error) {
         logger.debug('[API MACHINE] Failed to scan Claude official session file', { filePath, error });
+        throw error;
     }
 
+    if (result.title) result.title = result.title.slice(0, 320);
+    if (result.preview) result.preview = result.preview.slice(0, 512);
+    if (scanCache.size >= 512) scanCache.delete(scanCache.keys().next().value!);
+    scanCache.set(filePath, { stamp, result });
     return result;
 }
 
 export async function listOfficialClaudeSessionsForMachine(
     machineId: string,
     ignoredIds: Set<string>,
+    options: DiscoveryOptions = {},
 ): Promise<OfficialClaudeSession[]> {
     const projectsRoot = join(claudeConfigDir(), 'projects');
     const sessions: OfficialClaudeSession[] = [];
 
     let projectDirs: string[];
     try {
-        await mkdir(projectsRoot, { recursive: true });
         const entries = await readdir(projectsRoot, { withFileTypes: true });
         projectDirs = entries.filter((entry) => entry.isDirectory()).map((entry) => join(projectsRoot, entry.name));
     } catch (error) {
         logger.debug('[API MACHINE] Failed to list Claude projects root', { projectsRoot, error });
+        if (options.strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
         return [];
     }
 
@@ -178,7 +188,8 @@ export async function listOfficialClaudeSessionsForMachine(
         let entries;
         try {
             entries = await readdir(projectDir, { withFileTypes: true });
-        } catch {
+        } catch (error) {
+            if (options.strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
             continue;
         }
 
@@ -188,7 +199,7 @@ export async function listOfficialClaudeSessionsForMachine(
             }
 
             const id = basename(entry.name, '.jsonl');
-            if (!UUID_RE.test(id) || ignoredIds.has(`claude:${id}`) || ignoredIds.has(id)) {
+            if ((options.id && id !== options.id) || !UUID_RE.test(id) || ignoredIds.has(`claude:${id}`)) {
                 continue;
             }
 
@@ -196,15 +207,18 @@ export async function listOfficialClaudeSessionsForMachine(
             let fileStat: Awaited<ReturnType<typeof stat>>;
             try {
                 fileStat = await stat(filePath);
-            } catch {
+            } catch (error) {
+                if (options.strict && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
                 continue;
             }
 
-            const scanned = await scanClaudeSessionFile(filePath);
-            if (!scanned.cwd) {
+            const stamp = [fileStat.ino, fileStat.size, fileStat.mtimeMs, fileStat.ctimeMs].join('-');
+            const scanned = await scanClaudeSessionFile(filePath, stamp);
+            if (!scanned.cwd || !desktopScope(options.paths, scanned.cwd)) {
                 continue;
             }
 
+            options.found?.(filePath, projectsRoot);
             const fallbackTitle = normalizeText(basename(scanned.cwd)) ?? id;
             sessions.push({
                 id,
@@ -222,5 +236,5 @@ export async function listOfficialClaudeSessionsForMachine(
     }
 
     sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-    return sessions.slice(0, 200);
+    return options.paths?.length ? sessions : sessions.slice(0, 200);
 }

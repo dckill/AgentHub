@@ -28,5 +28,6 @@ export async function validateSocketScope(input: SocketScopeInput): Promise<bool
         return Boolean(machine);
     }
 
-    return input.clientType !== 'session-scoped' && input.clientType !== 'machine-scoped';
+    // The handshake is untrusted at runtime, regardless of its TypeScript cast.
+    return input.clientType === undefined || input.clientType === 'user-scoped';
 }

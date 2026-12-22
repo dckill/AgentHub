@@ -35,7 +35,7 @@ export function classifyCodexApprovalRequest(method: string): CodexApprovalKind 
 export function normalizeCodexApprovalRequest(
     method: string,
     params: any,
-    id: number,
+    id: number | string,
     rawFileChangesByItemId?: ReadonlyMap<string, Record<string, unknown>>,
 ): CodexApprovalRequest | null {
     const kind = classifyCodexApprovalRequest(method);

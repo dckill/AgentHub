@@ -38,13 +38,14 @@ describe('production Router boundary', () => {
 
         expect(metroConfig).toContain("moduleName === 'expo-router/_ctx'");
         expect(metroConfig).toContain('shouldUseProductionRouterContext(process.env.APP_ENV)');
+        expect(metroConfig).toContain('previewRouterContext.js');
         expect(productionContext).toMatch(/require\.context\(\s*['"]\.\.\/app['"]/);
         expect(productionContext).toContain('(?!.*\\/dev\\/)');
     });
 
     it('does not register excluded dev screens in production layouts', () => {
         const appLayout = readFileSync(resolve(appRoot, '(app)/_layout.tsx'), 'utf8');
-        expect(appLayout).toContain('{exposeDevRoutes && <DevRouteScreens />}');
+        expect(appLayout).toContain('{exposeDevRoutes && DevRouteScreens()}');
         expect(appLayout).toContain('process.env.EXPO_PUBLIC_AGENTHUB_APP_VARIANT');
         expect(appLayout).toContain("const exposeDevRoutes = __DEV__ || process.env.EXPO_PUBLIC_AGENTHUB_APP_VARIANT === 'preview';");
         expect(appLayout).toContain('isPreviewDevRoute(appVariant, segments)');

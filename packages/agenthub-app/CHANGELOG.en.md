@@ -1,5 +1,129 @@
 # Changelog
 
+## Version 34 - 2026-12-21
+
+Keep your session list tidy and continue from saved messages.
+
+- Check inactive, empty archives after 24 hours and keep sessions with thread IDs or local drafts
+- When a thread ID is missing, review recent messages in a new draft before sending
+
+## Version 33 - 2026-12-21
+
+Desktop session previews now render Markdown.
+
+- Read headings, tables, lists, bold text and code blocks in Codex and Claude Code history
+- See the Codex session name in the preview header
+
+## Version 32 - 2026-12-20
+
+See changed files sooner and review your settings before taking over a desktop session.
+
+- Load Git patches and source on demand, with compression for file lists and text previews
+- Choose permissions, model and reasoning effort before takeover and keep them after sending
+- Group Codex and Claude Code runtime details and fix duplicate Claude Code messages
+- Keep bottom inputs above the keyboard and preserve your place when returning to lists
+
+## Version 31 - 2026-12-20
+
+Return from a file preview and keep browsing where you left off.
+
+- Keep your scroll position, search text and expanded folders in session and device file lists
+- Use the same compact Markdown controls in the file browser and Git viewer, with file size next to the name
+- Find the New Session button on the dashboard by its new chat bubble icon
+
+## Version 30 - 2026-12-20
+
+Chat menus are easier to read, and the dashboard’s New Session button matches the active navigation tab.
+
+- Replace the dark gradient in the @ and slash menus with solid backgrounds and inset dividers
+- Highlight selected settings with borders, bold text and amber indicators while keeping inline selection
+- Add an amber gradient and layered highlights to New Session on phones and tablets
+
+## Version 29 - 2026-12-20
+
+Resume sessions, browse project files and preview your photos from the message you sent.
+
+- Enjoy consistent header and footer textures across all three tabs and choose from 428 folder symbols
+- Use single-row session options and transfer filters, more compact Git controls and updated list spacing
+- Resume supported sessions on the original device and see desktop titles drawn from recent prompts
+- Browse project files on an online device without resuming the session
+- Spot your messages more easily and tap image references inside the bubble to preview them
+
+## Version 28 - 2026-12-20
+
+Pick session options directly and check for CLI updates separately from installing them.
+
+- Choose the agent, model, reasoning effort or permission mode from a list, including shortcuts in collapsed settings
+- Switch between full-width groups in a light or dark session settings panel without a dark strip at the bottom
+- Review the current and target CLI versions together and confirm before upgrading
+- Clear stale update notices when checks fail or the daemon restarts
+
+## Version 27 - 2026-12-20
+
+AgentHub conversations stay under their original project when a session ends or a device goes offline.
+
+- A clock marks inactive sessions. Conversations you archive remain available from the project menu
+- Fixed blank conversations when reopening older messages after the local cache was cleared
+- Prevented stale updates from hiding resumed sessions and restored history when returning to a conversation
+
+## Version 26 - 2026-12-20
+
+Preview desktop conversations on supported devices and take over when you send your first message.
+
+- Read recent Codex and Claude Code messages without starting an agent
+- Resume the original session when possible and avoid duplicate takeovers after a disconnect
+- Refresh the preview before sending if the desktop history has changed. Older daemons retain the original takeover action
+
+## Version 25 - 2026-12-20
+
+Project headings stand out and AgentHub sessions appear directly underneath.
+
+- Tap the computer icon and count to browse desktop sessions, then select a session to take over
+- Projects with active sessions come first and desktop activity no longer reshuffles them
+- Fixed duplicate counts, hidden sessions reappearing and blank screens after unsuccessful takeovers
+
+## Version 24 - 2026-12-15
+
+Each project now shares a card with its sessions. A tinted section separates desktop sessions from regular ones.
+
+- Browse wider cards with less space below search and subtle textures in the light and dark navigation bars
+- Tap a project folder to choose its color and symbol. The symbol color adjusts automatically, and renaming a project preserves its icon
+- Collapse devices while searching or filtering for replies. Clearing the filter restores the previous layout
+
+## Version 23 - 2026-12-14
+
+Check what your agent is doing and choose which messages to keep when you fork a session.
+
+- See the current model, queued messages and pending approvals, with separate indicators for accepted requests and completed tasks
+- Fork from a prompt alone or include the response and tool history from that turn
+- Keep sessions in sync when switching devices or reconnecting over a weak network
+
+## Version 22 - 2026-12-14
+
+On Android, a brief message now confirms a device rename without requiring another tap.
+
+- Open a single rename prompt even after repeated taps to prevent duplicate submissions
+- Combine identical notices and wait until you finish typing before showing the next dialog
+- Reduce flicker when the keyboard closes and finish pending requests when you cancel with Back
+
+## Version 21 - 2026-12-14
+
+Codex previews stay in the takeover list until the session is claimed.
+
+- Check the device connection before starting a session and flag unconfirmed requests
+- Retry uploads during attachment inventory checks and resend failed images separately
+- Refresh the available CLI version before confirming an upgrade
+
+## Version 20 - 2026-12-12
+
+View images in chat and expand one progress card to inspect tool calls.
+
+- Open attachments, project images and image links in full screen and retry failed previews
+- Keep replies and task lists visible and improve branch selection and numbered list alignment
+- Search and pin sessions, filter pending replies and trace branches and side chats
+- Preserve drafts when switching sessions and inspect, retry or discard queued messages
+- Prevent stale previews when changing machines or files and improve reconnect handling
+
 ## Version 19 - 2026-07-18
 
 AgentHub completes a full-stack security and reliability hardening pass and aligns the active product scope around Claude Code and Codex, making the self-hosted remote workspace safer and more dependable for long-running work.

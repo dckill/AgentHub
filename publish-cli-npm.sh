@@ -11,15 +11,16 @@ readonly NPM_FETCH_TIMEOUT_MS="${NPM_FETCH_TIMEOUT_MS:-1800000}"
 readonly VERIFY_ATTEMPTS="${VERIFY_ATTEMPTS:-12}"
 readonly VERIFY_DELAY_SECONDS="${VERIFY_DELAY_SECONDS:-5}"
 
+DIST_TAG=latest
 DRY_RUN=false
 SKIP_TESTS=false
 DAEMON_WAS_ACTIVE=false
 
 usage() {
   cat <<'EOF'
-用法：./publish-cli-npm.sh [--dry-run] [--skip-tests]
+用法：./publish-cli-npm.sh [--tag=latest|beta] [--dry-run] [--skip-tests]
 
-发布 packages/agenthub-cli 到 npm，并验证当前版本已成为 latest。
+发布 packages/agenthub-cli 到 npm，并验证当前版本对应目标 dist-tag。
 大包上传的 fetch timeout 默认提高到 30 分钟，可通过 NPM_FETCH_TIMEOUT_MS 调整。
 
 凭据读取顺序：
@@ -81,17 +82,17 @@ verify_latest() {
   local attempt latest=""
 
   for ((attempt = 1; attempt <= VERIFY_ATTEMPTS; attempt += 1)); do
-    latest="$(npm_registry view "${package_name}" dist-tags.latest 2>/dev/null || true)"
+    latest="$(npm_registry view "${package_name}" dist-tags."${DIST_TAG}" 2>/dev/null || true)"
     if [[ "${latest}" == "${package_version}" ]] && \
        [[ "$(published_version "${package_name}" "${package_version}")" == "${package_version}" ]]; then
-      log "npm 校验通过：${package_name}@${package_version}（latest）"
+      log "npm 校验通过：${package_name}@${package_version}（${DIST_TAG}）"
       return 0
     fi
     log "等待 npm 元数据同步（${attempt}/${VERIFY_ATTEMPTS}，当前 latest=${latest:-不可见}）"
     sleep "${VERIFY_DELAY_SECONDS}"
   done
 
-  fail "发布命令已结束，但 npm latest 尚未指向 ${package_name}@${package_version}"
+  fail "发布命令已结束，但 npm ${DIST_TAG} 尚未指向 ${package_name}@${package_version}"
 }
 
 record_process_state() {
@@ -121,6 +122,7 @@ restore_daemon() {
 
 for argument in "$@"; do
   case "${argument}" in
+    --tag=latest|--tag=beta) DIST_TAG="${argument#*=}" ;;
     --dry-run) DRY_RUN=true ;;
     --skip-tests) SKIP_TESTS=true ;;
     -h|--help) usage; exit 0 ;;
@@ -136,6 +138,11 @@ done
 
 readonly PACKAGE_NAME="$(read_package_field name)"
 readonly PACKAGE_VERSION="$(read_package_field version)"
+if [[ "${PACKAGE_VERSION%%+*}" == *-* ]]; then
+  [[ "$DIST_TAG" == beta ]] || fail "预发布版本必须显式指定 --tag=beta"
+else
+  [[ "$DIST_TAG" == latest ]] || fail "beta 通道需要预发布版本"
+fi
 
 load_npm_token
 NPM_ACCOUNT="$(npm_registry whoami 2>/dev/null)" || fail 'npm Token 无效或无权访问 registry'
@@ -171,7 +178,7 @@ for ((attempt = 1; attempt <= MAX_PUBLISH_ATTEMPTS; attempt += 1)); do
   if (
     cd "${CLI_DIRECTORY}"
     npm_config_fetch_timeout="${NPM_FETCH_TIMEOUT_MS}" run_pnpm publish \
-      --registry "${REGISTRY_URL}" --tag latest --access public \
+      --registry "${REGISTRY_URL}" --tag "${DIST_TAG}" --access public \
       --no-git-checks --ignore-scripts
   ); then
     break

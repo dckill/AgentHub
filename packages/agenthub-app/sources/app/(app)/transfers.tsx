@@ -134,10 +134,12 @@ async function openLocalFile(task: FileTransferTask, isCurrent: () => boolean = 
             if (!isCurrent()) {
                 return;
             }
-            await startAndroidIntentSequence(buildAndroidFileOpenIntents({
-                fileName: task.fileName,
-                uri: openUri,
-            }));
+            await startAndroidIntentSequence(
+                buildAndroidFileOpenIntents({
+                    fileName: task.fileName,
+                    uri: openUri,
+                }),
+            );
             return;
         }
         await Linking.openURL(task.localUri);
@@ -145,7 +147,10 @@ async function openLocalFile(task: FileTransferTask, isCurrent: () => boolean = 
         if (!isCurrent()) {
             return;
         }
-        Modal.alert(t('transferManager.cannotOpenFile'), error instanceof Error ? error.message : t('transferManager.unknownError'));
+        Modal.alert(
+            t('transferManager.cannotOpenFile'),
+            error instanceof Error ? error.message : t('transferManager.unknownError'),
+        );
     }
 }
 
@@ -161,10 +166,7 @@ async function openDirectory(directoryUri: string | undefined, isCurrent: () => 
         if (Platform.OS === 'android') {
             const plan = buildAndroidDirectoryOpenPlan(directoryUri);
             if (plan.kind === 'unsupported-file-directory') {
-                Modal.alert(
-                    t('transferManager.cannotOpenDirectory'),
-                    t('transferManager.privateDirectoryUnsupported'),
-                );
+                Modal.alert(t('transferManager.cannotOpenDirectory'), t('transferManager.privateDirectoryUnsupported'));
                 return;
             }
             await startAndroidIntentSequence(plan.intents);
@@ -175,7 +177,10 @@ async function openDirectory(directoryUri: string | undefined, isCurrent: () => 
         if (!isCurrent()) {
             return;
         }
-        Modal.alert(t('transferManager.cannotOpenDirectory'), error instanceof Error ? error.message : t('transferManager.noDirectoryHandler'));
+        Modal.alert(
+            t('transferManager.cannotOpenDirectory'),
+            error instanceof Error ? error.message : t('transferManager.noDirectoryHandler'),
+        );
     }
 }
 
@@ -243,26 +248,55 @@ function TransferTaskRow({
     const taskAccessibilityLabel = [task.fileName, status, machineName, task.remotePath, localizedError]
         .filter((value): value is string => Boolean(value))
         .join(', ');
-    const statusColor = task.status === 'failed'
-        ? theme.colors.status.error
-        : task.status === 'completed'
-            ? theme.colors.success
-            : task.status === 'downloading' || task.status === 'queued'
+    const statusColor =
+        task.status === 'failed'
+            ? theme.colors.status.error
+            : task.status === 'completed'
+              ? theme.colors.success
+              : task.status === 'downloading' || task.status === 'queued'
                 ? theme.colors.accent
                 : theme.colors.textSecondary;
 
     const action = (() => {
         if (task.status === 'downloading' || task.status === 'queued') {
-            return <IconButton name="pause-outline" accessibilityLabel={t('transferManager.pauseDownload')} color={theme.colors.textSecondary} onPress={onPause} />;
+            return (
+                <IconButton
+                    name="pause-outline"
+                    accessibilityLabel={t('transferManager.pauseDownload')}
+                    color={theme.colors.textSecondary}
+                    onPress={onPause}
+                />
+            );
         }
         if (task.status === 'failed') {
-            return <IconButton name="refresh-outline" accessibilityLabel={t('common.retry')} color={theme.colors.accent} onPress={onResume} />;
+            return (
+                <IconButton
+                    name="refresh-outline"
+                    accessibilityLabel={t('common.retry')}
+                    color={theme.colors.accent}
+                    onPress={onResume}
+                />
+            );
         }
         if (task.status === 'paused') {
-            return <IconButton name="play-outline" accessibilityLabel={t('transferManager.resumeDownload')} color={theme.colors.accent} onPress={onResume} />;
+            return (
+                <IconButton
+                    name="play-outline"
+                    accessibilityLabel={t('transferManager.resumeDownload')}
+                    color={theme.colors.accent}
+                    onPress={onResume}
+                />
+            );
         }
         if (task.status === 'completed') {
-            return <IconButton name="open-outline" accessibilityLabel={t('transferManager.openFile')} color={theme.colors.accent} onPress={onOpenFile} />;
+            return (
+                <IconButton
+                    name="open-outline"
+                    accessibilityLabel={t('transferManager.openFile')}
+                    color={theme.colors.accent}
+                    onPress={onOpenFile}
+                />
+            );
         }
         return null;
     })();
@@ -282,53 +316,85 @@ function TransferTaskRow({
                     },
                 ]}
             >
-                <View style={[styles.taskIcon, { width: s(32), height: s(32), borderRadius: s(8), backgroundColor: `${statusColor}18` }]}>
+                <View
+                    style={[
+                        styles.taskIcon,
+                        { width: s(32), height: s(32), borderRadius: s(8), backgroundColor: `${statusColor}18` },
+                    ]}
+                >
                     <Ionicons name="document-outline" size={s(18)} color={statusColor} />
                 </View>
                 <View style={styles.taskBody}>
-                <View style={styles.taskTitleRow}>
-                    <Text style={[styles.taskTitle, { fontSize: s(15), lineHeight: s(20), color: theme.colors.text }]} numberOfLines={1}>
-                        {task.fileName}
-                    </Text>
-                    <Text style={[styles.taskStatus, { fontSize: s(12), color: statusColor }]} numberOfLines={1}>
-                        {status}
-                    </Text>
-                </View>
-                <Text style={[styles.taskSubtitle, { fontSize: s(12), lineHeight: s(17), color: theme.colors.textSecondary }]} numberOfLines={1}>
-                    {machineName} · {task.remotePath}
-                </Text>
-                <View
-                    accessibilityLabel={t('transferManager.progress')}
-                    accessibilityRole="progressbar"
-                    accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
-                    aria-valuemax={100}
-                    aria-valuemin={0}
-                    aria-valuenow={progressPercent}
-                    style={[styles.progressTrack, { height: s(4), borderRadius: s(2), backgroundColor: theme.colors.divider }]}
-                >
-                    <View style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: statusColor }]} />
-                </View>
-                {task.status === 'failed' && localizedError ? (
+                    <View style={styles.taskTitleRow}>
+                        <Text
+                            style={[styles.taskTitle, { fontSize: s(15), lineHeight: s(20), color: theme.colors.text }]}
+                            numberOfLines={1}
+                        >
+                            {task.fileName}
+                        </Text>
+                        <Text style={[styles.taskStatus, { fontSize: s(12), color: statusColor }]} numberOfLines={1}>
+                            {status}
+                        </Text>
+                    </View>
                     <Text
-                        accessibilityLiveRegion="polite"
-                        style={[styles.taskMeta, { fontSize: s(11), color: theme.colors.status.error }]}
-                        numberOfLines={2}
+                        style={[
+                            styles.taskSubtitle,
+                            { fontSize: s(12), lineHeight: s(17), color: theme.colors.textSecondary },
+                        ]}
+                        numberOfLines={1}
                     >
-                        {localizedError}
+                        {machineName} · {task.remotePath}
                     </Text>
-                ) : (
-                    <Text style={[styles.taskMeta, { fontSize: s(11), color: theme.colors.textSecondary }]} numberOfLines={1}>
-                        {formatTransferBytes(task.downloadedBytes)} / {formatTransferBytes(task.totalBytes)}
-                    </Text>
-                )}
+                    <View
+                        accessibilityLabel={t('transferManager.progress')}
+                        accessibilityRole="progressbar"
+                        accessibilityValue={{ min: 0, max: 100, now: progressPercent }}
+                        aria-valuemax={100}
+                        aria-valuemin={0}
+                        aria-valuenow={progressPercent}
+                        style={[
+                            styles.progressTrack,
+                            { height: s(4), borderRadius: s(2), backgroundColor: theme.colors.divider },
+                        ]}
+                    >
+                        <View
+                            style={[styles.progressFill, { width: `${progress * 100}%`, backgroundColor: statusColor }]}
+                        />
+                    </View>
+                    {task.status === 'failed' && localizedError ? (
+                        <Text
+                            accessibilityLiveRegion="polite"
+                            style={[styles.taskMeta, { fontSize: s(11), color: theme.colors.status.error }]}
+                            numberOfLines={2}
+                        >
+                            {localizedError}
+                        </Text>
+                    ) : (
+                        <Text
+                            style={[styles.taskMeta, { fontSize: s(11), color: theme.colors.textSecondary }]}
+                            numberOfLines={1}
+                        >
+                            {formatTransferBytes(task.downloadedBytes)} / {formatTransferBytes(task.totalBytes)}
+                        </Text>
+                    )}
                 </View>
             </Pressable>
             <View style={[styles.taskActions, { gap: s(6), paddingRight: s(8) }]}>
                 {action}
-                {(task.status === 'downloading' || task.status === 'queued' || task.status === 'paused') ? (
-                    <IconButton name="close-circle-outline" accessibilityLabel={t('transferManager.cancelDownload')} color={theme.colors.status.error} onPress={onCancel} />
+                {task.status === 'downloading' || task.status === 'queued' || task.status === 'paused' ? (
+                    <IconButton
+                        name="close-circle-outline"
+                        accessibilityLabel={t('transferManager.cancelDownload')}
+                        color={theme.colors.status.error}
+                        onPress={onCancel}
+                    />
                 ) : (
-                    <IconButton name="trash-outline" accessibilityLabel={t('transferManager.removeTransfer')} color={theme.colors.textSecondary} onPress={onRemove} />
+                    <IconButton
+                        name="trash-outline"
+                        accessibilityLabel={t('transferManager.removeTransfer')}
+                        color={theme.colors.textSecondary}
+                        onPress={onRemove}
+                    />
                 )}
             </View>
             {showDivider && <View style={[styles.divider, { left: s(64), backgroundColor: theme.colors.divider }]} />}
@@ -381,11 +447,14 @@ function RemoveTransferModal({
     const canDeleteLocalFile = Boolean(task.localUri);
     const resolvedRef = React.useRef(false);
 
-    const resolveAndClose = React.useCallback((decision: RemoveTransferDecision) => {
-        resolvedRef.current = true;
-        onResolve(decision);
-        onClose();
-    }, [onClose, onResolve]);
+    const resolveAndClose = React.useCallback(
+        (decision: RemoveTransferDecision) => {
+            resolvedRef.current = true;
+            onResolve(decision);
+            onClose();
+        },
+        [onClose, onResolve],
+    );
 
     React.useEffect(() => {
         return () => {
@@ -408,7 +477,11 @@ function RemoveTransferModal({
                         onPress={() => resolveAndClose({ confirmed: false, deleteLocalFile: false })}
                     />
                     <GlassButton
-                        title={deleteLocalFile ? t('transferManager.deleteRecordAndFile') : t('transferManager.deleteRecord')}
+                        title={
+                            deleteLocalFile
+                                ? t('transferManager.deleteRecordAndFile')
+                                : t('transferManager.deleteRecord')
+                        }
                         variant="danger"
                         style={styles.removeModalFooterButton}
                         onPress={() => resolveAndClose({ confirmed: true, deleteLocalFile })}
@@ -420,9 +493,7 @@ function RemoveTransferModal({
                 <Text style={[styles.removeModalTitle, { color: theme.colors.text }]}>
                     {t('transferManager.removeTitle')}
                 </Text>
-                <Text style={[styles.removeModalMessage, { color: theme.colors.textSecondary }]}>
-                    {task.fileName}
-                </Text>
+                <Text style={[styles.removeModalMessage, { color: theme.colors.textSecondary }]}>{task.fileName}</Text>
                 <Text style={[styles.removeModalDescription, { color: theme.colors.textSecondary }]}>
                     {t('transferManager.removeDescription')}
                 </Text>
@@ -432,8 +503,8 @@ function RemoveTransferModal({
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: deleteLocalFile }}
                         {...Platform.select({ web: { 'aria-checked': deleteLocalFile } as any })}
-                        {...getSpaceKeyActivationProps(() => setDeleteLocalFile(value => !value))}
-                        onPress={() => setDeleteLocalFile(value => !value)}
+                        {...getSpaceKeyActivationProps(() => setDeleteLocalFile((value) => !value))}
+                        onPress={() => setDeleteLocalFile((value) => !value)}
                         style={({ pressed }) => [
                             styles.removeModalCheckboxRow,
                             {
@@ -447,7 +518,9 @@ function RemoveTransferModal({
                                 styles.removeModalCheckbox,
                                 {
                                     backgroundColor: deleteLocalFile ? theme.colors.textDestructive : 'transparent',
-                                    borderColor: deleteLocalFile ? theme.colors.textDestructive : theme.colors.textSecondary,
+                                    borderColor: deleteLocalFile
+                                        ? theme.colors.textDestructive
+                                        : theme.colors.textSecondary,
                                 },
                             ]}
                         >
@@ -498,9 +571,12 @@ function TransferFilterTabs({
         <View
             accessibilityLabel={accessibilityLabel}
             accessibilityRole="tablist"
-            style={[styles.tabsWrapper, { paddingHorizontal: s(12), paddingTop: s(12), paddingBottom: s(4) }]}
+            style={[
+                styles.tabsWrapper,
+                { paddingHorizontal: compactFilters ? 2 : s(8), paddingTop: s(12), paddingBottom: s(4) },
+            ]}
         >
-            <View style={[styles.tabsScroller, { gap: s(8), paddingHorizontal: s(4) }]}>
+            <View style={[styles.tabsScroller, { gap: 4, paddingHorizontal: s(4) }]}>
                 {FILTERS.map((filter) => {
                     const selected = statusFilter === filter.key;
                     const count = filterTransferTasks(tasks, { machineId, status: filter.key }).length;
@@ -514,17 +590,17 @@ function TransferFilterTabs({
                             style={({ pressed }) => [
                                 styles.filterTab,
                                 {
-                                    flexBasis: compactFilters ? '45%' : '30%',
-                                    minWidth: s(84),
+                                    flexBasis: 0,
+                                    minWidth: 0,
                                     minHeight: s(44),
-                                    paddingHorizontal: s(12),
+                                    paddingHorizontal: compactFilters ? 2 : s(8),
                                     borderRadius: s(12),
                                     borderColor: selected ? amberVisuals.borderColor : theme.colors.glass.border,
                                     backgroundColor: selected
                                         ? theme.colors.accent
                                         : pressed
-                                            ? theme.colors.surfaceSelected
-                                            : theme.colors.input.background,
+                                          ? theme.colors.surfaceSelected
+                                          : theme.colors.input.background,
                                 },
                             ]}
                         >
@@ -539,16 +615,21 @@ function TransferFilterTabs({
                                     />
                                     <View
                                         pointerEvents="none"
-                                        style={[styles.filterTabHighlight, { backgroundColor: amberVisuals.highlightColor }]}
+                                        style={[
+                                            styles.filterTabHighlight,
+                                            { backgroundColor: amberVisuals.highlightColor },
+                                        ]}
                                     />
                                 </>
                             ) : null}
                             <Text
-                                numberOfLines={2}
+                                numberOfLines={1}
+                                adjustsFontSizeToFit
+                                minimumFontScale={0.6}
                                 style={[
                                     styles.filterTabLabel,
                                     {
-                                        fontSize: s(13),
+                                        fontSize: compactFilters ? 13 : s(14),
                                         color: selected ? amberVisuals.textColor : theme.colors.textSecondary,
                                     },
                                 ]}
@@ -575,24 +656,14 @@ function TransferFilterTabs({
     );
 }
 
-function DetailRow({
-    label,
-    value,
-    onPress,
-}: {
-    label: string;
-    value: string;
-    onPress?: () => void;
-}) {
+function DetailRow({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
     const { theme } = useUnistyles();
     const styles = stylesheet;
     const content = (
         <>
             <View style={styles.detailLabelRow}>
                 <Text style={[styles.detailLabel, { color: theme.colors.textSecondary }]}>{label}</Text>
-                {onPress && (
-                    <Ionicons name="folder-open-outline" size={18} color={theme.colors.accent} />
-                )}
+                {onPress && <Ionicons name="folder-open-outline" size={18} color={theme.colors.accent} />}
             </View>
             <Text style={[styles.detailValue, { color: theme.colors.text }]} selectable>
                 {value}
@@ -620,7 +691,9 @@ function DetailRow({
     }
 
     return (
-        <View style={[styles.detailRow, { backgroundColor: theme.colors.surfaceHigh, borderColor: theme.colors.divider }]}>
+        <View
+            style={[styles.detailRow, { backgroundColor: theme.colors.surfaceHigh, borderColor: theme.colors.divider }]}
+        >
             {content}
         </View>
     );
@@ -666,11 +739,7 @@ function DetailActionButton({
                     <View style={[styles.detailActionHighlight, { backgroundColor: amberVisuals.highlightColor }]} />
                 </>
             ) : null}
-            <Ionicons
-                name={icon}
-                size={18}
-                color={primary ? theme.colors.button.primary.tint : theme.colors.accent}
-            />
+            <Ionicons name={icon} size={18} color={primary ? theme.colors.button.primary.tint : theme.colors.accent} />
             <Text
                 style={[
                     styles.detailActionText,
@@ -720,9 +789,11 @@ function TransferTaskDetailModal({
         >
             <LinearGradient
                 pointerEvents="none"
-                colors={theme.dark
-                    ? ['rgba(255, 190, 74, 0.10)', 'rgba(31, 39, 44, 0.84)', 'rgba(16, 20, 22, 0.98)']
-                    : ['rgba(255, 247, 224, 0.94)', theme.colors.surfaceRaised, theme.colors.canvasElevated]}
+                colors={
+                    theme.dark
+                        ? ['rgba(255, 190, 74, 0.10)', 'rgba(31, 39, 44, 0.84)', 'rgba(16, 20, 22, 0.98)']
+                        : ['rgba(255, 247, 224, 0.94)', theme.colors.surfaceRaised, theme.colors.canvasElevated]
+                }
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill}
@@ -735,9 +806,7 @@ function TransferTaskDetailModal({
                     <Text style={[styles.detailTitle, { color: theme.colors.text }]} numberOfLines={1}>
                         {t('transferManager.detailTitle')}
                     </Text>
-                    <Text style={[styles.detailSubtitle, { color: theme.colors.textSecondary }]}>
-                        {task.fileName}
-                    </Text>
+                    <Text style={[styles.detailSubtitle, { color: theme.colors.textSecondary }]}>{task.fileName}</Text>
                 </View>
             </View>
 
@@ -752,12 +821,21 @@ function TransferTaskDetailModal({
                 <DetailRow label={t('transferManager.status')} value={getLocalizedTransferStatus(task.status)} />
                 <DetailRow label={t('transferManager.device')} value={machineName} />
                 <DetailRow label={t('transferManager.remotePath')} value={task.remotePath} />
-                <DetailRow label={t('transferManager.localPath')} value={localPath} onPress={task.localUri ? onOpenDirectory : undefined} />
+                <DetailRow
+                    label={t('transferManager.localPath')}
+                    value={localPath}
+                    onPress={task.localUri ? onOpenDirectory : undefined}
+                />
                 <DetailRow
                     label={t('transferManager.progress')}
                     value={`${formatTransferBytes(task.downloadedBytes)} / ${formatTransferBytes(task.totalBytes)}`}
                 />
-                {task.error && <DetailRow label={t('transferManager.error')} value={getLocalizedTransferError(task.error) ?? t('transferManager.unknownError')} />}
+                {task.error && (
+                    <DetailRow
+                        label={t('transferManager.error')}
+                        value={getLocalizedTransferError(task.error) ?? t('transferManager.unknownError')}
+                    />
+                )}
                 <DetailRow label={t('transferManager.createdAt')} value={new Date(task.createdAt).toLocaleString()} />
                 <DetailRow label={t('transferManager.updatedAt')} value={new Date(task.updatedAt).toLocaleString()} />
             </ScrollView>
@@ -765,8 +843,17 @@ function TransferTaskDetailModal({
             <View style={[styles.detailActions, { borderTopColor: theme.colors.divider }]}>
                 {task.localUri && (
                     <>
-                        <DetailActionButton icon="open-outline" label={t('transferManager.openFile')} primary onPress={onOpenFile} />
-                        <DetailActionButton icon="folder-open-outline" label={t('transferManager.openDirectory')} onPress={onOpenDirectory} />
+                        <DetailActionButton
+                            icon="open-outline"
+                            label={t('transferManager.openFile')}
+                            primary
+                            onPress={onOpenFile}
+                        />
+                        <DetailActionButton
+                            icon="folder-open-outline"
+                            label={t('transferManager.openDirectory')}
+                            onPress={onOpenDirectory}
+                        />
                     </>
                 )}
                 <DetailActionButton icon="close-outline" label={t('transferManager.close')} onPress={onClose} />
@@ -779,52 +866,60 @@ export default function TransfersScreen() {
     const { theme } = useUnistyles();
     const styles = stylesheet;
     const params = useLocalSearchParams<{ machineId?: string; status?: string; taskId?: string | string[] }>();
-    const tasks = useFileTransferStore(state => state.tasks);
-    const settings = useFileTransferStore(state => state.settings);
-    const pauseTask = useFileTransferStore(state => state.pauseTask);
-    const cancelTask = useFileTransferStore(state => state.cancelTask);
-    const retryTask = useFileTransferStore(state => state.retryTask);
-    const removeTask = useFileTransferStore(state => state.removeTask);
-    const clearCompletedTasks = useFileTransferStore(state => state.clearCompletedTasks);
-    const setDownloadDirectory = useFileTransferStore(state => state.setDownloadDirectory);
-    const setDeleteLocalFileOnRemove = useFileTransferStore(state => state.setDeleteLocalFileOnRemove);
+    const tasks = useFileTransferStore((state) => state.tasks);
+    const settings = useFileTransferStore((state) => state.settings);
+    const pauseTask = useFileTransferStore((state) => state.pauseTask);
+    const cancelTask = useFileTransferStore((state) => state.cancelTask);
+    const retryTask = useFileTransferStore((state) => state.retryTask);
+    const removeTask = useFileTransferStore((state) => state.removeTask);
+    const clearCompletedTasks = useFileTransferStore((state) => state.clearCompletedTasks);
+    const setDownloadDirectory = useFileTransferStore((state) => state.setDownloadDirectory);
+    const setDeleteLocalFileOnRemove = useFileTransferStore((state) => state.setDeleteLocalFileOnRemove);
     const machines = useAllMachines({ includeOffline: true });
-    const [statusFilter, setStatusFilter] = React.useState<StatusFilter>(() => parseStatusFilter(params.status));
+    const routeStatus = parseStatusFilter(params.status);
+    const [statusFilter, setStatusFilter] = React.useState<StatusFilter>(routeStatus);
     const [menuAnchor, setMenuAnchor] = React.useState<ActionMenuAnchor | null>(null);
     const openedTaskIdRef = React.useRef<string | null>(null);
 
     React.useEffect(() => {
-        setStatusFilter(parseStatusFilter(params.status));
-    }, [params.status]);
+        setStatusFilter(routeStatus);
+    }, [routeStatus, params.machineId]);
 
     const machineId = typeof params.machineId === 'string' ? params.machineId : null;
-    const machineMap = React.useMemo(() => new Map(machines.map(machine => [machine.id, machine])), [machines]);
-    const currentFilter = React.useMemo<TransferTaskFilter>(() => ({ machineId, status: statusFilter }), [machineId, statusFilter]);
+    const machineMap = React.useMemo(() => new Map(machines.map((machine) => [machine.id, machine])), [machines]);
+    const currentFilter = React.useMemo<TransferTaskFilter>(
+        () => ({ machineId, status: statusFilter }),
+        [machineId, statusFilter],
+    );
     const filteredTasks = React.useMemo(() => {
-        return filterTransferTasks(tasks, currentFilter)
-            .slice()
-            .sort((a, b) => b.updatedAt - a.updatedAt);
+        // Progress changes updatedAt on every chunk. Keep rows stable while reading a task.
+        return filterTransferTasks(tasks, currentFilter).sort(
+            (a, b) => b.createdAt - a.createdAt || a.id.localeCompare(b.id),
+        );
     }, [currentFilter, tasks]);
 
     const title = machineId
         ? t('transferManager.machineTitle', { machine: getMachineName(machineMap.get(machineId), machineId) })
         : t('transferManager.title');
 
-    const showTaskDetail = React.useCallback((task: FileTransferTask) => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        Modal.show({
-            component: TransferTaskDetailModal,
-            frame: false,
-            accessibilityLabel: t('transferManager.detailTitle'),
-            props: {
-                task,
-                machineName: getMachineName(machineMap.get(task.machineId), task.machineId),
-                onOpenFile: () => openLocalFile(task, isCurrent),
-                onOpenDirectory: () => openDirectory(getTaskDirectoryUri(task), isCurrent),
-            },
-        });
-    }, [machineMap]);
+    const showTaskDetail = React.useCallback(
+        (task: FileTransferTask) => {
+            const generation = sync.getAccountGeneration();
+            const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+            Modal.show({
+                component: TransferTaskDetailModal,
+                frame: false,
+                accessibilityLabel: t('transferManager.detailTitle'),
+                props: {
+                    task,
+                    machineName: getMachineName(machineMap.get(task.machineId), task.machineId),
+                    onOpenFile: () => openLocalFile(task, isCurrent),
+                    onOpenDirectory: () => openDirectory(getTaskDirectoryUri(task), isCurrent),
+                },
+            });
+        },
+        [machineMap],
+    );
 
     React.useEffect(() => {
         const task = findTransferTaskById(tasks, params.taskId);
@@ -848,14 +943,20 @@ export default function TransfersScreen() {
         const permissionText = settings.downloadDirectoryUri
             ? t('transferManager.authorizedDirectoryDescription')
             : t('transferManager.privateDirectoryDescription');
-        Modal.alert(t('transferManager.defaultLocation'), `${label}\n${directoryUri ? formatLocalUri(directoryUri) : t('transferManager.unavailableLocalDirectory')}\n\n${permissionText}`);
+        Modal.alert(
+            t('transferManager.defaultLocation'),
+            `${label}\n${directoryUri ? formatLocalUri(directoryUri) : t('transferManager.unavailableLocalDirectory')}\n\n${permissionText}`,
+        );
     }, [settings]);
 
     const chooseDownloadDirectory = React.useCallback(async () => {
         const generation = sync.getAccountGeneration();
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         if (Platform.OS !== 'android') {
-            Modal.alert(t('transferManager.unsupportedDirectoryTitle'), t('transferManager.unsupportedDirectoryMessage'));
+            Modal.alert(
+                t('transferManager.unsupportedDirectoryTitle'),
+                t('transferManager.unsupportedDirectoryMessage'),
+            );
             return;
         }
 
@@ -884,7 +985,10 @@ export default function TransfersScreen() {
             if (!isCurrent()) {
                 return;
             }
-            Modal.alert(t('transferManager.cannotSetDirectory'), error instanceof Error ? error.message : t('transferManager.unknownError'));
+            Modal.alert(
+                t('transferManager.cannotSetDirectory'),
+                error instanceof Error ? error.message : t('transferManager.unknownError'),
+            );
         }
     }, [setDownloadDirectory]);
 
@@ -893,17 +997,21 @@ export default function TransfersScreen() {
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         const confirmed = await runSessionActionRequest({
             isCurrent,
-            request: () => Modal.confirm(t('transferManager.restorePrivateTitle'), t('transferManager.restorePrivateMessage'), {
-                cancelText: t('common.cancel'),
-                confirmText: t('transferManager.restore'),
-            }),
+            request: () =>
+                Modal.confirm(t('transferManager.restorePrivateTitle'), t('transferManager.restorePrivateMessage'), {
+                    cancelText: t('common.cancel'),
+                    confirmText: t('transferManager.restore'),
+                }),
         });
         if (confirmed) {
             setDownloadDirectory({});
         }
     }, [setDownloadDirectory]);
 
-    const completedTaskIds = React.useMemo(() => getCompletedTransferTaskIds(tasks, currentFilter), [currentFilter, tasks]);
+    const completedTaskIds = React.useMemo(
+        () => getCompletedTransferTaskIds(tasks, currentFilter),
+        [currentFilter, tasks],
+    );
     const handleClearCompleted = React.useCallback(async () => {
         const generation = sync.getAccountGeneration();
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
@@ -914,107 +1022,124 @@ export default function TransfersScreen() {
         }
         const confirmed = await runSessionActionRequest({
             isCurrent,
-            request: () => Modal.confirm(
-                t('transferManager.clearCompletedTitle'),
-                t('transferManager.clearCompletedMessage', { count }),
-                {
-                    cancelText: t('common.cancel'),
-                    confirmText: t('transferManager.clear'),
-                    destructive: true,
-                },
-            ),
+            request: () =>
+                Modal.confirm(
+                    t('transferManager.clearCompletedTitle'),
+                    t('transferManager.clearCompletedMessage', { count }),
+                    {
+                        cancelText: t('common.cancel'),
+                        confirmText: t('transferManager.clear'),
+                        destructive: true,
+                    },
+                ),
         });
         if (confirmed) {
             clearCompletedTasks(currentFilter);
         }
     }, [clearCompletedTasks, completedTaskIds.length, currentFilter]);
 
-    const handleRemoveTask = React.useCallback(async (task: FileTransferTask) => {
-        const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
-        const decision = await runSessionActionRequest({
-            isCurrent,
-            request: () => new Promise<RemoveTransferDecision>((resolve) => {
-                Modal.show({
-                    component: RemoveTransferModal,
-                    frame: false,
-                    accessibilityLabel: t('transferManager.removeTitle'),
-                    props: {
-                        task,
-                        defaultDeleteLocalFile: settings.deleteLocalFileOnRemove === true,
-                        onResolve: resolve,
-                    },
-                });
-            }),
-        });
-        if (!decision?.confirmed || !isCurrent()) {
-            return;
-        }
-
-        if (task.localUri) {
-            setDeleteLocalFileOnRemove(decision.deleteLocalFile);
-        }
-
-        try {
-            const result = await runSessionActionRequest({
+    const handleRemoveTask = React.useCallback(
+        async (task: FileTransferTask) => {
+            const generation = sync.getAccountGeneration();
+            const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+            const decision = await runSessionActionRequest({
                 isCurrent,
-                request: () => removeTask(task.id, { deleteLocalFile: decision.deleteLocalFile }),
+                request: () =>
+                    new Promise<RemoveTransferDecision>((resolve) => {
+                        Modal.show({
+                            component: RemoveTransferModal,
+                            frame: false,
+                            accessibilityLabel: t('transferManager.removeTitle'),
+                            props: {
+                                task,
+                                defaultDeleteLocalFile: settings.deleteLocalFileOnRemove === true,
+                                onResolve: resolve,
+                            },
+                        });
+                    }),
             });
-            if (result === null) {
+            if (!decision?.confirmed || !isCurrent()) {
                 return;
             }
-        } catch (error) {
-            if (!isCurrent()) {
-                return;
-            }
-            Modal.alert(t('transferManager.deleteLocalFailed'), error instanceof Error ? error.message : t('transferManager.unknownError'));
-        }
-    }, [removeTask, setDeleteLocalFileOnRemove, settings.deleteLocalFileOnRemove]);
 
-    const menuItems = React.useMemo<ActionMenuItem[]>(() => [
-        {
-            id: 'show-directory',
-            icon: 'information-circle-outline',
-            label: t('transferManager.showDefaultLocation'),
-            onPress: showDownloadDirectory,
+            if (task.localUri) {
+                setDeleteLocalFileOnRemove(decision.deleteLocalFile);
+            }
+
+            try {
+                const result = await runSessionActionRequest({
+                    isCurrent,
+                    request: () => removeTask(task.id, { deleteLocalFile: decision.deleteLocalFile }),
+                });
+                if (result === null) {
+                    return;
+                }
+            } catch (error) {
+                if (!isCurrent()) {
+                    return;
+                }
+                Modal.alert(
+                    t('transferManager.deleteLocalFailed'),
+                    error instanceof Error ? error.message : t('transferManager.unknownError'),
+                );
+            }
         },
-        {
-            id: 'open-directory',
-            icon: 'folder-open-outline',
-            label: t('transferManager.openDefaultLocation'),
-            onPress: openDefaultDirectory,
-        },
-        {
-            id: 'choose-directory',
-            icon: 'folder-outline',
-            label: Platform.OS === 'android' ? t('transferManager.chooseDefaultLocation') : t('transferManager.chooseDefaultLocationAndroid'),
-            disabled: Platform.OS !== 'android',
-            onPress: chooseDownloadDirectory,
-        },
-        {
-            id: 'reset-directory',
-            icon: 'refresh-outline',
-            label: t('transferManager.restorePrivateDirectory'),
-            disabled: !settings.downloadDirectoryUri,
-            onPress: resetDownloadDirectory,
-        },
-        {
-            id: 'clear-completed',
-            icon: 'trash-outline',
-            label: completedTaskIds.length > 0 ? t('transferManager.clearCompletedCount', { count: completedTaskIds.length }) : t('transferManager.clearCompleted'),
-            destructive: true,
-            disabled: completedTaskIds.length === 0,
-            onPress: handleClearCompleted,
-        },
-    ], [
-        chooseDownloadDirectory,
-        completedTaskIds.length,
-        handleClearCompleted,
-        openDefaultDirectory,
-        resetDownloadDirectory,
-        settings.downloadDirectoryUri,
-        showDownloadDirectory,
-    ]);
+        [removeTask, setDeleteLocalFileOnRemove, settings.deleteLocalFileOnRemove],
+    );
+
+    const menuItems = React.useMemo<ActionMenuItem[]>(
+        () => [
+            {
+                id: 'show-directory',
+                icon: 'information-circle-outline',
+                label: t('transferManager.showDefaultLocation'),
+                onPress: showDownloadDirectory,
+            },
+            {
+                id: 'open-directory',
+                icon: 'folder-open-outline',
+                label: t('transferManager.openDefaultLocation'),
+                onPress: openDefaultDirectory,
+            },
+            {
+                id: 'choose-directory',
+                icon: 'folder-outline',
+                label:
+                    Platform.OS === 'android'
+                        ? t('transferManager.chooseDefaultLocation')
+                        : t('transferManager.chooseDefaultLocationAndroid'),
+                disabled: Platform.OS !== 'android',
+                onPress: chooseDownloadDirectory,
+            },
+            {
+                id: 'reset-directory',
+                icon: 'refresh-outline',
+                label: t('transferManager.restorePrivateDirectory'),
+                disabled: !settings.downloadDirectoryUri,
+                onPress: resetDownloadDirectory,
+            },
+            {
+                id: 'clear-completed',
+                icon: 'trash-outline',
+                label:
+                    completedTaskIds.length > 0
+                        ? t('transferManager.clearCompletedCount', { count: completedTaskIds.length })
+                        : t('transferManager.clearCompleted'),
+                destructive: true,
+                disabled: completedTaskIds.length === 0,
+                onPress: handleClearCompleted,
+            },
+        ],
+        [
+            chooseDownloadDirectory,
+            completedTaskIds.length,
+            handleClearCompleted,
+            openDefaultDirectory,
+            resetDownloadDirectory,
+            settings.downloadDirectoryUri,
+            showDownloadDirectory,
+        ],
+    );
 
     const selectStatusFilter = React.useCallback((filter: StatusFilter) => {
         setStatusFilter(filter);
@@ -1079,17 +1204,24 @@ export default function TransfersScreen() {
                                     task={task}
                                     machineName={getMachineName(machineMap.get(task.machineId), task.machineId)}
                                     onPress={() => showTaskDetail(task)}
-                                    onPause={() => { if (isCurrent()) pauseTask(task.id); }}
-                                    onResume={() => { if (isCurrent()) retryTask(task.id); }}
-                                    onOpenFile={() => { void openLocalFile(task, isCurrent); }}
+                                    onPause={() => {
+                                        if (isCurrent()) pauseTask(task.id);
+                                    }}
+                                    onResume={() => {
+                                        if (isCurrent()) retryTask(task.id);
+                                    }}
+                                    onOpenFile={() => {
+                                        void openLocalFile(task, isCurrent);
+                                    }}
                                     onCancel={async () => {
                                         const confirmed = await runSessionActionRequest({
                                             isCurrent,
-                                            request: () => Modal.confirm(t('transferManager.cancelDownloadTitle'), task.fileName, {
-                                                cancelText: t('transferManager.keepDownload'),
-                                                confirmText: t('transferManager.cancelDownload'),
-                                                destructive: true,
-                                            }),
+                                            request: () =>
+                                                Modal.confirm(t('transferManager.cancelDownloadTitle'), task.fileName, {
+                                                    cancelText: t('transferManager.keepDownload'),
+                                                    confirmText: t('transferManager.cancelDownload'),
+                                                    destructive: true,
+                                                }),
                                         });
                                         if (confirmed && isCurrent()) cancelTask(task.id);
                                     }}
@@ -1132,12 +1264,12 @@ const stylesheet = StyleSheet.create((theme) => ({
     tabsScroller: {
         width: '100%',
         flexDirection: 'row',
-        flexWrap: 'wrap',
+        flexWrap: 'nowrap',
         alignItems: 'stretch',
     },
     filterTab: {
         flexGrow: 1,
-        flexBasis: '30%',
+        flexBasis: 0,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',

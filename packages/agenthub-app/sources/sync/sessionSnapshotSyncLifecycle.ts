@@ -18,10 +18,8 @@ export interface SessionSnapshotSyncOptions {
     assertCurrent: () => void;
     existingSessions: Record<string, Session>;
     existingSessionIdsAtStart: string[];
-    runRequest: <T>(
-        generation: number,
-        operation: (request: AccountRequest) => Promise<T>,
-    ) => Promise<T>;
+    getCurrentSessions?: () => Record<string, Session>;
+    runRequest: <T>(generation: number, operation: (request: AccountRequest) => Promise<T>) => Promise<T>;
     fetchPage: (
         cursor: string | null,
         signal: AbortSignal,
@@ -41,6 +39,7 @@ export interface SessionSnapshotSyncOptions {
 export async function runSessionSnapshotSync(
     options: SessionSnapshotSyncOptions,
 ): Promise<SessionSnapshotApplicationResult> {
+    let partialState = false;
     const snapshot = await options.runRequest(options.generation, async (request) => {
         const sessions = await fetchCompleteCursorSnapshot<SessionSnapshotRecord>(async (cursor) => {
             const page = await options.fetchPage(cursor, request.signal);
@@ -52,20 +51,24 @@ export async function runSessionSnapshotSync(
             rawSessionIds: sessions.map((session) => session.id),
             decryptedSessions: await decryptSessionSnapshot({
                 sessions,
-                existingSessions: options.existingSessions,
+                existingSessions: options.getCurrentSessions?.() ?? options.existingSessions,
                 encryption: options.encryption,
                 request,
+                onPartialState: () => {
+                    partialState = true;
+                },
             }),
         };
     });
     options.assertCurrent();
 
+    const projection = applySessionSnapshot({
+        ...snapshot,
+        existingSessions: options.getCurrentSessions?.() ?? options.existingSessions,
+        existingSessionIdsAtStart: options.existingSessionIdsAtStart,
+    });
     const appliedSnapshot = applySessionSnapshotSync({
-        snapshot: applySessionSnapshot({
-            ...snapshot,
-            existingSessions: options.existingSessions,
-            existingSessionIdsAtStart: options.existingSessionIdsAtStart,
-        }),
+        snapshot: { ...projection, shouldRetry: partialState || projection.shouldRetry },
         applySessions: options.applySessions,
         scheduleRetry: options.scheduleRetry,
         onIgnoredEmptySnapshot: options.onIgnoredEmptySnapshot,

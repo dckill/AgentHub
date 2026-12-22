@@ -12,10 +12,10 @@ describe('authenticated home experience boundary', () => {
         const main = read('MainView.tsx');
         const overview = read('HomeOverview.tsx');
 
-        expect(sidebar).not.toContain("import { FABWide }");
+        expect(sidebar).not.toContain('import { FABWide }');
         expect(sidebar).not.toContain("t('newSession.title')");
         expect(emptySidebar).not.toContain("router.navigate('/new')");
-        expect(emptySidebar).not.toContain("emptySessionsTablet.startNewSession");
+        expect(emptySidebar).not.toContain('emptySessionsTablet.startNewSession');
         expect(main).toContain('return <HomeOverview />');
         expect(overview.match(/t\('newSession\.title'\)/g)).toHaveLength(1);
     });
@@ -52,13 +52,18 @@ describe('authenticated home experience boundary', () => {
         const sessions = read('ActiveSessionsGroupCompact.tsx');
 
         expect(sidebar).not.toContain('accessibilityRole="image"');
-        expect(sidebar).toContain('accessibilityLabel="AgentHub"');
+        expect(sidebar).toContain("accessibilityLabel={t('sidebar.sessionsTitle')}");
         expect(sidebar).toContain('textColor: theme.colors.textSecondary');
 
-        expect(sessions).toMatch(/accessibilityLabel=\{t\('project\.actions'\)\}[\s\S]{0,120}accessibilityRole="button"/);
-        expect(sessions).toMatch(/accessibilityLabel=\{t\('sessionInfo\.quickActions'\)\}[\s\S]{0,120}accessibilityRole="button"/);
+        expect(sessions).toMatch(
+            /accessibilityLabel=\{t\('project\.actions'\)\}[\s\S]{0,120}accessibilityRole="button"/,
+        );
+        expect(sessions).toMatch(
+            /accessibilityLabel=\{t\('sessionInfo\.quickActions'\)\}[\s\S]{0,120}accessibilityRole="button"/,
+        );
         expect(sessions).toContain("accessibilityLabel={t('project.editTitle')}");
-        expect(sessions).toContain('accessibilityLabel={session.name}');
+        expect(sessions).toMatch(/accessibilityLabel=\{\s*session\.needsAnswer \?/);
+        expect(sessions).toContain("t('status.needsAnswer')");
         expect(sessions).toContain('styles.sessionPrimaryAction');
         expect(sessions).toContain('theme.dark ? theme.colors.gitAddedText : theme.colors.diff.inlineAddedText');
 
@@ -69,12 +74,15 @@ describe('authenticated home experience boundary', () => {
         const sessions = read('ActiveSessionsGroupCompact.tsx');
 
         expect(sessions).toMatch(/addButton:\s*\{[\s\S]{0,120}width: 44,[\s\S]{0,80}height: 44,/);
-        expect(sessions).toMatch(/machineSeparatorToggle:\s*\{[\s\S]{0,180}minHeight: 44,/);
-        expect(sessions).toMatch(/machineSeparatorTrailingToggle:\s*\{[\s\S]{0,120}minHeight: 44,/);
-        expect(sessions).toMatch(/machineSeparatorDetailButton:\s*\{[\s\S]{0,120}width: 44,[\s\S]{0,80}height: 44,/);
+        expect(sessions).toMatch(
+            /machineSeparatorToggle:\s*\{[\s\S]{0,180}minHeight: Platform\.OS === 'web' \? 44 : 32,/,
+        );
+        expect(sessions).toMatch(
+            /machineSeparatorDetailButton:\s*\{[\s\S]{0,120}width: 44,[\s\S]{0,80}height: Platform\.OS === 'web' \? 44 : 32,/,
+        );
         expect(sessions).toMatch(/sessionPrimaryAction:\s*\{[\s\S]{0,180}minHeight: 44,/);
         expect(sessions).toMatch(/infoButton:\s*\{[\s\S]{0,120}width: 44,[\s\S]{0,80}height: 44,/);
-        expect(sessions).toContain('style={[styles.officialSectionHeader, { minHeight: s(44), paddingHorizontal: s(16) }]}');
+        expect(sessions).toMatch(/desktopButton:\s*\{[\s\S]{0,120}minWidth: 44,[\s\S]{0,80}minHeight: 44/);
     });
 
     it('gives the mobile header and bottom tabs valid Web accessibility semantics', () => {

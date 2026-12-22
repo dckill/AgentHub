@@ -33,7 +33,10 @@ export interface GitStatusFiles {
 /**
  * Fetch detailed git status with file-level information
  */
-export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFiles | null> {
+export async function getGitStatusFiles(
+    sessionId: string,
+    onPaths?: (files: GitStatusFiles) => void,
+): Promise<GitStatusFiles | null> {
     try {
         // Check if we have a session with valid metadata
         const session = storage.getState().sessions[sessionId];
@@ -46,12 +49,13 @@ export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFil
             return null;
         }
 
-        const runSessionExec = async (args: string[]) => sessionExec(sessionId, {
-            executable: 'git',
-            args,
-            cwd: metadata.path,
-            timeout: 10000,
-        });
+        const runSessionExec = async (args: string[]) =>
+            sessionExec(sessionId, {
+                executable: 'git',
+                args,
+                cwd: metadata.path,
+                timeout: 10000,
+            });
 
         const runGit = async (args: string[]) => {
             const sessionResult = await runSessionExec(args);
@@ -61,7 +65,10 @@ export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFil
 
             if (metadata.machineId) {
                 const machineResult = await machineExec(metadata.machineId, {
-                    executable: 'git', args, cwd: metadata.path, timeout: 10000,
+                    executable: 'git',
+                    args,
+                    cwd: metadata.path,
+                    timeout: 10000,
                 });
                 if (machineResult.success || machineResult.exitCode === 0) {
                     return machineResult;
@@ -69,7 +76,7 @@ export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFil
                 return machineResult;
             }
 
-            return runSessionExec(args);
+            return sessionResult;
         };
 
         // Get git status in porcelain v2 format (includes branch info and repo check)
@@ -88,20 +95,24 @@ export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFil
             };
         }
 
-        // Get line stats separately for unstaged (working tree vs index) and
-        // staged (index vs HEAD) so a file with both kinds of changes doesn't
-        // double-count staged lines in its unstaged row.
-        const [unstagedDiff, stagedDiff] = await Promise.all([
-            runGit(['diff', '--numstat']),
-            runGit(['diff', '--cached', '--numstat']),
+        const paths = parseGitStatusFilesV2(statusResult.stdout ?? '');
+        const unstaged = paths.unstagedFiles.some((file) => file.status !== 'untracked');
+        if (!unstaged && !paths.totalStaged) return paths;
+        onPaths?.(paths);
+        const withStats = async (files: GitFileStatus[], args: string[]) => {
+            const diff = await runGit(args);
+            if (!diff.success || !diff.stdout) return files;
+            const stats = createDiffStatsMap(parseNumStat(diff.stdout));
+            return files.map((file) => {
+                const entry = stats[file.fullPath];
+                return entry ? { ...file, linesAdded: entry.added, linesRemoved: entry.removed } : file;
+            });
+        };
+        const [unstagedFiles, stagedFiles] = await Promise.all([
+            unstaged ? withStats(paths.unstagedFiles, ['diff', '--numstat']) : paths.unstagedFiles,
+            paths.totalStaged ? withStats(paths.stagedFiles, ['diff', '--cached', '--numstat']) : paths.stagedFiles,
         ]);
-
-        // Parse the results using v2 parser
-        const statusOutput = statusResult.stdout ?? '';
-        const diffOutput = `${unstagedDiff.success ? (unstagedDiff.stdout ?? '') : ''}\n---STAGED---\n${stagedDiff.success ? (stagedDiff.stdout ?? '') : ''}`;
-
-        return parseGitStatusFilesV2(statusOutput, diffOutput);
-
+        return { ...paths, unstagedFiles, stagedFiles };
     } catch (error) {
         console.error('Error fetching git status files for session', sessionId, ':', error);
         return null;
@@ -111,21 +122,9 @@ export async function getGitStatusFiles(sessionId: string): Promise<GitStatusFil
 /**
  * Parse git status v2 and diff outputs into structured file data
  */
-function parseGitStatusFilesV2(
-    statusOutput: string,
-    combinedDiffOutput: string
-): GitStatusFiles {
-    // Parse status using v2 parser
+function parseGitStatusFilesV2(statusOutput: string): GitStatusFiles {
     const statusSummary = parseStatusSummaryV2(statusOutput);
     const branchName = getCurrentBranchV2(statusSummary);
-    
-    // Parse combined diff statistics
-    const [unstagedOutput = '', stagedOutput = ''] = combinedDiffOutput.split('---STAGED---');
-    const unstagedDiff = parseNumStat(unstagedOutput.trim());
-    const stagedDiff = parseNumStat(stagedOutput.trim());
-    const unstagedStats = createDiffStatsMap(unstagedDiff);
-    const stagedStats = createDiffStatsMap(stagedDiff);
-
     const stagedFiles: GitFileStatus[] = [];
     const unstagedFiles: GitFileStatus[] = [];
 
@@ -137,16 +136,15 @@ function parseGitStatusFilesV2(
         // Create file status for staged changes
         if (file.index !== ' ' && file.index !== '.' && file.index !== '?') {
             const status = getFileStatusV2(file.index);
-            const stats = stagedStats[file.path] || { added: 0, removed: 0, binary: false };
-            
+
             stagedFiles.push({
                 fileName: fileNameOnly,
                 filePath: filePathOnly,
                 fullPath: file.path,
                 status,
                 isStaged: true,
-                linesAdded: stats.added,
-                linesRemoved: stats.removed,
+                linesAdded: 0,
+                linesRemoved: 0,
                 oldPath: file.from,
                 headOid: file.hashHead,
                 indexOid: file.hashIndex,
@@ -156,16 +154,15 @@ function parseGitStatusFilesV2(
         // Create file status for unstaged changes
         if (file.working_dir !== ' ' && file.working_dir !== '.') {
             const status = getFileStatusV2(file.working_dir);
-            const stats = unstagedStats[file.path] || { added: 0, removed: 0, binary: false };
-            
+
             unstagedFiles.push({
                 fileName: fileNameOnly,
                 filePath: filePathOnly,
                 fullPath: file.path,
                 status,
                 isStaged: false,
-                linesAdded: stats.added,
-                linesRemoved: stats.removed,
+                linesAdded: 0,
+                linesRemoved: 0,
                 oldPath: file.from,
                 headOid: file.hashHead,
                 indexOid: file.hashIndex,
@@ -181,14 +178,14 @@ function parseGitStatusFilesV2(
         const parts = cleanPath.split('/');
         const fileNameOnly = parts[parts.length - 1] || cleanPath;
         const filePathOnly = parts.slice(0, -1).join('/');
-        
+
         // Skip directory entries since we're using --untracked-files=all
         // This is a fallback in case git still reports directories
         if (isDirectory) {
             console.warn(`Unexpected directory in untracked files: ${untrackedPath}`);
             continue;
         }
-        
+
         unstagedFiles.push({
             fileName: fileNameOnly,
             filePath: filePathOnly,
@@ -196,7 +193,7 @@ function parseGitStatusFilesV2(
             status: 'untracked',
             isStaged: false,
             linesAdded: 0,
-            linesRemoved: 0
+            linesRemoved: 0,
         });
     }
 
@@ -215,12 +212,18 @@ function parseGitStatusFilesV2(
  */
 function getFileStatusV2(statusChar: string): GitFileStatus['status'] {
     switch (statusChar) {
-        case 'M': return 'modified';
-        case 'A': return 'added';
-        case 'D': return 'deleted';
-        case 'R': 
-        case 'C': return 'renamed';
-        case '?': return 'untracked';
-        default: return 'modified';
+        case 'M':
+            return 'modified';
+        case 'A':
+            return 'added';
+        case 'D':
+            return 'deleted';
+        case 'R':
+        case 'C':
+            return 'renamed';
+        case '?':
+            return 'untracked';
+        default:
+            return 'modified';
     }
 }

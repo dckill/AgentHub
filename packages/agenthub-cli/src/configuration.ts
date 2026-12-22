@@ -23,10 +23,11 @@ function hardenPrivateTree(root: string, toolsRoot: string): void {
   try { stats = lstatSync(root); } catch { return; }
   if (stats.isSymbolicLink()) return;
   if (stats.isDirectory()) {
-    chmodSync(root, 0o700);
+    if ((stats.mode & 0o7777) !== 0o700) chmodSync(root, 0o700);
     for (const entry of readdirSync(root)) hardenPrivateTree(join(root, entry), toolsRoot);
   } else if (stats.isFile()) {
-    chmodSync(root, isTrustedCachedToolExecutable(root, toolsRoot) ? 0o700 : 0o600);
+    const mode = isTrustedCachedToolExecutable(root, toolsRoot) ? 0o700 : 0o600;
+    if ((stats.mode & 0o7777) !== mode) chmodSync(root, mode);
   }
 }
 

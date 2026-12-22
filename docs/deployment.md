@@ -2,6 +2,17 @@
 
 AgentHub Server 可按两种方式部署：常规 Node/tsx 服务，或独立 `agenthub-server` 发行包。生产建议使用外部 Postgres、Redis 和对象存储；小型自托管可使用 standalone + PGlite。
 
+## 本机生产部署
+
+当前项目默认在代码所在的 Linux 主机直接部署。Server 由用户级 `agenthub-server.service` 使用现有 `.env.production` 和 PGlite 数据目录启动，Web 由本机 Nginx 容器提供 Expo 的生产导出。此流程无需 GitLab Runner 或 API 令牌。
+
+1. 在目标提交运行 `pnpm check`，构建 Wire，并用 `APP_ENV=production NODE_ENV=production` 导出 Web 到 `~/.local/share/agenthub/web/releases/<提交号>`。设定 `EXPO_PUBLIC_AGENTHUB_SERVER_URL` 为已有的公网 API 地址。
+2. 核对现有 Server 单元、环境文件、数据目录和数据库迁移。仅当有新增迁移时，安排停服备份并运行 standalone 迁移，通过后再启动 Server。
+3. 将 Web 产物切换到 `~/.local/share/agenthub/web/current`，由 `agenthub-web` 容器挂载该目录。例如，分别绑定 `127.0.0.1:13018:8080` 与 `<LAN_IP>:13018:8080`，供本机与局域网访问。将这两个 HTTP 来源加入现有 Server 的 `AGENTHUB_ALLOWED_ORIGINS`。主机地址变化时同步更新端口绑定、允许来源和反代上游。
+4. 验证 Web 首页、静态资源、本地 API 和公网 API。保留上一个 Web 导出，供切回后重建容器。若 Server 更新失败，恢复上一个已知可用的版本。若执行过迁移，先核对数据库兼容性，再决定是否恢复备份。
+
+公网 Web 使用独立 HTTPS 域名，通过 OnePanel 或 Nginx 反代到 `http://<LAN_IP>:13018`。如果反代程序直接运行在同一主机上，也可使用 `http://127.0.0.1:13018`。在现有 Server 的 `AGENTHUB_ALLOWED_ORIGINS` 追加公网 Web 的完整 HTTPS 来源并重启服务。发现跨域问题时核对实际浏览器来源，保留已有 API 的端口和反代配置。浏览器加密能力通常要求安全上下文，完整功能验收使用 HTTPS 入口。
+
 ## 常规服务
 
 ```bash

@@ -1,4 +1,4 @@
-import { diffLines, diffWordsWithSpace, diffChars } from 'diff';
+import { diffLines, diffWordsWithSpace } from 'diff';
 
 export interface DiffToken {
     value: string;
@@ -81,7 +81,7 @@ export function calculateUnifiedDiff(
             } else if (change.added) {
                 // Try to pair with a removal for inline diff
                 let paired = false;
-                if (pendingRemovals.length > 0) {
+                if (line.length <= 512 && pendingRemovals.length > 0 && pendingRemovals.length <= 64) {
                     // Find best matching removal (simple heuristic: first one with some similarity)
                     const removalIndex = findBestMatch(line, pendingRemovals.map(r => r.line));
                     if (removalIndex !== -1) {
@@ -115,6 +115,7 @@ export function calculateUnifiedDiff(
                 }
                 additions++;
             } else {
+                pendingRemovals = [];
                 // Context line
                 allLines.push({
                     type: 'normal',
@@ -161,6 +162,7 @@ function findBestMatch(target: string, candidates: string[]): number {
     const threshold = 0.3; // Minimum 30% similarity
 
     candidates.forEach((candidate, index) => {
+        if (candidate.length > 512) return;
         const score = calculateSimilarity(target, candidate);
         if (score > bestScore && score > threshold) {
             bestScore = score;
@@ -178,44 +180,13 @@ function calculateSimilarity(str1: string, str2: string): number {
     if (str1 === str2) return 1;
     if (!str1 || !str2) return 0;
 
-    // Simple character-based similarity
-    const chars1 = str1.split('');
-    const chars2 = str2.split('');
-    const maxLen = Math.max(chars1.length, chars2.length);
-
-    if (maxLen === 0) return 1;
-
-    let matches = 0;
-    const minLen = Math.min(chars1.length, chars2.length);
-
-    for (let i = 0; i < minLen; i++) {
-        if (chars1[i] === chars2[i]) matches++;
-    }
-
-    // Also check for common substrings
-    const commonSubstrings = findCommonSubstrings(str1, str2);
-    const substringBonus = commonSubstrings.reduce((sum, sub) => sum + sub.length, 0) / maxLen;
-
-    return (matches / maxLen + substringBonus) / 2;
-}
-
-/**
- * Find common substrings between two strings
- */
-function findCommonSubstrings(str1: string, str2: string): string[] {
-    const minLength = 3; // Minimum substring length
-    const substrings: string[] = [];
-
-    for (let len = Math.min(str1.length, str2.length); len >= minLength; len--) {
-        for (let i = 0; i <= str1.length - len; i++) {
-            const sub = str1.substring(i, i + len);
-            if (str2.includes(sub) && !substrings.some(s => s.includes(sub))) {
-                substrings.push(sub);
-            }
-        }
-    }
-
-    return substrings;
+    // Bound matching work even for minified or generated files.
+    let prefix = 0;
+    const length = Math.min(str1.length, str2.length);
+    while (prefix < length && str1[prefix] === str2[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < length - prefix && str1.at(-suffix - 1) === str2.at(-suffix - 1)) suffix++;
+    return (prefix + suffix) / Math.max(str1.length, str2.length);
 }
 
 /**
@@ -256,7 +227,7 @@ function createHunks(lines: DiffLine[], contextLines: number): DiffHunk[] {
 
         // Check if we should start a new hunk
         const nextChange = changes[i + 1];
-        if (nextChange && nextChange.index - endContext > contextLines * 2) {
+        if (nextChange && nextChange.index - contextLines > endContext + 1) {
             // Finish current hunk
             if (currentHunk.length > 0) {
                 const firstLine = currentHunk[0];

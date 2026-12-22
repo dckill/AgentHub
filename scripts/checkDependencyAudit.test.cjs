@@ -4,7 +4,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
-const { summarizeAudit, evaluateThreshold } = require('./checkDependencyAudit.cjs');
+const { createHash } = require('node:crypto');
+const { summarizeAudit, evaluateThreshold, verifyEvidence } = require('./checkDependencyAudit.cjs');
 
 test('normalizes pnpm audit metadata and passes when critical/high are zero', () => {
   const summary = summarizeAudit({
@@ -28,6 +29,17 @@ test('fails the threshold when high or critical findings exist', () => {
 
 test('rejects malformed audit reports', () => {
   assert.throws(() => summarizeAudit({}), /metadata\.vulnerabilities/);
+});
+
+test('requires fresh evidence tied to the exact lockfile', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'agenthub-audit-evidence-'));
+  const lockfile = path.join(directory, 'pnpm-lock.yaml');
+  fs.writeFileSync(lockfile, 'lockfileVersion: 9\n');
+  const digest = createHash('sha256').update(fs.readFileSync(lockfile)).digest('hex');
+  const report = { agenthubEvidence: { generatedAt: new Date(1_000).toISOString(), pnpmVersion: '10.11.0', lockfileSha256: digest } };
+  assert.deepEqual(verifyEvidence(report, { lockfilePath: lockfile, now: 1_001, maxAgeMs: 10 }), report.agenthubEvidence);
+  assert.throws(() => verifyEvidence(report, { lockfilePath: lockfile, now: 2_000, maxAgeMs: 10 }), /stale/);
+  assert.throws(() => verifyEvidence({ agenthubEvidence: { ...report.agenthubEvidence, lockfileSha256: 'wrong' } }, { lockfilePath: lockfile, now: 1_001 }), /digest/);
 });
 
 test('audit:check validates the supplied report without replacing it', () => {

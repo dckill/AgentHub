@@ -1,3 +1,5 @@
+import { notifySessionInvalidation } from '@/app/presence/sessionInvalidation';
+import { SESSION_IDLE_TIMEOUT_MS } from './timeoutPolicy';
 import { db } from "@/storage/db";
 import { delay } from "@/utils/delay";
 import { forever } from "@/utils/forever";
@@ -9,26 +11,29 @@ import { activityCache } from "@/app/presence/sessionCache";
 
 export function startTimeout() {
     forever('session-timeout', async () => {
+        const cutoff = Date.now() - SESSION_IDLE_TIMEOUT_MS;
         // Find timed out sessions
         const sessions = await db.session.findMany({
             where: {
                 active: true,
                 lastActiveAt: {
-                    lte: new Date(Date.now() - 1000 * 60 * 10) // 10 minutes
+                    lte: new Date(cutoff) // 10 minutes
                 }
             }
         });
         for (const session of sessions) {
-            // Prevent a heartbeat that was validated before this sweep from
-            // re-caching and reviving the session after the timeout write.
-            activityCache.clearSessionUpdates(session.id);
+            if (activityCache.hasRecentSessionHeartbeat(session.id, cutoff)) continue;
             const updated = await db.session.updateManyAndReturn({
-                where: { id: session.id, active: true },
+                where: { id: session.id, active: true, lastActiveAt: session.lastActiveAt },
                 data: { active: false, thinking: false, thinkingAt: new Date() }
             });
             if (updated.length === 0) {
                 continue;
             }
+            // A timeout permits a fresh scoped runner to recover immediately.
+            // Only explicit stops and archives need the full suppression window.
+            activityCache.invalidateSession(session.id, session.accountId);
+            notifySessionInvalidation(session.id, session.accountId);
             eventRouter.emitEphemeral({
                 userId: session.accountId,
                 payload: buildSessionActivityEphemeral(session.id, false, updated[0].lastActiveAt.getTime(), false),
@@ -41,13 +46,14 @@ export function startTimeout() {
             where: {
                 active: true,
                 lastActiveAt: {
-                    lte: new Date(Date.now() - 1000 * 60 * 10) // 10 minutes
+                    lte: new Date(cutoff) // 10 minutes
                 }
             }
         });
         for (const machine of machines) {
+            if (activityCache.hasRecentMachineHeartbeat(machine.id, cutoff)) continue;
             const updated = await db.machine.updateManyAndReturn({
-                where: { id: machine.id, active: true },
+                where: { id: machine.id, active: true, lastActiveAt: machine.lastActiveAt },
                 data: { active: false }
             });
             if (updated.length === 0) {

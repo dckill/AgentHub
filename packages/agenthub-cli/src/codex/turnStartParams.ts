@@ -13,6 +13,9 @@ export interface TurnStartOptions {
     sandbox?: SandboxMode;
     effort?: ReasoningEffort;
     extraInputItems?: InputItem[];
+    outputSchema?: Record<string,unknown>;
+    parentTurnId?:string;
+    rootTurnId?:string;
 }
 
 export function buildTurnStartParams(
@@ -29,6 +32,11 @@ export function buildTurnStartParams(
     };
 
     if (opts?.clientUserMessageId) params.clientUserMessageId = opts.clientUserMessageId;
+    if(opts?.outputSchema)params.outputSchema=opts.outputSchema;
+    if(opts?.parentTurnId){
+        params.parentTurnId=opts.parentTurnId;
+        params.rootTurnId=opts.rootTurnId??opts.parentTurnId;
+    }
     if (opts?.cwd) params.cwd = opts.cwd;
     if (opts?.approvalPolicy) params.approvalPolicy = opts.approvalPolicy;
     if (opts?.model) params.model = opts.model;

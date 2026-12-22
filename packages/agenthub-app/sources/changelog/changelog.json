@@ -2,10 +2,10 @@
   "defaultLocale": "en",
   "locales": {
     "en": {
-      "latestVersion": 19
+      "latestVersion": 34
     },
     "zh-Hans": {
-      "latestVersion": 19
+      "latestVersion": 34
     }
   }
 }

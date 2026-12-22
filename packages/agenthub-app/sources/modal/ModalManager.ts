@@ -13,7 +13,7 @@ class ModalManagerClass implements IModal {
     setFunctions(
         showModal: (config: Omit<ModalConfig, 'id'>) => string,
         hideModal: (id: string) => void,
-        hideAllModals: () => void
+        hideAllModals: () => void,
     ) {
         this.showModalFn = showModal;
         this.hideModalFn = hideModal;
@@ -36,7 +36,7 @@ class ModalManagerClass implements IModal {
                 type: 'alert',
                 title,
                 message,
-                buttons: buttons || [{ text: t('common.ok') }]
+                buttons: buttons || [{ text: t('common.ok') }],
             } as Omit<ModalConfig, 'id'>);
         } else {
             // Keep native alert on iOS.
@@ -51,7 +51,7 @@ class ModalManagerClass implements IModal {
             cancelText?: string;
             confirmText?: string;
             destructive?: boolean;
-        }
+        },
     ): Promise<boolean> {
         if (shouldUseCustomModal(Platform.OS, 'confirm')) {
             // Show custom modal on web and Android to keep interaction style consistent.
@@ -66,7 +66,7 @@ class ModalManagerClass implements IModal {
                 message,
                 cancelText: options?.cancelText,
                 confirmText: options?.confirmText,
-                destructive: options?.destructive
+                destructive: options?.destructive,
             } as Omit<ModalConfig, 'id'>);
 
             return new Promise<boolean>((resolve) => {
@@ -82,15 +82,15 @@ class ModalManagerClass implements IModal {
                         {
                             text: options?.cancelText || t('common.cancel'),
                             style: 'cancel',
-                            onPress: () => resolve(false)
+                            onPress: () => resolve(false),
                         },
                         {
                             text: options?.confirmText || t('common.ok'),
                             style: options?.destructive ? 'destructive' : 'default',
-                            onPress: () => resolve(true)
-                        }
+                            onPress: () => resolve(true),
+                        },
                     ],
-                    { cancelable: false }
+                    { cancelable: false },
                 );
             });
         }
@@ -104,7 +104,7 @@ class ModalManagerClass implements IModal {
 
         return this.showModalFn({
             ...config,
-            type: 'custom'
+            type: 'custom',
         });
     }
 
@@ -118,12 +118,8 @@ class ModalManagerClass implements IModal {
     }
 
     hideAll(): void {
-        if (!this.hideAllModalsFn) {
-            console.error('ModalManager not initialized. Make sure ModalProvider is mounted.');
-            return;
-        }
-
-        this.hideAllModalsFn();
+        // Account teardown can run before the provider mounts.
+        this.hideAllModalsFn?.();
     }
 
     resolveConfirm(id: string, value: boolean): void {
@@ -151,7 +147,7 @@ class ModalManagerClass implements IModal {
             cancelText?: string;
             confirmText?: string;
             inputType?: 'default' | 'secure-text' | 'email-address' | 'numeric';
-        }
+        },
     ): Promise<string | null> {
         if (!shouldUseCustomModal(Platform.OS, 'prompt') && !options?.inputType) {
             // Use native Alert.prompt on iOS (only supports basic text input)
@@ -164,16 +160,16 @@ class ModalManagerClass implements IModal {
                         {
                             text: options?.cancelText || t('common.cancel'),
                             style: 'cancel',
-                            onPress: () => resolve(null)
+                            onPress: () => resolve(null),
                         },
                         {
                             text: options?.confirmText || t('common.ok'),
-                            onPress: (text?: string) => resolve(text || null)
-                        }
+                            onPress: (text?: string) => resolve(text || null),
+                        },
                     ],
                     'plain-text',
                     options?.defaultValue,
-                    'default'
+                    'default',
                 );
             });
         } else {
@@ -191,7 +187,7 @@ class ModalManagerClass implements IModal {
                 defaultValue: options?.defaultValue,
                 cancelText: options?.cancelText,
                 confirmText: options?.confirmText,
-                inputType: options?.inputType
+                inputType: options?.inputType,
             } as Omit<ModalConfig, 'id'>);
 
             return new Promise<string | null>((resolve) => {

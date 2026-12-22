@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { darkTheme, lightTheme } from '@/theme';
-import { getAgentLabelChipVisuals, getProjectCardVisuals, getSessionStateChip, getSessionRowVisuals } from './sessionListVisuals';
+import {
+    getAgentLabelChipVisuals,
+    getProjectCardVisuals,
+    getSessionStateChip,
+    getSessionRowVisuals,
+    getSessionSurfaces,
+} from './sessionListVisuals';
 
 describe('getSessionStateChip', () => {
     it('maps active work states to AgentHub chip tones', () => {
@@ -11,40 +17,31 @@ describe('getSessionStateChip', () => {
     });
 });
 
-describe('getProjectCardVisuals', () => {
-    it('uses raised glass for project cards', () => {
-        expect(getProjectCardVisuals(darkTheme)).toEqual({
-            backgroundColor: darkTheme.colors.glass.raised,
-            borderColor: darkTheme.colors.glass.border,
-            shadowColor: darkTheme.colors.glass.shadow,
-        });
+describe.each([lightTheme, darkTheme])('session list surfaces', (theme) => {
+    it('reserves the tinted surface for the project heading and highlights selected sessions', () => {
+        const card = getProjectCardVisuals(theme);
+        expect(card.backgroundColor).toBe(theme.dark ? '#14181C' : '#FFFFFF');
+        expect(getSessionRowVisuals(theme).backgroundColor).toBe(card.backgroundColor);
+        expect(getSessionSurfaces(theme).heading).toBe(theme.dark ? '#222B33' : '#EDF3F8');
+        expect(getSessionRowVisuals(theme, true).backgroundColor).toBe(theme.colors.accentSoft);
     });
-});
 
-describe('getSessionRowVisuals', () => {
-    it('uses hover glass for normal rows and accent soft for selected rows', () => {
-        expect(getSessionRowVisuals(lightTheme, false)).toMatchObject({
-            backgroundColor: lightTheme.colors.glass.background,
-            borderColor: lightTheme.colors.divider,
-        });
-
-        expect(getSessionRowVisuals(lightTheme, true)).toMatchObject({
-            backgroundColor: lightTheme.colors.accentSoft,
-            borderColor: lightTheme.colors.borderStrong,
-        });
-    });
-});
-
-describe('getAgentLabelChipVisuals', () => {
-    it('uses compact filled labels with separate Codex and Claude colors', () => {
-        expect(getAgentLabelChipVisuals(lightTheme, 'codex')).toMatchObject({
-            backgroundColor: 'rgba(47, 115, 217, 0.12)',
-            textColor: lightTheme.colors.text,
-        });
-
-        expect(getAgentLabelChipVisuals(lightTheme, 'claude')).toMatchObject({
-            backgroundColor: 'rgba(21, 138, 75, 0.11)',
-            textColor: lightTheme.colors.text,
-        });
+    it('distinguishes Codex and Claude with readable text on each badge', () => {
+        const codex = getAgentLabelChipVisuals(theme, 'codex');
+        const claude = getAgentLabelChipVisuals(theme, 'claude');
+        expect(codex.backgroundColor).not.toBe(claude.backgroundColor);
+        for (const chip of [codex, claude]) {
+            const luminances = [chip.backgroundColor, chip.textColor].map((hex) => {
+                const [r, g, b] = hex
+                    .slice(1)
+                    .match(/../g)!
+                    .map((channel) => {
+                        const value = parseInt(channel, 16) / 255;
+                        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+                    });
+                return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            });
+            expect((Math.max(...luminances) + 0.05) / (Math.min(...luminances) + 0.05)).toBeGreaterThanOrEqual(4.5);
+        }
     });
 });

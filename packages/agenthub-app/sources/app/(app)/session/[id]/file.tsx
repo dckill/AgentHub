@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { View, ActivityIndicator, Platform, Pressable, ScrollView } from 'react-native';
-import { Image } from 'expo-image';
+import { ChatImage } from '@/components/ChatImage';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SvgXml } from 'react-native-svg';
 import { useLocalSearchParams } from 'expo-router';
@@ -10,16 +10,15 @@ import { SimpleSyntaxHighlighter } from '@/components/SimpleSyntaxHighlighter';
 import { HorizontalScrollView } from '@/components/HorizontalScrollView';
 import { Typography } from '@/constants/Typography';
 import { sessionExec } from '@/sync/ops';
-import { storage, useSessionFileCache, useSetting } from '@/sync/storage';
+import { storage, useSessionFileCache, useSessionGitStatusFiles, useSetting } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { Modal } from '@/modal';
 import { useUnistyles, StyleSheet } from 'react-native-unistyles';
 import { layout } from '@/components/layout';
 import { t } from '@/text';
-import { FileIcon } from '@/components/FileIcon';
+import { FileViewerHeader, MarkdownModeTabs } from '@/components/FileViewerHeader';
 import { decodeSessionFileRoutePath, resolveSessionFilePath } from '@/utils/sessionFileLinks';
 import { useFileScale } from '@/hooks/useScale';
-import { useGitStatusFiles } from '@/hooks/useGitStatusFiles';
 import { useGitActions } from '@/hooks/useGitActions';
 import type { GitFileStatus } from '@/sync/gitStatusFiles';
 import { buildGitFileDiffExec, type GitFileDiffSource } from '@/utils/gitDiffCommand';
@@ -53,6 +52,11 @@ function formatLineChanges(file: GitFileStatus): string {
 }
 
 export default React.memo(function FileScreen() {
+    const { id, path, source, status } = useLocalSearchParams();
+    return <FileDocument key={JSON.stringify([id, path, source, status])} />;
+});
+
+const FileDocument = React.memo(function FileDocument() {
     const { theme } = useUnistyles();
     const { scale, s } = useFileScale();
     const wrapLinesInDiffs = useSetting('wrapLinesInDiffs');
@@ -65,8 +69,8 @@ export default React.memo(function FileScreen() {
     const statusParam = searchParams.status as GitFileStatus['status'] | undefined;
     const requestedLine = lineParam ? Number.parseInt(lineParam, 10) : null;
     const requestedColumn = columnParam ? Number.parseInt(columnParam, 10) : null;
-    const session = storage.getState().sessions[sessionId!];
-    const sessionPath = session?.metadata?.path ?? null;
+    const machineId = storage((state) => state.sessions[sessionId!]?.metadata?.machineId);
+    const sessionPath = storage((state) => state.sessions[sessionId!]?.metadata?.path ?? null);
     let rawPath = '';
 
     rawPath = encodedPath ? decodeSessionFileRoutePath(encodedPath) : '';
@@ -75,21 +79,21 @@ export default React.memo(function FileScreen() {
     const gitDiffPath = resolvedPath?.withinSessionRoot ? resolvedPath.relativePath : null;
     const fileName = filePath.split('/').pop() || filePath;
     const initialPreviewKind = classifyFilePreview(filePath).kind;
-    const gitStatusFilesQuery = useGitStatusFiles(sessionId!);
+    const statusFiles = useSessionGitStatusFiles(sessionId!);
     const gitActions = useGitActions(sessionId!);
     const currentGitFile = React.useMemo(() => {
-        const statusFiles = gitStatusFilesQuery.data;
         if (!statusFiles || !gitDiffPath) return null;
-        const pool = diffSourceParam === 'staged'
-            ? statusFiles.stagedFiles
-            : diffSourceParam === 'unstaged'
-                ? statusFiles.unstagedFiles
-                : [...statusFiles.stagedFiles, ...statusFiles.unstagedFiles];
-        return pool.find((file) => file.fullPath === gitDiffPath || file.fullPath === rawPath) ?? null;
-    }, [diffSourceParam, gitDiffPath, gitStatusFilesQuery.data, rawPath]);
+        const match = (file: GitFileStatus) => file.fullPath === gitDiffPath || file.fullPath === rawPath;
+        return (
+            (diffSourceParam !== 'unstaged' ? statusFiles.stagedFiles.find(match) : null) ??
+            (diffSourceParam !== 'staged' ? statusFiles.unstagedFiles.find(match) : null) ??
+            null
+        );
+    }, [diffSourceParam, gitDiffPath, statusFiles, rawPath]);
 
     // Read from Zustand cache for instant rendering on revisit
-    const fileCacheVersion = currentGitFile ? getFilePrefetchVersion(currentGitFile) : undefined;
+    const wantsDiff = !!diffSourceParam && statusParam !== 'untracked' && !requestedLine;
+    const fileCacheVersion = wantsDiff && currentGitFile ? getFilePrefetchVersion(currentGitFile) : undefined;
     const cached = useSessionFileCache(sessionId!, filePath, fileCacheVersion);
     const hasCachedPreview = !!cached;
     const cachedRef = React.useRef(cached);
@@ -110,7 +114,14 @@ export default React.memo(function FileScreen() {
             previewKind: cached.isBinary ? 'binary' : initialPreviewKind,
         };
     });
-    const [diffContent, setDiffContent] = React.useState<string | null>(() => cached?.diff ?? null);
+    const [diffContent, setDiffContent] = React.useState<string | null>(() =>
+        wantsDiff ? (cached?.diff ?? null) : null,
+    );
+    const [sourceRequested, setSourceRequested] = React.useState(false);
+    const activePatch = React.useRef<string | null>(null);
+    const [expanded, setExpanded] = React.useState(false);
+    const [ignoreWhitespace, setIgnoreWhitespace] = React.useState(false);
+    const [reviewDiff, setReviewDiff] = React.useState<string | null>(null);
     const [displayMode, setDisplayMode] = React.useState<FileDisplayMode>('diff');
     const userSelectedDisplayModeRef = React.useRef(false);
     const [markdownMode, setMarkdownMode] = React.useState<'source' | 'preview'>('source');
@@ -124,15 +135,16 @@ export default React.memo(function FileScreen() {
     const previewScrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
     const sourceScrollRef = React.useRef<React.ElementRef<typeof ScrollView>>(null);
 
-    // Load file content (fetches in background even if cache exists)
+    // Load file content on demand. Git routes show the patch first. Read the source only on demand or if no patch exists.
     React.useEffect(() => {
         let isCancelled = false;
+        const controller = new AbortController();
         const generation = sync.getAccountGeneration();
         const isCurrent = () => !isCancelled && generation !== null && sync.getAccountGeneration() === generation;
         const cachedAtRequestStart = cachedRef.current;
 
         const loadFile = async () => {
-            let fetchedDiff: string | null = null;
+            let fetchedDiff = sourceRequested ? activePatch.current : null;
             try {
                 if (!isCurrent()) return;
                 // Only show loading spinner if no cache
@@ -143,16 +155,17 @@ export default React.memo(function FileScreen() {
                 setSkippedLargeFile(false);
 
                 // Fetch git diff for the file (if in git repo)
-                if (sessionPath && sessionId && gitDiffPath && gitDiffPath !== '.') {
+                if (wantsDiff && !sourceRequested && sessionPath && sessionId && gitDiffPath && gitDiffPath !== '.') {
                     try {
                         const diffResponse = await sessionExec(sessionId, {
                             ...buildGitFileDiffExec(gitDiffPath, diffSourceParam),
                             cwd: sessionPath,
-                            timeout: 5000
+                            timeout: 5000,
                         });
 
-                        if (isCurrent() && diffResponse.success && diffResponse.stdout?.trim()) {
-                            fetchedDiff = diffResponse.stdout;
+                        if (isCurrent() && diffResponse.success) {
+                            fetchedDiff = diffResponse.stdout?.trim() ? diffResponse.stdout : null;
+                            activePatch.current = fetchedDiff;
                             setDiffContent(fetchedDiff);
                         }
                     } catch {
@@ -160,25 +173,28 @@ export default React.memo(function FileScreen() {
                     }
                 }
 
-                if (statusParam === 'deleted' && fetchedDiff) {
+                if (fetchedDiff && (!sourceRequested || statusParam === 'deleted')) {
                     if (isCurrent()) {
                         setFileContent(null);
+                        setTruncated(false);
                     }
                     return;
                 }
 
+                if (!isCurrent()) return;
                 const loaded = await loadFilePreviewContent({
-                    source: { kind: 'session', id: sessionId, cwd: sessionPath },
+                    signal: controller.signal,
+                    source:
+                        machineId && resolvedPath && !diffSourceParam
+                            ? { kind: 'machine', id: machineId }
+                            : { kind: 'session', id: sessionId, cwd: sessionPath },
                     filePath,
                     fileName,
-                    confirmLargeFile: ({ size }) => Modal.confirm(
-                        t('files.largeFileTitle'),
-                        t('files.largeFileMessage', { fileName, size }),
-                        {
+                    confirmLargeFile: ({ size }) =>
+                        Modal.confirm(t('files.largeFileTitle'), t('files.largeFileMessage', { fileName, size }), {
                             cancelText: t('files.largeFileCancel'),
                             confirmText: t('files.largeFileConfirm'),
-                        }
-                    ),
+                        }),
                 });
                 if (isCurrent()) {
                     setTruncated(loaded.truncated);
@@ -199,23 +215,23 @@ export default React.memo(function FileScreen() {
                     });
 
                     if (loaded.previewKind !== 'image') {
-                        storage.getState().applyFileCache(
-                            sessionId!,
-                            filePath,
-                            loaded.content,
-                            fetchedDiff,
-                            loaded.isBinary,
-                            loaded.totalSize,
-                            loaded.truncated,
-                            fileCacheVersion,
-                        );
+                        storage
+                            .getState()
+                            .applyFileCache(
+                                sessionId!,
+                                filePath,
+                                loaded.content,
+                                fetchedDiff,
+                                loaded.isBinary,
+                                loaded.totalSize,
+                                loaded.truncated,
+                                fileCacheVersion,
+                            );
                     }
                 }
             } catch {
                 if (isCurrent()) {
-                    if (fetchedDiff) {
-                        setFileContent(null);
-                    } else if (!cachedAtRequestStart) {
+                    if (!cachedAtRequestStart) {
                         setError(t('files.fileLoadFailed'));
                     }
                 }
@@ -230,8 +246,50 @@ export default React.memo(function FileScreen() {
 
         return () => {
             isCancelled = true;
+            controller.abort();
         };
-    }, [diffSourceParam, fileCacheVersion, fileName, filePath, gitDiffPath, loadAttempt, sessionId, sessionPath, statusParam]);
+    }, [
+        machineId,
+        diffSourceParam,
+        fileCacheVersion,
+        fileName,
+        filePath,
+        gitDiffPath,
+        loadAttempt,
+        sourceRequested,
+        wantsDiff,
+        sessionId,
+        sessionPath,
+        statusParam,
+    ]);
+
+    React.useEffect(() => {
+        setReviewDiff(null);
+        if (!diffContent || !gitDiffPath || !sessionPath || !sessionId || (!expanded && !ignoreWhitespace)) return;
+        let cancelled = false;
+        const generation = sync.getAccountGeneration();
+        if (generation === null) return;
+        const isCurrent = () => !cancelled && sync.getAccountGeneration() === generation;
+        void sessionExec(sessionId, {
+            ...buildGitFileDiffExec(gitDiffPath, diffSourceParam, { expanded, ignoreWhitespace }),
+            cwd: sessionPath,
+            timeout: 5000,
+        })
+            .then((response) => {
+                if (!isCurrent()) return;
+                if (!response.success) throw new Error('Diff unavailable');
+                setReviewDiff(response.stdout ?? '');
+            })
+            .catch(() => {
+                if (!isCurrent()) return;
+                setExpanded(false);
+                setIgnoreWhitespace(false);
+                Modal.alert(t('common.error'), t('files.fileLoadFailed'));
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [diffContent, diffSourceParam, expanded, ignoreWhitespace, gitDiffPath, sessionId, sessionPath]);
 
     const handleRetry = React.useCallback(() => {
         setLoadAttempt((attempt) => attempt + 1);
@@ -241,61 +299,78 @@ export default React.memo(function FileScreen() {
         userSelectedDisplayModeRef.current = false;
     }, [diffSourceParam, filePath, requestedLine]);
 
-    const selectDisplayMode = React.useCallback((mode: FileDisplayMode) => {
-        userSelectedDisplayModeRef.current = true;
-        setDisplayMode(mode);
-    }, []);
+    const selectDisplayMode = React.useCallback(
+        (mode: FileDisplayMode) => {
+            userSelectedDisplayModeRef.current = true;
+            if (mode === 'file' && statusParam !== 'deleted') setSourceRequested(true);
+            setDisplayMode(mode);
+        },
+        [statusParam],
+    );
 
     // Set default display mode based on diff availability without overriding a manual tab choice.
     React.useEffect(() => {
-        setDisplayMode((currentMode) => resolveFileDisplayModeAfterContentUpdate(currentMode, {
-            hasDiffContent: !!diffContent,
-            hasFileContent: !!fileContent,
-            requestedLine,
-            userSelectedDisplayMode: userSelectedDisplayModeRef.current,
-        }));
+        setDisplayMode((currentMode) =>
+            resolveFileDisplayModeAfterContentUpdate(currentMode, {
+                hasDiffContent: !!diffContent,
+                hasFileContent: !!fileContent,
+                requestedLine,
+                userSelectedDisplayMode: userSelectedDisplayModeRef.current,
+            }),
+        );
     }, [diffContent, fileContent, requestedLine]);
 
     const language = detectLanguageFromPath(filePath);
     const isMarkdownFile = isMarkdownFilePath(filePath);
     const canPreviewMarkdown = isMarkdownFile && !!fileContent?.content && !fileContent.isBinary;
-    const visiblePath = requestedLine !== null && requestedLine > 0
-        ? `${filePath}:${requestedLine}${requestedColumn !== null && requestedColumn > 0 ? `:${requestedColumn}` : ''}`
-        : filePath;
+    const visiblePath =
+        requestedLine !== null && requestedLine > 0
+            ? `${filePath}:${requestedLine}${requestedColumn !== null && requestedColumn > 0 ? `:${requestedColumn}` : ''}`
+            : filePath;
     const statusPresentation = currentGitFile
         ? getGitFileStatusPresentation(currentGitFile.status)
         : statusParam
-            ? getGitFileStatusPresentation(statusParam)
-            : null;
+          ? getGitFileStatusPresentation(statusParam)
+          : null;
     const lineChanges = currentGitFile ? formatLineChanges(currentGitFile) : '';
-    const sourceLabel = currentGitFile ? (currentGitFile.isStaged ? t('files.stagedTab') : t('files.unstagedTab')) : null;
+    const sourceLabel = currentGitFile
+        ? currentGitFile.isStaged
+            ? t('files.stagedTab')
+            : t('files.unstagedTab')
+        : null;
+    const showMarkdown = canPreviewMarkdown && displayMode === 'file' && markdownMode === 'preview';
     const markdownPreviewContent = React.useMemo(() => {
-        if (!canPreviewMarkdown || !fileContent?.content) return fileContent?.content ?? '';
+        if (!showMarkdown || !fileContent?.content) return fileContent?.content ?? '';
         return getMarkdownFilePreviewContent(fileContent.content, markdownImageMap);
-    }, [canPreviewMarkdown, fileContent?.content, markdownImageMap]);
+    }, [showMarkdown, fileContent?.content, markdownImageMap]);
 
     React.useEffect(() => {
-        if (!canPreviewMarkdown || !fileContent?.content || !sessionId) {
+        if (!showMarkdown || !fileContent?.content || !sessionId) {
             setMarkdownImageMap({});
             return;
         }
 
         let cancelled = false;
+        const generation = sync.getAccountGeneration();
+        if (generation === null) return;
+        const isCurrent = () => !cancelled && sync.getAccountGeneration() === generation;
         setMarkdownImageMap({});
         loadMarkdownImageMapForFile({
             markdown: fileContent.content,
             markdownFilePath: filePath,
             source: { kind: 'session', id: sessionId, cwd: sessionPath },
-        }).then((map) => {
-            if (!cancelled) setMarkdownImageMap(map);
-        }).catch(() => {
-            if (!cancelled) setMarkdownImageMap({});
-        });
+        })
+            .then((map) => {
+                if (isCurrent()) setMarkdownImageMap(map);
+            })
+            .catch(() => {
+                if (isCurrent()) setMarkdownImageMap({});
+            });
 
         return () => {
             cancelled = true;
         };
-    }, [canPreviewMarkdown, fileContent?.content, filePath, sessionId, sessionPath]);
+    }, [showMarkdown, fileContent?.content, filePath, sessionId, sessionPath]);
 
     React.useEffect(() => {
         if (Platform.OS !== 'web') return;
@@ -314,13 +389,7 @@ export default React.memo(function FileScreen() {
     }, [displayMode, fileContent?.content, markdownMode]);
 
     if (isLoading) {
-        return (
-            <FileStateScreen
-                title={t('files.loadingFile', { fileName })}
-                icon="file"
-                loading
-            />
-        );
+        return <FileStateScreen title={t('files.loadingFile', { fileName })} icon="file" loading />;
     }
 
     if (error) {
@@ -371,69 +440,68 @@ export default React.memo(function FileScreen() {
         />
     ) : null;
 
-    const content = displayMode === 'diff' && diffContent ? (
-        <View style={styles.diffContent}>
-            <ToolDiffView
-                patch={diffContent}
-                fileName={fileName}
-                style={styles.diffViewer}
-                showLineNumbers
-                scrollable
-                scaleMultiplier={scale}
-            />
-        </View>
-    ) : displayMode === 'file' && fileContent?.previewKind === 'image' && fileContent.imageUri ? (
-        <View style={styles.imagePreviewContainer}>
-            <Image
-                source={{ uri: fileContent.imageUri }}
-                contentFit="contain"
-                style={styles.imagePreview}
-            />
-        </View>
-    ) : displayMode === 'file' && fileContent?.previewKind === 'svg' && fileContent.content ? (
-        <View style={styles.imagePreviewContainer}>
-            <SvgXml
-                xml={fileContent.content}
-                width="100%"
-                height="100%"
-            />
-        </View>
-    ) : displayMode === 'file' && canPreviewMarkdown && markdownMode === 'preview' ? (
-        <ScrollView
-            ref={previewScrollRef}
-            style={styles.previewScroll}
-            contentContainerStyle={styles.previewContent}
-            accessibilityLabel={t('files.preview')}
-            role="region"
-            tabIndex={Platform.OS === 'web' ? 0 : undefined}
-        >
-            <MarkdownView markdown={markdownPreviewContent} showOptions={false} />
-        </ScrollView>
-    ) : displayMode === 'file' && sourceCode ? (
-        wrapLinesInDiffs ? sourceCode : (
+    const content =
+        displayMode === 'diff' && diffContent ? (
+            <View style={styles.diffContent}>
+                {reviewDiff === '' ? (
+                    <Text>{t('files.noChanges')}</Text>
+                ) : (
+                    <ToolDiffView
+                        patch={reviewDiff ?? diffContent}
+                        fileName={fileName}
+                        style={styles.diffViewer}
+                        showLineNumbers
+                        scrollable
+                        scaleMultiplier={scale}
+                    />
+                )}
+            </View>
+        ) : displayMode === 'file' && fileContent?.previewKind === 'image' && fileContent.imageUri ? (
+            <View style={styles.imagePreviewContainer}>
+                <ChatImage fill key={filePath} name={fileName} uri={fileContent.imageUri} retry={handleRetry} />
+            </View>
+        ) : displayMode === 'file' && fileContent?.previewKind === 'svg' && fileContent.content ? (
+            <View style={styles.imagePreviewContainer}>
+                <SvgXml xml={fileContent.content} width="100%" height="100%" />
+            </View>
+        ) : displayMode === 'file' && canPreviewMarkdown && markdownMode === 'preview' ? (
             <ScrollView
-                ref={sourceScrollRef}
-                style={styles.sourceVerticalScroll}
-                contentContainerStyle={styles.sourceVerticalContent}
-                accessibilityLabel={t('files.file')}
+                ref={previewScrollRef}
+                style={styles.previewScroll}
+                contentContainerStyle={styles.previewContent}
+                accessibilityLabel={t('files.preview')}
                 role="region"
                 tabIndex={Platform.OS === 'web' ? 0 : undefined}
             >
-                <HorizontalScrollView
-                    contentContainerStyle={styles.sourceHorizontalContent}
-                    accessibilityLabel={t('files.source')}
+                <MarkdownView markdown={markdownPreviewContent} showOptions={false} />
+            </ScrollView>
+        ) : displayMode === 'file' && sourceCode ? (
+            wrapLinesInDiffs ? (
+                sourceCode
+            ) : (
+                <ScrollView
+                    ref={sourceScrollRef}
+                    style={styles.sourceVerticalScroll}
+                    contentContainerStyle={styles.sourceVerticalContent}
+                    accessibilityLabel={t('files.file')}
                     role="region"
                     tabIndex={Platform.OS === 'web' ? 0 : undefined}
                 >
-                    {sourceCode}
-                </HorizontalScrollView>
-            </ScrollView>
-        )
-    ) : displayMode === 'file' && fileContent && !fileContent.content ? (
-        <EmptyFilePanel label={t('files.fileEmpty')} />
-    ) : !diffContent && !fileContent?.content ? (
-        <EmptyFilePanel label={t('files.noChanges')} />
-    ) : null;
+                    <HorizontalScrollView
+                        contentContainerStyle={styles.sourceHorizontalContent}
+                        accessibilityLabel={t('files.source')}
+                        role="region"
+                        tabIndex={Platform.OS === 'web' ? 0 : undefined}
+                    >
+                        {sourceCode}
+                    </HorizontalScrollView>
+                </ScrollView>
+            )
+        ) : displayMode === 'file' && fileContent && !fileContent.content ? (
+            <EmptyFilePanel label={t('files.fileEmpty')} />
+        ) : !diffContent && !fileContent?.content ? (
+            <EmptyFilePanel label={t('files.noChanges')} />
+        ) : null;
 
     return (
         <View role="main" style={styles.page}>
@@ -441,40 +509,31 @@ export default React.memo(function FileScreen() {
             <FileCanvasBackground />
             <View style={styles.container}>
                 <GlassSurface tone="floating" style={styles.headerCard}>
-                    <View style={styles.fileHeroRow}>
-                        <View style={styles.fileIconFrame}>
-                            <FileIcon fileName={fileName} size={s(34)} />
+                    <FileViewerHeader fileName={fileName} path={visiblePath} size={totalSize} />
+                    {(statusPresentation || sourceLabel || lineChanges) && (
+                        <View style={styles.metaRow}>
+                            {statusPresentation && (
+                                <FileStatusBadge
+                                    label={t(statusPresentation.labelKey)}
+                                    icon={statusPresentation.icon as React.ComponentProps<typeof Octicons>['name']}
+                                    tone={statusPresentation.tone}
+                                />
+                            )}
+                            {sourceLabel && <MetaPill label={sourceLabel} />}
+                            {!!lineChanges && <MetaPill label={lineChanges} mono />}
                         </View>
-                        <View style={styles.fileTitleBlock}>
-                            <Text style={[styles.fileName, { fontSize: s(18), lineHeight: s(24) }]} numberOfLines={1}>
-                                {fileName}
-                            </Text>
-                            <Text style={[styles.filePath, { fontSize: s(12), lineHeight: s(17) }]} numberOfLines={2}>
-                                {visiblePath}
-                            </Text>
-                        </View>
-                    </View>
-
-                    <View style={styles.metaRow}>
-                        {statusPresentation && (
-                            <FileStatusBadge
-                                label={t(statusPresentation.labelKey)}
-                                icon={statusPresentation.icon as React.ComponentProps<typeof Octicons>['name']}
-                                tone={statusPresentation.tone}
-                            />
-                        )}
-                        {sourceLabel && <MetaPill label={sourceLabel} />}
-                        {!!lineChanges && <MetaPill label={lineChanges} mono />}
-                        {totalSize != null && <MetaPill label={formatSize(totalSize)} />}
-                    </View>
-
+                    )}
                     {currentGitFile && (
                         <View style={styles.actionRow}>
                             <GitFileActionButton
                                 label={currentGitFile.isStaged ? t('gitActions.unstage') : t('gitActions.stage')}
                                 icon={currentGitFile.isStaged ? 'diff-removed' : 'diff-added'}
                                 disabled={gitActions.loading}
-                                onPress={() => currentGitFile.isStaged ? gitActions.unstageFile(currentGitFile) : gitActions.stageFile(currentGitFile)}
+                                onPress={() =>
+                                    currentGitFile.isStaged
+                                        ? gitActions.unstageFile(currentGitFile)
+                                        : gitActions.stageFile(currentGitFile)
+                                }
                             />
                             <GitFileActionButton
                                 label={t('gitActions.discard')}
@@ -486,7 +545,7 @@ export default React.memo(function FileScreen() {
                         </View>
                     )}
 
-                    {diffContent && (
+                    {diffContent && statusParam !== 'deleted' && (
                         <View accessibilityRole="tablist" style={styles.segmentedRow}>
                             <SegmentButton
                                 label={t('files.diff')}
@@ -501,51 +560,55 @@ export default React.memo(function FileScreen() {
                         </View>
                     )}
 
-                    {displayMode === 'file' && canPreviewMarkdown && (
-                        <View accessibilityRole="tablist" style={styles.segmentedRowCompact}>
-                            <SegmentButton
-                                label={t('files.source')}
-                                selected={markdownMode === 'source'}
-                                onPress={() => setMarkdownMode('source')}
-                                compact
-                            />
-                            <SegmentButton
-                                label={t('files.preview')}
-                                selected={markdownMode === 'preview'}
-                                onPress={() => setMarkdownMode('preview')}
-                                compact
-                            />
+                    {displayMode === 'diff' && diffContent && gitDiffPath && (
+                        <View style={styles.actionRow}>
+                            <Pressable
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: expanded }}
+                                onPress={() => setExpanded((value) => !value)}
+                                style={{ minHeight: 44, justifyContent: 'center' }}
+                            >
+                                <Text style={{ color: expanded ? theme.colors.textLink : theme.colors.textSecondary }}>
+                                    {expanded ? '✓ ' : ''}
+                                    {t('files.expandContext')}
+                                </Text>
+                            </Pressable>
+                            <Pressable
+                                accessibilityRole="checkbox"
+                                accessibilityState={{ checked: ignoreWhitespace }}
+                                onPress={() => setIgnoreWhitespace((value) => !value)}
+                                style={{ minHeight: 44, justifyContent: 'center' }}
+                            >
+                                <Text
+                                    style={{
+                                        color: ignoreWhitespace ? theme.colors.textLink : theme.colors.textSecondary,
+                                    }}
+                                >
+                                    {ignoreWhitespace ? '✓ ' : ''}
+                                    {t('files.ignoreWhitespace')}
+                                </Text>
+                            </Pressable>
                         </View>
+                    )}
+
+                    {displayMode === 'file' && canPreviewMarkdown && (
+                        <MarkdownModeTabs mode={markdownMode} onChange={setMarkdownMode} />
                     )}
                 </GlassSurface>
 
                 {truncated && totalSize != null && (
                     <GlassSurface tone="accent" sheen="subtle" edgeIntensity="subtle" style={styles.truncatedBanner}>
                         <Text style={[styles.truncatedText, { fontSize: s(12), lineHeight: s(16) }]}>
-                            {t('files.fileTruncated', { loaded: formatSize(fileContent?.content?.length ?? 0), total: formatSize(totalSize) })}
+                            {t('files.fileTruncated', {
+                                loaded: formatSize(fileContent?.content?.length ?? 0),
+                                total: formatSize(totalSize),
+                            })}
                         </Text>
                     </GlassSurface>
                 )}
 
                 <View style={styles.contentCard}>
-                    <View style={styles.readerHeader}>
-                        <View style={styles.readerTitleBlock}>
-                            <Text style={[styles.readerEyebrow, { fontSize: s(11), lineHeight: s(14) }]}>
-                                {displayMode === 'diff' ? t('files.diff') : t('files.file')}
-                            </Text>
-                            <Text style={[styles.readerTitle, { fontSize: s(14), lineHeight: s(18) }]} numberOfLines={1}>
-                                {displayMode === 'diff' && diffContent ? `${fileName} ${lineChanges || ''}`.trim() : language || fileName}
-                            </Text>
-                        </View>
-                        {displayMode === 'file' && totalSize != null && (
-                            <Text style={[styles.readerMeta, { fontSize: s(11), lineHeight: s(14) }]} numberOfLines={1}>
-                                {formatSize(totalSize)}
-                            </Text>
-                        )}
-                    </View>
-                    <View style={styles.readerBody}>
-                        {content}
-                    </View>
+                    <View style={styles.readerBody}>{content}</View>
                 </View>
             </View>
         </View>
@@ -558,25 +621,50 @@ function FileCanvasBackground() {
     return (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             <LinearGradient
-                colors={theme.dark
-                    ? ['#070A0B', '#0B1012', '#070A0B']
-                    : ['#FFFFFF', '#F6F9FA', '#EEF4F6']}
+                colors={theme.dark ? ['#070A0B', '#0B1012', '#070A0B'] : ['#FFFFFF', '#F6F9FA', '#EEF4F6']}
                 start={{ x: 0.05, y: 0 }}
                 end={{ x: 0.95, y: 1 }}
                 style={StyleSheet.absoluteFill}
             />
             <LinearGradient
-                colors={theme.dark
-                    ? ['rgba(148, 163, 184, 0.055)', 'rgba(148, 163, 184, 0.020)', 'rgba(148, 163, 184, 0)']
-                    : ['rgba(255, 255, 255, 0.72)', 'rgba(148, 163, 184, 0.050)', 'rgba(148, 163, 184, 0)']}
+                colors={
+                    theme.dark
+                        ? ['rgba(148, 163, 184, 0.055)', 'rgba(148, 163, 184, 0.020)', 'rgba(148, 163, 184, 0)']
+                        : ['rgba(255, 255, 255, 0.72)', 'rgba(148, 163, 184, 0.050)', 'rgba(148, 163, 184, 0)']
+                }
                 locations={[0, 0.48, 1]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={styles.backdropSheen}
             />
-            <View style={[styles.backdropLine, { left: '22%', backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(28, 44, 52, 0.045)' }]} />
-            <View style={[styles.backdropLine, { left: '64%', opacity: 0.62, backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(28, 44, 52, 0.035)' }]} />
-            <View style={[styles.backdropHorizontalLine, { top: '34%', backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(28, 44, 52, 0.030)' }]} />
+            <View
+                style={[
+                    styles.backdropLine,
+                    {
+                        left: '22%',
+                        backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.045)' : 'rgba(28, 44, 52, 0.045)',
+                    },
+                ]}
+            />
+            <View
+                style={[
+                    styles.backdropLine,
+                    {
+                        left: '64%',
+                        opacity: 0.62,
+                        backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(28, 44, 52, 0.035)',
+                    },
+                ]}
+            />
+            <View
+                style={[
+                    styles.backdropHorizontalLine,
+                    {
+                        top: '34%',
+                        backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.035)' : 'rgba(28, 44, 52, 0.030)',
+                    },
+                ]}
+            />
         </View>
     );
 }
@@ -613,14 +701,32 @@ const FileStateScreen = React.memo(function FileStateScreen({
                     tone="floating"
                     style={styles.stateCard}
                 >
-                    <View style={[styles.stateIcon, { backgroundColor: destructive ? theme.colors.box.error.background : theme.colors.accentSoft }]}>
+                    <View
+                        style={[
+                            styles.stateIcon,
+                            {
+                                backgroundColor: destructive
+                                    ? theme.colors.box.error.background
+                                    : theme.colors.accentSoft,
+                            },
+                        ]}
+                    >
                         {loading ? (
                             <ActivityIndicator size="small" color={iconColor} />
                         ) : (
                             <Octicons name={icon} size={s(22)} color={iconColor} />
                         )}
                     </View>
-                    <Text style={[styles.stateTitle, { fontSize: s(18), lineHeight: s(24), color: destructive ? theme.colors.textDestructive : theme.colors.text }]}>
+                    <Text
+                        style={[
+                            styles.stateTitle,
+                            {
+                                fontSize: s(18),
+                                lineHeight: s(24),
+                                color: destructive ? theme.colors.textDestructive : theme.colors.text,
+                            },
+                        ]}
+                    >
                         {title}
                     </Text>
                     {!!description && (
@@ -658,9 +764,7 @@ const EmptyFilePanel = React.memo(function EmptyFilePanel({ label }: { label: st
             <View style={styles.emptyIcon}>
                 <Octicons name="file" size={s(20)} color={theme.colors.textMuted} />
             </View>
-            <Text style={[styles.emptyText, { fontSize: s(15), lineHeight: s(21) }]}>
-                {label}
-            </Text>
+            <Text style={[styles.emptyText, { fontSize: s(15), lineHeight: s(21) }]}>{label}</Text>
         </View>
     );
 });
@@ -699,16 +803,24 @@ const FileStatusBadge = React.memo(function FileStatusBadge({
     const colors = getStatusToneColors(theme, tone);
 
     return (
-        <View style={[styles.statusBadge, { backgroundColor: colors.backgroundColor, borderColor: colors.borderColor }]}>
+        <View
+            style={[styles.statusBadge, { backgroundColor: colors.backgroundColor, borderColor: colors.borderColor }]}
+        >
             <Octicons name={icon} size={s(13)} color={colors.textColor} />
-            <Text style={[styles.statusBadgeText, { fontSize: s(11), lineHeight: s(14), color: colors.textColor }]} numberOfLines={1}>
+            <Text
+                style={[styles.statusBadgeText, { fontSize: s(11), lineHeight: s(14), color: colors.textColor }]}
+                numberOfLines={1}
+            >
                 {label}
             </Text>
         </View>
     );
 });
 
-function getStatusToneColors(theme: ReturnType<typeof useUnistyles>['theme'], tone: ReturnType<typeof getGitFileStatusPresentation>['tone']) {
+function getStatusToneColors(
+    theme: ReturnType<typeof useUnistyles>['theme'],
+    tone: ReturnType<typeof getGitFileStatusPresentation>['tone'],
+) {
     switch (tone) {
         case 'added':
             return {
@@ -748,12 +860,10 @@ const SegmentButton = React.memo(function SegmentButton({
     label,
     selected,
     onPress,
-    compact,
 }: {
     label: string;
     selected: boolean;
     onPress: () => void;
-    compact?: boolean;
 }) {
     const { theme } = useUnistyles();
     const { s } = useFileScale();
@@ -768,9 +878,8 @@ const SegmentButton = React.memo(function SegmentButton({
             {...getSpaceKeyActivationProps(onPress)}
             style={({ pressed }) => [
                 styles.segmentButton,
-                compact && styles.segmentButtonCompact,
                 {
-                    paddingHorizontal: compact ? s(12) : s(14),
+                    paddingHorizontal: s(14),
                     backgroundColor: selected ? theme.colors.accent : 'transparent',
                     borderColor: selected ? theme.colors.glass.edgeWarm : 'transparent',
                     opacity: pressed ? 0.76 : 1,
@@ -781,8 +890,8 @@ const SegmentButton = React.memo(function SegmentButton({
                 style={[
                     styles.segmentText,
                     {
-                        fontSize: compact ? s(12) : s(13),
-                        lineHeight: compact ? s(15) : s(17),
+                        fontSize: s(13),
+                        lineHeight: s(17),
                         color: selected ? theme.colors.button.primary.tint : theme.colors.textSecondary,
                     },
                 ]}
@@ -828,19 +937,23 @@ const GitFileActionButton = React.memo(function GitFileActionButton({
                 borderRadius: s(11),
                 backgroundColor: destructive
                     ? theme.colors.box.error.background
-                    : theme.dark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.58)',
+                    : theme.dark
+                      ? 'rgba(255, 255, 255, 0.055)'
+                      : 'rgba(255, 255, 255, 0.58)',
                 borderWidth: 1,
                 borderColor: destructive ? theme.colors.box.error.border : theme.colors.glass.border,
                 opacity: disabled ? 0.45 : pressed ? 0.72 : 1,
             })}
         >
             <Octicons name={icon} size={s(15)} color={color} />
-            <Text style={{
-                fontSize: s(13),
-                color: destructive ? color : theme.colors.text,
-                fontWeight: '600',
-                ...Typography.default('semiBold'),
-            }}>
+            <Text
+                style={{
+                    fontSize: s(13),
+                    color: destructive ? color : theme.colors.text,
+                    fontWeight: '600',
+                    ...Typography.default('semiBold'),
+                }}
+            >
                 {label}
             </Text>
         </Pressable>
@@ -882,39 +995,7 @@ const styles = StyleSheet.create((theme) => ({
         right: 0,
         height: StyleSheet.hairlineWidth,
     },
-    headerCard: {
-        padding: 14,
-        borderRadius: 18,
-        gap: 12,
-    },
-    fileHeroRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-    },
-    fileIconFrame: {
-        width: 48,
-        height: 48,
-        borderRadius: 14,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.64)',
-        borderWidth: 1,
-        borderColor: theme.colors.glass.border,
-    },
-    fileTitleBlock: {
-        flex: 1,
-        minWidth: 0,
-        gap: 2,
-    },
-    fileName: {
-        ...Typography.default('semiBold'),
-        color: theme.colors.text,
-    },
-    filePath: {
-        ...Typography.mono(),
-        color: theme.colors.textSecondary,
-    },
+    headerCard: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, gap: 4 },
     metaRow: {
         flexDirection: 'row',
         flexWrap: 'wrap',
@@ -963,16 +1044,6 @@ const styles = StyleSheet.create((theme) => ({
         borderWidth: 1,
         borderColor: theme.dark ? 'rgba(255, 255, 255, 0.055)' : 'rgba(255, 255, 255, 0.82)',
     },
-    segmentedRowCompact: {
-        alignSelf: 'flex-start',
-        flexDirection: 'row',
-        gap: 5,
-        padding: 3,
-        borderRadius: 12,
-        backgroundColor: theme.dark ? 'rgba(255, 255, 255, 0.040)' : 'rgba(238, 246, 248, 0.66)',
-        borderWidth: 1,
-        borderColor: theme.dark ? 'rgba(255, 255, 255, 0.050)' : 'rgba(255, 255, 255, 0.78)',
-    },
     segmentButton: {
         minHeight: 44,
         minWidth: 44,
@@ -981,10 +1052,6 @@ const styles = StyleSheet.create((theme) => ({
         justifyContent: 'center',
         borderRadius: 10,
         borderWidth: 1,
-    },
-    segmentButtonCompact: {
-        flex: 0,
-        borderRadius: 9,
     },
     segmentText: {
         ...Typography.default('semiBold'),
@@ -1012,36 +1079,6 @@ const styles = StyleSheet.create((theme) => ({
         shadowOpacity: theme.dark ? 0.2 : 0.08,
         shadowRadius: 14,
         shadowOffset: { width: 0, height: 8 },
-    },
-    readerHeader: {
-        minHeight: 46,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 10,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        backgroundColor: theme.colors.codeSurface.headerBackground,
-        borderBottomWidth: 1,
-        borderBottomColor: theme.colors.codeSurface.border,
-    },
-    readerTitleBlock: {
-        flex: 1,
-        minWidth: 0,
-        gap: 1,
-    },
-    readerEyebrow: {
-        ...Typography.default('semiBold'),
-        color: theme.colors.textSecondary,
-        textTransform: 'uppercase',
-    },
-    readerTitle: {
-        ...Typography.mono(),
-        color: theme.colors.text,
-    },
-    readerMeta: {
-        ...Typography.mono(),
-        color: theme.colors.textSecondary,
     },
     readerBody: {
         flex: 1,
@@ -1077,10 +1114,6 @@ const styles = StyleSheet.create((theme) => ({
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: 'transparent',
-    },
-    imagePreview: {
-        width: '100%',
-        height: '100%',
     },
     emptyPanel: {
         flex: 1,

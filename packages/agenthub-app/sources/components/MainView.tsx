@@ -1,5 +1,6 @@
+import { RetainedListPane } from './RetainedListPane';
 import * as React from 'react';
-import { View, ActivityIndicator, Text, Pressable, Platform } from 'react-native';
+import { View, ActivityIndicator, Text, Pressable, Platform, Keyboard } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { useSocketStatus, useSettingMutable } from '@/sync/storage';
 import { useVisibleSessionListViewData } from '@/hooks/useVisibleSessionListViewData';
@@ -18,6 +19,7 @@ import { StatusDot } from './StatusDot';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Typography } from '@/constants/Typography';
 import { t } from '@/text';
+import { SessionChrome } from './SessionChrome';
 import { isUsingCustomServer } from '@/sync/serverConfig';
 import { ActionMenu, ActionMenuAnchor, ActionMenuItem } from '@/components/ActionMenu';
 import { getActionMenuAnchorFromEvent } from '@/components/actionMenuPosition';
@@ -175,9 +177,7 @@ const HeaderTitle = React.memo(({ activeTab }: { activeTab: ActiveTabType }) => 
 
     return (
         <View style={styles.titleContainer}>
-            <Text style={styles.titleText}>
-                {t(TAB_TITLES[activeTab])}
-            </Text>
+            <Text style={styles.titleText}>{t(TAB_TITLES[activeTab])}</Text>
             {connectionStatus.text && (
                 <View
                     role="status"
@@ -208,28 +208,25 @@ const MachinesHeaderActions = React.memo(() => {
     const [machineGroups] = useSettingMutable('machineGroups');
     const [machineGroupOrder, setMachineGroupOrder] = useSettingMutable('machineGroupOrder');
     const [machineActionsAnchor, setMachineActionsAnchor] = React.useState<ActionMenuAnchor | null>(null);
-    const transferTasks = useFileTransferStore(state => state.tasks);
+    const transferTasks = useFileTransferStore((state) => state.tasks);
 
     const groupNames = React.useMemo(
         () => getOrderedMachineGroupNames(machineGroups, machineGroupOrder),
         [machineGroups, machineGroupOrder],
     );
 
-    const transferSummary = React.useMemo(
-        () => buildTransferSummary(transferTasks),
-        [transferTasks],
-    );
+    const transferSummary = React.useMemo(() => buildTransferSummary(transferTasks), [transferTasks]);
 
     const handleCreateGroup = React.useCallback(async () => {
         const generation = sync.getAccountGeneration();
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         const name = await runSessionActionRequest({
             isCurrent,
-            request: () => Modal.prompt(
-                t('machines.newGroup'),
-                t('machines.enterGroupName'),
-                { placeholder: t('machines.groupName'), confirmText: t('common.create') },
-            ),
+            request: () =>
+                Modal.prompt(t('machines.newGroup'), t('machines.enterGroupName'), {
+                    placeholder: t('machines.groupName'),
+                    confirmText: t('common.create'),
+                }),
         });
         const trimmed = name?.trim();
         if (!trimmed || !isCurrent()) return;
@@ -246,14 +243,11 @@ const MachinesHeaderActions = React.memo(() => {
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         const url = await runSessionActionRequest({
             isCurrent,
-            request: () => Modal.prompt(
-                t('modals.authenticateTerminal'),
-                t('modals.pasteUrlFromTerminal'),
-                {
+            request: () =>
+                Modal.prompt(t('modals.authenticateTerminal'), t('modals.pasteUrlFromTerminal'), {
                     placeholder: 'agenthub://terminal?...',
                     confirmText: t('common.continue'),
-                },
-            ),
+                }),
         });
         if (url?.trim() && isCurrent()) {
             connectWithUrl(url.trim());
@@ -409,21 +403,9 @@ export const MainView = React.memo(({ variant }: MainViewProps) => {
     }, [router]);
 
     const handleTabPress = React.useCallback((tab: TabType) => {
+        if (tab !== 'sessions') Keyboard.dismiss();
         setActiveTab(tab);
     }, []);
-
-    // Regular phone mode with tabs - define this before any conditional returns
-    const renderTabContent = React.useCallback(() => {
-        switch (activeTab) {
-            case 'machines':
-                return <MachinesView />;
-            case 'settings':
-                return <SettingsViewWrapper />;
-            case 'sessions':
-            default:
-                return <SessionsListWrapper />;
-        }
-    }, [activeTab]);
 
     // Sidebar variant
     if (variant === 'sidebar') {
@@ -433,11 +415,7 @@ export const MainView = React.memo(({ variant }: MainViewProps) => {
                 <View style={styles.sidebarContentContainer}>
                     <View style={styles.tabletLoadingContainer}>
                         <ActivityIndicator size="small" color={theme.colors.textSecondary} />
-                        <Text
-                            role="status"
-                            accessibilityLiveRegion="polite"
-                            style={styles.loadingText}
-                        >
+                        <Text role="status" accessibilityLiveRegion="polite" style={styles.loadingText}>
                             {t('homeOverview.loading')}
                         </Text>
                     </View>
@@ -481,14 +459,21 @@ export const MainView = React.memo(({ variant }: MainViewProps) => {
                         headerLeft={() => <HeaderLogo />}
                         headerShadowVisible={false}
                         headerTransparent={true}
+                        headerBackground={<SessionChrome edge="top" />}
                     />
                 </View>
-                {renderTabContent()}
+                <View style={{ flex: 1 }}>
+                    <RetainedListPane hidden={activeTab !== 'sessions'}>
+                        <SessionsListWrapper active={activeTab === 'sessions'} />
+                    </RetainedListPane>
+                    {activeTab !== 'sessions' && (
+                        <View style={StyleSheet.absoluteFill}>
+                            {activeTab === 'machines' ? <MachinesView /> : <SettingsViewWrapper />}
+                        </View>
+                    )}
+                </View>
             </View>
-            <TabBar
-                activeTab={activeTab}
-                onTabPress={handleTabPress}
-            />
+            <TabBar activeTab={activeTab} onTabPress={handleTabPress} />
         </>
     );
 });

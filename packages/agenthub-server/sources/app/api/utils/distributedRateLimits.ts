@@ -13,7 +13,20 @@ type DistributedRateLimitOptions = {
     redis?: RedisRateLimitClient;
     now?: () => number;
     onRedisError?: (error: unknown) => void;
+    timeoutMs?: number;
 };
+
+const DEFAULT_REDIS_RATE_LIMIT_TIMEOUT_MS = 1_000;
+
+function withDeadline<T>(operation: Promise<T>, timeoutMs: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`Redis rate-limit deadline exceeded after ${timeoutMs}ms`)), timeoutMs);
+        operation.then(
+            (result) => { clearTimeout(timer); resolve(result); },
+            (error) => { clearTimeout(timer); reject(error); },
+        );
+    });
+}
 
 const CONSUME_FIXED_WINDOW_LUA = `
 local count = redis.call('INCR', KEYS[1])
@@ -45,12 +58,12 @@ export class DistributedFixedWindowRateLimiter {
         try {
             const digest = createHash('sha256').update(subject).digest('hex').slice(0, 32);
             const key = `agenthub:rate:${this.options.scope}:${digest}`;
-            const response = await this.options.redis.eval(
+            const response = await withDeadline(this.options.redis.eval(
                 CONSUME_FIXED_WINDOW_LUA,
                 1,
                 key,
                 String(this.options.windowMs),
-            );
+            ), this.options.timeoutMs ?? DEFAULT_REDIS_RATE_LIMIT_TIMEOUT_MS);
             if (!Array.isArray(response) || response.length < 2) throw new Error('Invalid Redis rate-limit response');
             const count = Number(response[0]);
             const ttl = Number(response[1]);

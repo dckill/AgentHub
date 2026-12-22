@@ -25,18 +25,24 @@ const unknownState = (sessionId: string): SessionControlView => ({
     sessionId,
     activeDeviceId: null,
     activeDeviceAt: null,
+    controlEpoch: 0,
     mode: 'unknown',
 });
 
 export const useSessionControlStore = create<SessionControlStore>((set, get) => ({
     deviceId: getOrCreateDeviceId(),
     sessions: {},
-    apply: (state) => set((current) => ({
-        sessions: {
+    apply: (state) => set((current) => {
+        const previous = current.sessions[state.sessionId];
+        if (!Number.isSafeInteger(state.controlEpoch) || state.controlEpoch < 0) return current;
+        if (previous && state.controlEpoch < previous.controlEpoch) return current;
+        const conflict = previous && state.controlEpoch === previous.controlEpoch
+            && (previous.activeDeviceId !== state.activeDeviceId || previous.mode === 'unknown');
+        return { sessions: {
             ...current.sessions,
-            [state.sessionId]: { ...state, mode: resolveMode(state, current.deviceId) },
-        },
-    })),
+            [state.sessionId]: { ...state, mode: conflict ? 'unknown' : resolveMode(state, current.deviceId) },
+        } };
+    }),
     clear: () => set({ sessions: {} }),
     get: (sessionId) => get().sessions[sessionId] ?? unknownState(sessionId),
 }));

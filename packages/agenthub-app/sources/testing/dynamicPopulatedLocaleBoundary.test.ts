@@ -86,7 +86,8 @@ describe('dynamic populated locale boundary', () => {
     it('does not ship English usage copy in the seven non-English fallback-prone locales', () => {
         for (const [locale, dictionary] of Object.entries(localizedDictionaries)) {
             for (const key of usageStringKeys) {
-                if (legitimateIdenticalUsageTerms[locale as keyof typeof localizedDictionaries]?.includes(key)) continue;
+                if (legitimateIdenticalUsageTerms[locale as keyof typeof localizedDictionaries]?.includes(key))
+                    continue;
                 expect(dictionary.usage[key], `${locale}:usage.${key}`).not.toBe(defaults.usage[key]);
             }
 
@@ -115,18 +116,19 @@ describe('dynamic populated locale boundary', () => {
     });
 
     it('exposes populated session info as one named main region', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/app/(app)/session/[id]/info.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/app/(app)/session/[id]/info.tsx'), 'utf8');
 
         expect(source).toContain('<ItemList role="main">');
         expect(source).toContain('<ScreenReaderHeading title={sessionName} />');
         expect(source.match(/<View role="main"/g)?.length).toBeGreaterThanOrEqual(2);
         expect(source).toContain("<ScreenReaderHeading title={t('common.loading')} />");
         expect(source).toContain("<ScreenReaderHeading title={t('errors.sessionDeleted')} />");
-        expect(source).toContain("color: sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.isConnected ? theme.colors.success : sessionStatus.statusColor");
-        expect(source).toContain("color={sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.statusDotColor}");
+        expect(source.replace(/\s+/g, ' ').replace(/\{ /g, '{').replace(/ \}/g, '}')).toContain(
+            "color: sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.isConnected ? theme.colors.success : sessionStatus.statusColor",
+        );
+        expect(source.replace(/\s+/g, ' ').replace(/\{ /g, '{').replace(/ \}/g, '}')).toContain(
+            "color={sessionStatus.state === 'disconnected' ? theme.colors.textSecondary : sessionStatus.statusDotColor}",
+        );
         expect(source).toContain("accessibilityLabel={t('sessionInfo.agentState')}");
         expect(source).toContain("accessibilityLabel={t('sessionInfo.metadata')}");
         expect(source).toContain("accessibilityLabel={t('sessionInfo.connectionStatus')}");
@@ -134,10 +136,7 @@ describe('dynamic populated locale boundary', () => {
     });
 
     it('lets a named code surface provide keyboard access without changing unnamed consumers', () => {
-        const source = fs.readFileSync(
-            path.join(process.cwd(), 'sources/components/CodeView.tsx'),
-            'utf8',
-        );
+        const source = fs.readFileSync(path.join(process.cwd(), 'sources/components/CodeView.tsx'), 'utf8');
 
         expect(source).toContain('accessibilityLabel?: string;');
         expect(source).toContain('accessibilityLabel={accessibilityLabel}');

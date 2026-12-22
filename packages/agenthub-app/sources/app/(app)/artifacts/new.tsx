@@ -1,5 +1,6 @@
+import { KeyboardFormScrollView } from '@/components/KeyboardFormScrollView';
 import React from 'react';
-import { View, ScrollView, TextInput, Pressable, ActivityIndicator, Platform } from 'react-native';
+import { View, TextInput, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { Text } from '@/components/StyledText';
 import { useRouter, Stack } from 'expo-router';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
@@ -8,7 +9,6 @@ import { layout } from '@/components/layout';
 import { Modal } from '@/modal';
 import { sync } from '@/sync/sync';
 import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';
-import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 const stylesheet = StyleSheet.create((theme) => ({
     container: {
@@ -84,87 +84,66 @@ export default function NewArtifactScreen() {
     const [isSaving, setIsSaving] = React.useState(false);
     const [titleFocused, setTitleFocused] = React.useState(false);
     const [bodyFocused, setBodyFocused] = React.useState(false);
-    
+
     const handleSave = React.useCallback(async () => {
         if (isSaving) return;
         const generation = sync.getAccountGeneration();
         const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
-        
+
         // At least one field should have content
         if (!title.trim() && !body.trim()) {
             if (isCurrent()) {
-                await Modal.alert(
-                    t('common.error'),
-                    t('artifacts.emptyFieldsError')
-                );
+                await Modal.alert(t('common.error'), t('artifacts.emptyFieldsError'));
             }
             return;
         }
-        
+
         setIsSaving(true);
         try {
             // Create the artifact
             const artifactId = await runSessionActionRequest({
                 isCurrent,
-                request: () => sync.createArtifact(
-                    title.trim() || null,
-                    body.trim() || null
-                ),
+                request: () => sync.createArtifact(title.trim() || null, body.trim() || null),
             });
             if (!isCurrent() || !artifactId) return;
-            
+
             // Navigate to the new artifact
             router.replace(`/artifacts/${artifactId}`);
         } catch (err) {
             console.error('Failed to create artifact:', err);
             if (isCurrent()) {
-                await Modal.alert(
-                    t('common.error'),
-                    t('artifacts.createError')
-                );
+                await Modal.alert(t('common.error'), t('artifacts.createError'));
                 setIsSaving(false);
             }
         } finally {
             if (isCurrent()) setIsSaving(false);
         }
     }, [title, body, isSaving, router]);
-    
-    const HeaderRight = React.useCallback(() => (
-        <Pressable
-            style={[styles.headerButton, isSaving && styles.headerButtonDisabled]}
-            onPress={handleSave}
-            disabled={isSaving}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.save')}
-            accessibilityState={{ disabled: isSaving, busy: isSaving }}
-        >
-            {isSaving ? (
-                <ActivityIndicator size="small" color={theme.colors.header.tint} />
-            ) : (
-                <Text style={styles.headerButtonText}>
-                    {t('common.save')}
-                </Text>
-            )}
-        </Pressable>
-    ), [handleSave, isSaving, styles]);
-    
-    const KeyboardWrapper = Platform.select({
-        ios: KeyboardAvoidingView,
-        default: React.Fragment,
-    });
-    
-    const keyboardProps = Platform.select({
-        ios: {
-            behavior: 'padding' as const,
-            keyboardVerticalOffset: 0,
-        },
-        default: {},
-    });
-    
+
+    const HeaderRight = React.useCallback(
+        () => (
+            <Pressable
+                style={[styles.headerButton, isSaving && styles.headerButtonDisabled]}
+                onPress={handleSave}
+                disabled={isSaving}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.save')}
+                accessibilityState={{ disabled: isSaving, busy: isSaving }}
+            >
+                {isSaving ? (
+                    <ActivityIndicator size="small" color={theme.colors.header.tint} />
+                ) : (
+                    <Text style={styles.headerButtonText}>{t('common.save')}</Text>
+                )}
+            </Pressable>
+        ),
+        [handleSave, isSaving, styles],
+    );
+
     return (
         <>
-            <Stack.Screen 
+            <Stack.Screen
                 options={{
                     headerShown: true,
                     headerTitle: t('artifacts.new'),
@@ -175,70 +154,71 @@ export default function NewArtifactScreen() {
                 <Text role="heading" aria-level={1} style={styles.screenReaderHeading}>
                     {t('artifacts.new')}
                 </Text>
-                <KeyboardWrapper {...keyboardProps}>
-                    <ScrollView 
-                        style={styles.scrollView}
-                        contentContainerStyle={[
-                            styles.contentContainer,
-                            { maxWidth: layout.maxWidth, alignSelf: 'center', width: '100%' }
-                        ]}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>{t('artifacts.titleLabel')}</Text>
-                            <TextInput
-                                style={[
-                                    styles.input,
-                                    titleFocused && styles.inputFocused,
-                                    Platform.OS === 'web' && { 
+
+                <KeyboardFormScrollView
+                    style={styles.scrollView}
+                    contentContainerStyle={[
+                        styles.contentContainer,
+                        { maxWidth: layout.maxWidth, alignSelf: 'center', width: '100%' },
+                    ]}
+                    keyboardShouldPersistTaps="handled"
+                >
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>{t('artifacts.titleLabel')}</Text>
+                        <TextInput
+                            style={[
+                                styles.input,
+                                titleFocused && styles.inputFocused,
+                                Platform.OS === 'web' &&
+                                    ({
                                         outlineStyle: 'none',
                                         outline: 'none',
                                         outlineWidth: 0,
-                                        outlineColor: 'transparent'
-                                    } as any
-                                ]}
-                                value={title}
-                                accessibilityLabel={t('artifacts.titleLabel')}
-                                onChangeText={setTitle}
-                                placeholder={t('artifacts.titlePlaceholder')}
-                                placeholderTextColor={theme.colors.input.placeholder}
-                                onFocus={() => setTitleFocused(true)}
-                                onBlur={() => setTitleFocused(false)}
-                                editable={!isSaving}
-                                returnKeyType="next"
-                                autoCapitalize="sentences"
-                            />
-                        </View>
-                        
-                        <View style={styles.inputGroup}>
-                            <Text style={styles.label}>{t('artifacts.bodyLabel')}</Text>
-                            <TextInput
-                                style={[
-                                    styles.input,
-                                    styles.textArea,
-                                    bodyFocused && styles.inputFocused,
-                                    Platform.OS === 'web' && { 
+                                        outlineColor: 'transparent',
+                                    } as any),
+                            ]}
+                            value={title}
+                            accessibilityLabel={t('artifacts.titleLabel')}
+                            onChangeText={setTitle}
+                            placeholder={t('artifacts.titlePlaceholder')}
+                            placeholderTextColor={theme.colors.input.placeholder}
+                            onFocus={() => setTitleFocused(true)}
+                            onBlur={() => setTitleFocused(false)}
+                            editable={!isSaving}
+                            returnKeyType="next"
+                            autoCapitalize="sentences"
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <Text style={styles.label}>{t('artifacts.bodyLabel')}</Text>
+                        <TextInput
+                            style={[
+                                styles.input,
+                                styles.textArea,
+                                bodyFocused && styles.inputFocused,
+                                Platform.OS === 'web' &&
+                                    ({
                                         outlineStyle: 'none',
                                         outline: 'none',
                                         outlineWidth: 0,
-                                        outlineColor: 'transparent'
-                                    } as any
-                                ]}
-                                value={body}
-                                accessibilityLabel={t('artifacts.bodyLabel')}
-                                onChangeText={setBody}
-                                placeholder={t('artifacts.bodyPlaceholder')}
-                                placeholderTextColor={theme.colors.input.placeholder}
-                                onFocus={() => setBodyFocused(true)}
-                                onBlur={() => setBodyFocused(false)}
-                                editable={!isSaving}
-                                multiline
-                                numberOfLines={10}
-                                autoCapitalize="sentences"
-                            />
-                        </View>
-                    </ScrollView>
-                </KeyboardWrapper>
+                                        outlineColor: 'transparent',
+                                    } as any),
+                            ]}
+                            value={body}
+                            accessibilityLabel={t('artifacts.bodyLabel')}
+                            onChangeText={setBody}
+                            placeholder={t('artifacts.bodyPlaceholder')}
+                            placeholderTextColor={theme.colors.input.placeholder}
+                            onFocus={() => setBodyFocused(true)}
+                            onBlur={() => setBodyFocused(false)}
+                            editable={!isSaving}
+                            multiline
+                            numberOfLines={10}
+                            autoCapitalize="sentences"
+                        />
+                    </View>
+                </KeyboardFormScrollView>
             </View>
         </>
     );

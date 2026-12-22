@@ -43,6 +43,7 @@ export function getSessionForkSource(session: Session): ForkSource | null {
         };
     }
 
+    if (session.metadata?.flavor && session.metadata.flavor !== 'claude') return null;
     const claudeSessionId = session.metadata?.claudeSessionId;
     if (!nonEmpty(claudeSessionId)) {
         return null;
@@ -54,4 +55,13 @@ export function getSessionForkSource(session: Session): ForkSource | null {
         directory,
         claudeSessionId,
     };
+}
+
+export function selectForkPoint(points: { id: string; text: string }[], initialId?: string, text?: string): string | null {
+    if (initialId) return points.some(point => point.id === initialId) ? initialId : null;
+    if (!text?.trim()) return null;
+    const normalize = (value: string) => value.trim().replace(/\s+/g, ' ');
+    const target = normalize(text);
+    const matches = points.filter(point => normalize(point.text) === target);
+    return matches.length === 1 ? matches[0].id : null;
 }

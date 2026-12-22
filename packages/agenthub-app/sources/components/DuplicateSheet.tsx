@@ -1,18 +1,21 @@
+import { QueueIntents } from '@/sync/nativeControl';
+import { runtimeLabel } from '@/text/runtimeLabel';
 import * as React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { useWindowDimensions, ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
+import { randomUUID } from 'expo-crypto';
+import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
+import { GlassSurface } from '@/components/glass';
 import { Modal } from '@/modal';
 import { t } from '@/text';
 import { useSession } from '@/sync/storage';
-import {
-    claudeListRewindPoints,
-    codexListRewindPoints,
-    forkAndSpawn,
-} from '@/sync/ops';
+import { claudeListRewindPoints, codexListRewindPoints, forkAndSpawn } from '@/sync/ops';
 import { runSessionActionRequest } from '@/sync/sessionActionRequestLifecycle';
 import { sync } from '@/sync/sync';
-import { getSessionForkSource } from '@/utils/sessionFork';
+import { getSessionForkSource, selectForkPoint } from '@/utils/sessionFork';
+
+const copyIntents = new QueueIntents();
 
 export type DuplicateSheetProps = {
     sessionId: string;
@@ -27,6 +30,7 @@ type RewindPoint = { id: string; text: string; timestamp: number };
 export function showDuplicateSheet(props: Omit<DuplicateSheetProps, 'onClose'>): void {
     Modal.show({
         component: DuplicateSheet,
+        frame: false,
         props,
         accessibilityLabel: t('session.duplicateSheetTitle'),
     });
@@ -42,11 +46,27 @@ export const DuplicateSheet = React.memo(function DuplicateSheet({
     const session = useSession(sessionId);
     const router = useRouter();
     const { theme } = useUnistyles();
-    const source = React.useMemo(() => session ? getSessionForkSource(session) : null, [session]);
+    const { height, width } = useWindowDimensions();
+    const source = session ? getSessionForkSource(session) : null;
+    const machineId = source?.machineId;
+    const directory = source?.directory;
+    const kind = source?.kind;
+    const nativeId = source?.kind === 'codex' ? source.codexThreadId : source?.claudeSessionId;
+    const [wholeTurn, setWholeTurn] = React.useState(false);
+    const [canChoose, setCanChoose] = React.useState(false);
+    const busy = React.useRef(false);
+    const mounted = React.useRef(false);
+    React.useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
     const [points, setPoints] = React.useState<RewindPoint[] | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [selectedId, setSelectedId] = React.useState(initialRewindPointId ?? null);
     const [loadVersion, setLoadVersion] = React.useState(0);
+    const [copied, setCopied] = React.useState(false);
     const [submitting, setSubmitting] = React.useState(false);
 
     React.useEffect(() => {
@@ -54,33 +74,40 @@ export const DuplicateSheet = React.memo(function DuplicateSheet({
         const generation = sync.getAccountGeneration();
         const isCurrent = () => !cancelled && generation !== null && sync.getAccountGeneration() === generation;
         setPoints(null);
+        setCanChoose(false);
+        setWholeTurn(false);
         setError(null);
         void (async () => {
-            if (!source) {
+            if (!machineId || !directory || !nativeId) {
                 if (isCurrent()) {
                     setPoints([]);
                     setError(t('session.forkErrorMissingMetadata'));
                 }
                 return;
             }
-            const result = source.kind === 'codex'
-                ? await codexListRewindPoints({
-                    machineId: source.machineId,
-                    directory: source.directory,
-                    codexThreadId: source.codexThreadId,
-                })
-                : await claudeListRewindPoints({
-                    machineId: source.machineId,
-                    directory: source.directory,
-                    claudeSessionId: source.claudeSessionId,
-                });
+            const result =
+                kind === 'codex'
+                    ? await codexListRewindPoints({
+                          machineId,
+                          directory,
+                          codexThreadId: nativeId,
+                      })
+                    : await claudeListRewindPoints({
+                          machineId,
+                          directory,
+                          claudeSessionId: nativeId,
+                      });
             if (!isCurrent()) return;
             if (result.type === 'success') {
-                const normalized = result.points.map((point) => ({
-                    id: 'itemId' in point ? point.itemId : point.uuid,
-                    text: point.text,
-                    timestamp: point.timestamp,
-                })).reverse();
+                setCanChoose('supportsCompleteTurn' in result && !!result.supportsCompleteTurn);
+                const normalized = result.points
+                    .map((point) => ({
+                        id: 'itemId' in point ? point.itemId : point.uuid,
+                        text: point.text,
+                        timestamp: point.timestamp,
+                    }))
+                    .reverse();
+                setSelectedId(selectForkPoint(normalized, initialRewindPointId, initialMessageText));
                 setPoints(normalized);
                 setError(null);
             } else {
@@ -93,66 +120,126 @@ export const DuplicateSheet = React.memo(function DuplicateSheet({
                 setError(reason instanceof Error ? reason.message : t('session.forkErrorGeneric'));
             }
         });
-        return () => { cancelled = true; };
-    }, [loadVersion, source]);
-
-    React.useEffect(() => {
-        if (!points || selectedId || !initialMessageText) return;
-        const target = normalizeText(initialMessageText);
-        const match = points.find((point) => normalizeText(point.text) === target);
-        if (match) setSelectedId(match.id);
-    }, [initialMessageText, points, selectedId]);
-
-    React.useEffect(() => {
-        if (points && selectedId && !points.some((point) => point.id === selectedId)) {
-            setSelectedId(null);
-        }
-    }, [points, selectedId]);
+        return () => {
+            cancelled = true;
+        };
+    }, [loadVersion, sessionId, kind, machineId, directory, nativeId, initialRewindPointId, initialMessageText]);
 
     const selected = points?.find((point) => point.id === selectedId) ?? null;
     const submit = React.useCallback(() => {
-        if (!source || !selected || submitting) return;
+        if (!source || !selected || busy.current) return;
+        busy.current = true;
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        const isCurrent = () => mounted.current && generation !== null && sync.getAccountGeneration() === generation;
         setSubmitting(true);
         void (async () => {
-            const preservesInitialLineage = selected.id === initialRewindPointId
-                || (!initialRewindPointId && initialMessageText
-                    && normalizeText(selected.text) === normalizeText(initialMessageText));
+            const preservesInitialLineage =
+                selected.id === selectForkPoint(points ?? [], initialRewindPointId, initialMessageText);
+            const operationId =
+                source.kind === 'codex'
+                    ? copyIntents.reserve(
+                          JSON.stringify([
+                              generation,
+                              sessionId,
+                              source.machineId,
+                              source.directory,
+                              source.codexThreadId,
+                              selected.id,
+                              canChoose && wholeTurn,
+                          ]),
+                          randomUUID,
+                      )
+                    : undefined;
             const result = await runSessionActionRequest({
                 isCurrent,
-                request: async () => source.kind === 'codex'
-                    ? await forkAndSpawn(source, {
-                        cutAfterItemId: selected.id,
-                        forkedFromMessageId: preservesInitialLineage ? initialForkedFromMessageId : undefined,
-                    })
-                    : await forkAndSpawn(source, {
-                        cutAfterUuid: selected.id,
-                        forkedFromMessageId: preservesInitialLineage ? initialForkedFromMessageId : undefined,
-                    }),
+                request: async () =>
+                    source.kind === 'codex'
+                        ? await forkAndSpawn(source, {
+                              cutAfterItemId: selected.id,
+                              includeAnswer: canChoose && wholeTurn,
+                              operationId,
+                              forkedFromMessageId: preservesInitialLineage ? initialForkedFromMessageId : undefined,
+                          })
+                        : await forkAndSpawn(source, {
+                              cutAfterUuid: selected.id,
+                              forkedFromMessageId: preservesInitialLineage ? initialForkedFromMessageId : undefined,
+                          }),
             });
             if (result === null) return;
             if (result.type === 'success') {
+                if (operationId) copyIntents.settle(operationId);
                 if (!isCurrent()) return;
                 onClose?.();
-                router.replace(`/session/${result.sessionId}`);
+                router.push(`/session/${result.sessionId}`);
                 return;
             }
             const message = result.type === 'error' ? result.errorMessage : t('session.forkErrorGeneric');
             Modal.alert(t('common.error'), message);
-        })().catch((reason) => {
-            if (!isCurrent()) return;
-            Modal.alert(t('common.error'), reason instanceof Error ? reason.message : t('session.forkErrorGeneric'));
-        }).finally(() => setSubmitting(false));
-    }, [initialForkedFromMessageId, initialMessageText, initialRewindPointId, onClose, router, selected, source, submitting]);
+        })()
+            .catch((reason) => {
+                if (!isCurrent()) return;
+                Modal.alert(
+                    t('common.error'),
+                    reason instanceof Error ? reason.message : t('session.forkErrorGeneric'),
+                );
+            })
+            .finally(() => {
+                busy.current = false;
+                if (mounted.current) setSubmitting(false);
+            });
+    }, [
+        initialForkedFromMessageId,
+        initialMessageText,
+        initialRewindPointId,
+        onClose,
+        router,
+        selected,
+        source,
+        points,
+        canChoose,
+        wholeTurn,
+    ]);
 
     return (
-        <View style={styles.container}>
+        <GlassSurface
+            tone="floating"
+            style={[
+                styles.container,
+                {
+                    width: Math.min(520, width - 32),
+                    height: Math.min(500, height - 48),
+                },
+            ]}
+        >
             <View style={styles.header}>
-                <Text accessibilityRole="header" style={styles.title}>{t('session.duplicateSheetTitle')}</Text>
-                <Text style={styles.subtitle}>{t('session.duplicateSheetSubtitle')}</Text>
+                <View style={styles.headingRow}>
+                    <Text accessibilityRole="header" style={styles.title}>
+                        {t('session.duplicateSheetTitle')}
+                    </Text>
+                    {!!initialMessageText && (
+                        <Pressable
+                            accessibilityRole="button"
+                            style={styles.copy}
+                            onPress={async () => {
+                                try {
+                                    const ok = await Clipboard.setStringAsync(initialMessageText);
+                                    if (mounted.current) setCopied(ok);
+                                } catch {
+                                    if (mounted.current) Modal.alert(t('common.error'), t('common.retry'));
+                                }
+                            }}
+                        >
+                            <Text style={styles.copyText}>{copied ? t('common.copied') : t('common.copy')}</Text>
+                        </Pressable>
+                    )}
+                </View>
+                {height >= 440 && <Text style={styles.subtitle}>{t('session.duplicateSheetSubtitle')}</Text>}
             </View>
-            <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
+            <ScrollView
+                keyboardShouldPersistTaps="handled"
+                style={styles.list}
+                contentContainerStyle={styles.listContent}
+            >
                 {points === null ? (
                     <View accessibilityLabel={t('common.loading')} style={styles.state}>
                         <ActivityIndicator color={theme.colors.textSecondary} />
@@ -160,30 +247,73 @@ export const DuplicateSheet = React.memo(function DuplicateSheet({
                 ) : error ? (
                     <View style={styles.state}>
                         <Text style={styles.stateText}>{error}</Text>
-                        <Pressable accessibilityRole="button" onPress={() => setLoadVersion((value) => value + 1)} style={styles.retryButton}>
+                        <Pressable
+                            accessibilityRole="button"
+                            onPress={() => setLoadVersion((value) => value + 1)}
+                            style={styles.retryButton}
+                        >
                             <Text style={styles.retryText}>{t('common.retry')}</Text>
                         </Pressable>
                     </View>
                 ) : points.length === 0 ? (
-                    <View style={styles.state}><Text style={styles.stateText}>{t('session.duplicateSheetEmpty')}</Text></View>
-                ) : points.map((point) => {
-                    const selected = point.id === selectedId;
-                    return (
-                        <Pressable
-                            key={point.id}
-                            accessibilityRole="radio"
-                            accessibilityState={{ selected }}
-                            onPress={() => setSelectedId(point.id)}
-                            style={({ pressed }) => [styles.row, selected && styles.rowSelected, pressed && styles.rowPressed]}
-                        >
-                            <Text numberOfLines={3} style={styles.rowText}>{compactPreview(point.text)}</Text>
-                            <Text style={styles.rowMeta}>{new Date(point.timestamp).toLocaleString()}</Text>
-                        </Pressable>
-                    );
-                })}
+                    <View style={styles.state}>
+                        <Text style={styles.stateText}>{t('session.duplicateSheetEmpty')}</Text>
+                    </View>
+                ) : (
+                    points.map((point) => {
+                        const selected = point.id === selectedId;
+                        return (
+                            <Pressable
+                                key={point.id}
+                                accessibilityRole="radio"
+                                accessibilityState={{ checked: selected }}
+                                aria-checked={selected}
+                                disabled={submitting}
+                                onPress={() => setSelectedId(point.id)}
+                                style={({ pressed }) => [
+                                    styles.row,
+                                    selected && styles.rowSelected,
+                                    pressed && styles.rowPressed,
+                                ]}
+                            >
+                                <Text numberOfLines={3} style={styles.rowText}>
+                                    {compactPreview(point.text)}
+                                </Text>
+                                <Text style={styles.rowMeta}>
+                                    {selected ? '✓  ' : ''}
+                                    {new Date(point.timestamp).toLocaleString()}
+                                </Text>
+                            </Pressable>
+                        );
+                    })
+                )}
             </ScrollView>
+            {kind === 'codex' && canChoose ? (
+                <Pressable
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: wholeTurn, disabled: submitting }}
+                    disabled={submitting}
+                    onPress={() => setWholeTurn((value) => !value)}
+                    style={styles.row}
+                >
+                    <Text style={styles.rowText}>
+                        {wholeTurn ? '☑ ' : '☐ '}
+                        {runtimeLabel('entireTurn')}
+                    </Text>
+                    {!wholeTurn && <Text style={styles.rowMeta}>{runtimeLabel('promptOnly')}</Text>}
+                </Pressable>
+            ) : (
+                <Text style={styles.rowMeta}>
+                    {kind === 'claude' ? runtimeLabel('entireTurn') : runtimeLabel('promptOnly')}
+                </Text>
+            )}
             <View style={styles.actions}>
-                <Pressable accessibilityRole="button" onPress={onClose} style={({ pressed }) => [styles.button, styles.secondaryButton, pressed && styles.pressed]}>
+                <Pressable
+                    accessibilityRole="button"
+                    disabled={submitting}
+                    onPress={onClose}
+                    style={({ pressed }) => [styles.button, styles.secondaryButton, pressed && styles.pressed]}
+                >
                     <Text style={styles.secondaryText}>{t('common.cancel')}</Text>
                 </Pressable>
                 <Pressable
@@ -191,14 +321,21 @@ export const DuplicateSheet = React.memo(function DuplicateSheet({
                     accessibilityState={{ disabled: !selected || submitting }}
                     disabled={!selected || submitting}
                     onPress={submit}
-                    style={({ pressed }) => [styles.button, styles.primaryButton, (!selected || submitting) && styles.disabled, pressed && styles.pressed]}
+                    style={({ pressed }) => [
+                        styles.button,
+                        styles.primaryButton,
+                        (!selected || submitting) && styles.disabled,
+                        pressed && styles.pressed,
+                    ]}
                 >
-                    {submitting ? <ActivityIndicator color={theme.colors.button.primary.tint} /> : (
+                    {submitting ? (
+                        <ActivityIndicator color={theme.colors.button.primary.tint} />
+                    ) : (
                         <Text style={styles.primaryText}>{t('session.duplicateSheetConfirm')}</Text>
                     )}
                 </Pressable>
             </View>
-        </View>
+        </GlassSurface>
     );
 });
 
@@ -212,27 +349,55 @@ function compactPreview(text: string): string {
 }
 
 const styles = StyleSheet.create((theme) => ({
-    container: { minHeight: 300, maxHeight: 620 },
-    header: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.divider },
-    title: { color: theme.colors.text, fontSize: 18, fontWeight: '700' },
+    container: { borderRadius: 18, overflow: 'hidden', backgroundColor: theme.colors.canvas },
+    header: {
+        paddingHorizontal: 20,
+        paddingTop: 18,
+        paddingBottom: 14,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: theme.colors.divider,
+    },
+    headingRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    copy: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+    copyText: { color: theme.colors.textLink, fontSize: 14, fontWeight: '600' },
+    title: { flex: 1, color: theme.colors.text, fontSize: 18, fontWeight: '700' },
     subtitle: { color: theme.colors.textSecondary, fontSize: 13, lineHeight: 18, marginTop: 5 },
-    list: { flexGrow: 0, flexShrink: 1, minHeight: 180, maxHeight: 430 },
+    list: { flex: 1, minHeight: 0 },
     listContent: { paddingVertical: 6 },
     state: { minHeight: 180, padding: 24, alignItems: 'center', justifyContent: 'center', gap: 14 },
     stateText: { color: theme.colors.textSecondary, fontSize: 14, lineHeight: 20, textAlign: 'center' },
-    retryButton: { minHeight: 40, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 10, backgroundColor: theme.colors.surfaceHigh },
+    retryButton: {
+        minHeight: 40,
+        paddingHorizontal: 16,
+        justifyContent: 'center',
+        borderRadius: 10,
+        backgroundColor: theme.colors.surfaceHigh,
+    },
     retryText: { color: theme.colors.text, fontSize: 14, fontWeight: '600' },
-    row: { paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: theme.colors.divider },
-    rowSelected: { backgroundColor: theme.colors.surfaceHigh, borderLeftWidth: 3, borderLeftColor: theme.colors.button.primary.background },
+    row: {
+        borderLeftWidth: 3,
+        borderLeftColor: 'transparent',
+        paddingHorizontal: 17,
+        paddingVertical: 12,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: theme.colors.divider,
+    },
+    rowSelected: { backgroundColor: theme.colors.accentSoft, borderLeftColor: theme.colors.button.primary.background },
     rowPressed: { opacity: 0.76 },
     rowText: { color: theme.colors.text, fontSize: 14, lineHeight: 20 },
     rowMeta: { color: theme.colors.textSecondary, fontSize: 12, marginTop: 5 },
-    actions: { flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.colors.divider },
+    actions: {
+        flexDirection: 'row',
+        gap: 10,
+        padding: 16,
+        borderTopWidth: StyleSheet.hairlineWidth,
+        borderTopColor: theme.colors.divider,
+    },
     button: { flex: 1, minHeight: 44, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
     primaryButton: { backgroundColor: theme.colors.button.primary.background },
     secondaryButton: { backgroundColor: theme.colors.surfaceHigh },
-    primaryText: { color: theme.colors.button.primary.tint, fontSize: 15, fontWeight: '700' },
-    secondaryText: { color: theme.colors.text, fontSize: 15, fontWeight: '600' },
+    primaryText: { textAlign: 'center', color: theme.colors.button.primary.tint, fontSize: 15, fontWeight: '700' },
+    secondaryText: { textAlign: 'center', color: theme.colors.text, fontSize: 15, fontWeight: '600' },
     disabled: { opacity: 0.42 },
     pressed: { opacity: 0.72 },
 }));

@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { View, Text, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { ToolViewProps } from './_all';
 import { ToolSectionView } from '../ToolSectionView';
@@ -14,6 +14,8 @@ interface QuestionOption {
 }
 
 interface Question {
+    id?: string;
+    allowText?: boolean;
     question: string;
     header: string;
     options: QuestionOption[];
@@ -171,26 +173,20 @@ export const AskUserQuestionView = React.memo<ToolViewProps>(({ tool, sessionId 
     const [isSubmitting, setIsSubmitting] = React.useState(false);
     const [isSubmitted, setIsSubmitted] = React.useState(false);
 
-    // Parse input
+    const [submitFailed, setSubmitFailed] = React.useState(false);
+    const [typed, setTyped] = React.useState<Record<number, string>>({});
+    const submitting = React.useRef(false);
     const input = tool.input as AskUserQuestionInput | undefined;
-    const questions = input?.questions;
-
-    if (!questions || !Array.isArray(questions) || questions.length === 0) {
-        return null;
-    }
-
-    const isRunning = tool.state === 'running';
-    const canInteract = isRunning && !isSubmitted;
-
-    // Check if all questions have at least one selection
-    const allQuestionsAnswered = questions.every((_, qIndex) => {
-        const selected = selections.get(qIndex);
-        return selected && selected.size > 0;
-    });
+    const questions = Array.isArray(input?.questions) ? input.questions : [];
+    const isRunning = tool.state === 'running' && tool.permission?.status === 'pending';
+    const canInteract = isRunning && !isSubmitted && !isSubmitting;
+    const allQuestionsAnswered = questions.every((_, index) =>
+        typed[index]?.trim() || selections.get(index)?.size);
 
     const handleOptionToggle = React.useCallback((questionIndex: number, optionIndex: number, multiSelect: boolean) => {
         if (!canInteract) return;
 
+        setTyped(previous => ({ ...previous, [questionIndex]: '' }));
         setSelections(prev => {
             const newMap = new Map(prev);
             const currentSet = newMap.get(questionIndex) || new Set();
@@ -214,42 +210,29 @@ export const AskUserQuestionView = React.memo<ToolViewProps>(({ tool, sessionId 
     }, [canInteract]);
 
     const handleSubmit = React.useCallback(async () => {
-        if (!sessionId || !allQuestionsAnswered || isSubmitting) return;
-
+        const permissionId = tool.permission?.id;
+        if (!sessionId || !permissionId || !canInteract || !allQuestionsAnswered || submitting.current) return;
+        submitting.current = true;
+        setSubmitFailed(false);
         setIsSubmitting(true);
-
-        // HACK: Disable the form immediately by switching to the submitted view.
-        // Without this, users could edit their selections while the network calls
-        // are in flight, but those edits would be ignored since we've already
-        // captured the values above. TODO: Revisit this logic.
-        setIsSubmitted(true);
-
-        const answers: Record<string, string> = {};
-        questions.forEach((q, qIndex) => {
-            const selected = selections.get(qIndex);
-            if (selected && selected.size > 0) {
-                const selectedLabels = Array.from(selected)
-                    .map(optIndex => q.options[optIndex]?.label)
-                    .filter(Boolean)
-                    .join(', ');
-                answers[q.question] = selectedLabels;
-            }
+        const answers: Record<string, string> = Object.create(null);
+        questions.forEach((question, index) => {
+            answers[question.id ?? question.question] = typed[index]?.trim() ||
+                Array.from(selections.get(index) ?? []).map(i => question.options[i]?.label).filter(Boolean).join(', ');
         });
-
         try {
-            // AskUserQuestion expects answers to be returned as part of the tool input,
-            // not as a follow-up plain text message.
-            const permissionId = tool.permission?.id;
-            if (permissionId) {
-                const result = await runPermissionAction(() => sessionAllow(sessionId, permissionId, undefined, undefined, 'approved', { answers }));
-                if (result === null) return;
-            }
-        } catch (error) {
-            console.error('Failed to submit answer:', error);
+            const result = await runPermissionAction(() => sessionAllow(sessionId, permissionId, undefined, undefined, 'approved', { answers }));
+            if (result === null) return;
+            setIsSubmitted(true);
+        } catch {
+            setSubmitFailed(true);
         } finally {
+            submitting.current = false;
             setIsSubmitting(false);
         }
-    }, [sessionId, questions, selections, allQuestionsAnswered, isSubmitting, tool.permission?.id]);
+    }, [sessionId, questions, selections, typed, allQuestionsAnswered, canInteract, tool.permission?.id]);
+
+    if (!questions.length) return null;
 
     // Show submitted state
     if (isSubmitted || tool.state === 'completed') {
@@ -258,12 +241,12 @@ export const AskUserQuestionView = React.memo<ToolViewProps>(({ tool, sessionId 
                 <View style={styles.submittedContainer}>
                     {questions.map((q, qIndex) => {
                         const selected = selections.get(qIndex);
-                        const selectedLabels = selected
+                        const selectedLabels = typed[qIndex]?.trim() || (selected
                             ? Array.from(selected)
                                 .map(optIndex => q.options[optIndex]?.label)
                                 .filter(Boolean)
                                 .join(', ')
-                            : '-';
+                            : '-');
                         return (
                             <View key={qIndex} style={styles.submittedItem}>
                                 <Text style={styles.submittedHeader}>{q.header}:</Text>
@@ -289,7 +272,7 @@ export const AskUserQuestionView = React.memo<ToolViewProps>(({ tool, sessionId 
                             </View>
                             <Text style={styles.questionText}>{question.question}</Text>
                             <View style={styles.optionsContainer}>
-                                {question.options.map((option, oIndex) => {
+                                {(question.options ?? []).map((option, oIndex) => {
                                     const isSelected = selectedOptions.has(oIndex);
 
                                     return (
@@ -333,12 +316,31 @@ export const AskUserQuestionView = React.memo<ToolViewProps>(({ tool, sessionId 
                                         </TouchableOpacity>
                                     );
                                 })}
+                                {question.allowText && (
+                                    <TextInput
+                                        accessibilityLabel={question.question}
+                                        editable={canInteract}
+                                        value={typed[qIndex] ?? ''}
+                                        placeholder={t('tools.askUserQuestion.otherPlaceholder')}
+                                        placeholderTextColor={theme.colors.textSecondary}
+                                        style={[styles.optionButton, { color: theme.colors.text, minHeight: 44 }]}
+                                        onChangeText={text => {
+                                            setTyped(previous => ({ ...previous, [qIndex]: text }));
+                                            setSelections(previous => {
+                                                const next = new Map(previous);
+                                                next.delete(qIndex);
+                                                return next;
+                                            });
+                                        }}
+                                    />
+                                )}
                             </View>
                         </View>
                     );
                 })}
 
-                {canInteract && (
+                {submitFailed && <Text accessibilityRole="alert" style={{ color: theme.colors.text }}>{t('common.error')} · {t('common.retry')}</Text>}
+                {isRunning && !isSubmitted && (
                     <View style={styles.actionsContainer}>
                         <TouchableOpacity
                             style={[

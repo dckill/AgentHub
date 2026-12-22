@@ -23,7 +23,6 @@ const baseKustomizationPath = resolve(repoRoot, 'packages/agenthub-server/deploy
 const localIntegrationPath = resolve(repoRoot, 'packages/agenthub-server/deploy/integration-tests/local.sh');
 const policyPath = resolve(repoRoot, 'packages/agenthub-server/deploy/policies/require-immutable-agenthub-images.yaml');
 const migrationJobPath = resolve(repoRoot, 'packages/agenthub-server/deploy/agenthub-migration-job.yaml');
-const releaseSkillPath = resolve(repoRoot, '.agents/skills/release/SKILL.md');
 const releaseImage = `registry.example.invalid/artsum/agenthub-server@sha256:${'a'.repeat(64)}`;
 const webReleaseImage = `registry.example.invalid/artsum/agenthub-app@sha256:${'b'.repeat(64)}`;
 const imageSentinel = `agenthub-server@sha256:${'0'.repeat(64)}`;
@@ -285,18 +284,27 @@ describe('Kubernetes immutable image admission boundary', () => {
             .toThrow(/immutable AgentHub Web image/);
     });
 
-    it('keeps the repository release skill on protected GitLab/master and the signed release path', () => {
-        const skill = readFileSync(releaseSkillPath, 'utf8');
-
-        expect(skill).not.toMatch(/TeamCity|Lab_AgentHub|handy-server|docker\.korshakov\.com@|deploy@artsum/);
-        expect(skill).toContain('GitLab');
-        expect(skill).toContain('master');
-        expect(skill).toContain('scripts/runSignedKubernetesRelease.cjs');
-        expect(skill).toContain('--component web');
-        expect(skill).toContain('--component server');
-        expect(skill).toContain('External Secrets stable `external-secrets.io/v1`');
-        expect(skill).toContain('exact previous digest');
-        expect(skill).toContain('packages/agenthub-app/deploy/agenthub-app.yaml');
-        expect(skill).toContain('packages/agenthub-server/deploy/base/agenthub.yaml');
+    it('deploys signed immutable images only through protected manual jobs', () => {
+        const ci = parseAllDocuments(readFileSync(resolve(repoRoot, '.gitlab-ci.yml'), 'utf8'))[0].toJS();
+        const deploy = ci['.release-deploy'];
+        expect(deploy.when).toBe('manual');
+        expect(deploy.rules[0].if).toContain('CI_COMMIT_BRANCH == "master"');
+        expect(deploy.rules[0].if).toContain('CI_COMMIT_REF_PROTECTED == "true"');
+        const commands = deploy.script.join('\n').split('\n').filter((line: string) =>
+            line.includes('node scripts/runSignedKubernetesRelease.cjs'));
+        expect(commands).toHaveLength(2);
+        for (const command of commands) {
+            expect(command).toContain('--component "$AGENTHUB_COMPONENT"');
+            expect(command).toContain('--image "$AGENTHUB_RELEASE_IMAGE"');
+            expect(command).toContain('--apply');
+        }
+        expect(commands.filter((line: string) => line.includes('--migration-image "$AGENTHUB_MIGRATION_RELEASE_IMAGE"'))).toHaveLength(1);
+        for (const component of ['server', 'web']) {
+            const job = ci['release:deploy:' + component];
+            expect(job.extends).toBe('.release-deploy');
+            expect(job.variables.AGENTHUB_COMPONENT).toBe(component);
+            expect(job.variables.AGENTHUB_RELEASE_IMAGE).toBe('$' + component.toUpperCase() + '_RELEASE_IMAGE');
+        }
+        expect(ci['release:deploy:server'].variables.AGENTHUB_MIGRATION_RELEASE_IMAGE).toBe('$SERVER_MIGRATION_RELEASE_IMAGE');
     });
 });

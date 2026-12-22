@@ -1,9 +1,10 @@
 import * as React from 'react';
-import { useLocalSearchParams, Stack, useRouter } from "expo-router";
-import { Text, View, ActivityIndicator, Pressable } from "react-native";
-import { useMessage, useSession, useSessionMessages } from "@/sync/storage";
+import { useLocalSearchParams, Stack, useRouter } from 'expo-router';
+import { Text, View, ActivityIndicator, Pressable } from 'react-native';
+import { useMessage, useSession, useSessionMessages } from '@/sync/storage';
 import { sync } from '@/sync/sync';
-import { Deferred } from "@/components/Deferred";
+import { visibleSessionHistory } from '@/sync/visibleSessionHistory';
+import { Deferred } from '@/components/Deferred';
 import { ToolFullView } from '@/components/tools/ToolFullView';
 import { ToolHeader } from '@/components/tools/ToolHeader';
 import { ToolStatusIndicator } from '@/components/tools/ToolStatusIndicator';
@@ -61,32 +62,39 @@ export default React.memo(() => {
     const message = useMessage(sessionId!, messageId!);
     const { theme } = useUnistyles();
     const styles = stylesheet;
-    
+
     // Trigger session visibility when component mounts
     React.useEffect(() => {
         if (sessionId) {
+            const release = visibleSessionHistory.watch(sessionId, sync);
             sync.onSessionVisible(sessionId);
+            return release;
         }
     }, [sessionId]);
-    
+
     // Configure header for tool messages
     React.useLayoutEffect(() => {
         if (message && message.kind === 'tool-call' && message.tool) {
             // Header is configured in the Stack.Screen options
         }
     }, [message]);
-    
+
     // Show loader while waiting for session and messages to load
     if (!session || !messagesLoaded) {
         return (
-            <View role="main" accessibilityLabel={t('message.loading')} accessibilityLiveRegion="polite" style={styles.loadingContainer}>
+            <View
+                role="main"
+                accessibilityLabel={t('message.loading')}
+                accessibilityLiveRegion="polite"
+                style={styles.loadingContainer}
+            >
                 <ScreenReaderHeading title={t('common.message')} />
                 <ActivityIndicator size="small" color={theme.colors.textSecondary} />
                 <Text style={styles.stateText}>{t('message.loading')}</Text>
             </View>
         );
     }
-    
+
     if (!message) {
         return (
             <View role="main" style={styles.loadingContainer}>
@@ -95,13 +103,18 @@ export default React.memo(() => {
                 <View accessibilityRole="alert">
                     <Text style={styles.stateText}>{t('message.notFound')}</Text>
                 </View>
-                <Pressable accessibilityRole="button" accessibilityLabel={t('common.back')} onPress={() => router.back()} style={styles.stateButton}>
+                <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t('common.back')}
+                    onPress={() => router.back()}
+                    style={styles.stateButton}
+                >
                     <Text style={styles.stateButtonText}>{t('common.back')}</Text>
                 </Pressable>
             </View>
         );
     }
-    
+
     return (
         <>
             {message && message.kind === 'tool-call' && message.tool && (
@@ -130,23 +143,23 @@ export default React.memo(() => {
 function FullView(props: { message: Message }) {
     const { theme } = useUnistyles();
     const styles = stylesheet;
-    
+
     if (props.message.kind === 'tool-call') {
-        return <ToolFullView tool={props.message.tool} messages={props.message.children} />
+        return <ToolFullView tool={props.message.tool} messages={props.message.children} />;
     }
     if (props.message.kind === 'agent-text') {
         return (
             <View style={styles.fullViewContainer}>
                 <Text style={styles.messageText}>{props.message.text}</Text>
             </View>
-        )
+        );
     }
     if (props.message.kind === 'user-text') {
         return (
             <View style={styles.fullViewContainer}>
                 <Text style={styles.messageText}>{props.message.text}</Text>
             </View>
-        )
+        );
     }
     return null;
 }

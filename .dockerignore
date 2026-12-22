@@ -1,6 +1,7 @@
 .git
 .gitnexus
 .worktrees
+references/agent-ides
 artifacts
 environments
 **/.env*

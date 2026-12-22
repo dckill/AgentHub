@@ -1,9 +1,10 @@
+import { desktopTitle } from '@/utils/desktopTitle';
 import { Session, Machine, GitStatus } from './storageTypes';
 import { getSessionName, getSessionSubtitle, type SessionState } from '@/utils/sessionUtils';
 import { getDefaultProjectIcon, buildProjectKey, normalizeProjectPath } from '@/utils/projectIcons';
 import type { OfficialCodexThread } from './officialThreads';
 import { isPathInProjectScope } from './sessionWorkbench';
-import { isTopLevelSession } from './sideChatSessions';
+import { isPendingDesktopMirror, isTopLevelSession } from './sideChatSessions';
 
 export function resolveSessionOnlineState(session: { active: boolean; activeAt: number }): 'online' | number {
     return session.active ? 'online' : session.activeAt;
@@ -19,6 +20,7 @@ export function isSandboxEnabled(metadata: Session['metadata'] | null | undefine
 }
 
 export interface SessionRowData {
+    runnerEpoch?: number;
     id: string;
     name: string;
     subtitle: string;
@@ -27,6 +29,7 @@ export interface SessionRowData {
     activeAt?: number;
     createdAt?: number;
     hasDraft: boolean;
+    needsAnswer?: boolean;
     active: boolean;
     machineId: string | null;
     path: string | null;
@@ -37,6 +40,8 @@ export interface SessionRowData {
     source?: 'agenthub' | 'official-codex' | 'official-claude';
     codexThreadId?: string | null;
     claudeSessionId?: string | null;
+    previewSessionId?: string;
+    desktopPreview?: 1;
     officialSourceLabel?: 'codex' | 'claude';
 }
 
@@ -74,6 +79,8 @@ export interface ProjectGroupData {
     linesRemoved: number;
     archived: boolean;
     activeSessions: SessionRowData[];
+    /** Retained AgentHub conversations with no current runner. Never include in bulk stop. */
+    inactiveSessions?: SessionRowData[];
     archivedSessions: SessionRowData[];
     officialCodexThreads: SessionRowData[];
 }
@@ -83,7 +90,7 @@ export type ProjectListViewItem =
     | { type: 'project-group'; project: ProjectGroupData };
 
 export function buildSessionRowData(session: Session, viewState: SessionRowViewState = {}): SessionRowData {
-    const isOnline = session.presence === 'online';
+    const isOnline = session.active && session.presence === 'online';
     const hasPermissions = !!(session.agentState?.requests && Object.keys(session.agentState.requests).length > 0);
 
     let state: SessionState;
@@ -98,23 +105,26 @@ export function buildSessionRowData(session: Session, viewState: SessionRowViewS
     }
 
     const lastViewedAt = viewState.lastViewedAt ?? 0;
-    const hasUnviewedCompletion = session.active
-        && state === 'waiting'
-        && (viewState.unviewedCompletionAt ?? 0) > lastViewedAt;
+    const hasUnviewedCompletion =
+        session.active && state === 'waiting' && (viewState.unviewedCompletionAt ?? 0) > lastViewedAt;
 
     return {
         id: session.id,
+        runnerEpoch: session.runnerEpoch,
         name: getSessionName(session),
         subtitle: getSessionSubtitle(session),
         flavor: session.metadata?.flavor ?? null,
         state,
         ...(!session.active && { activeAt: session.activeAt, createdAt: session.createdAt }),
         hasDraft: !!session.draft,
+        needsAnswer:
+            isOnline &&
+            Object.values(session.agentState?.requests ?? {}).some((request) => request.tool === 'AskUserQuestion'),
         active: session.active,
         machineId: session.metadata?.machineId ?? null,
         path: session.metadata?.path ?? null,
         homeDir: session.metadata?.homeDir ?? null,
-        completedTodosCount: session.todos?.filter(todo => todo.status === 'completed').length ?? 0,
+        completedTodosCount: session.todos?.filter((todo) => todo.status === 'completed').length ?? 0,
         totalTodosCount: session.todos?.length ?? 0,
         hasUnviewedCompletion,
         source: 'agenthub',
@@ -129,17 +139,12 @@ function getSessionRowViewState(sessionId: string, viewStateMap?: SessionRowView
     };
 }
 
-export function buildOfficialCodexThreadRowData(
-    thread: OfficialCodexThread,
-    homeDir?: string | null,
-): SessionRowData {
+export function buildOfficialCodexThreadRowData(thread: OfficialCodexThread, homeDir?: string | null): SessionRowData {
     const provider = thread.provider ?? 'codex';
     return {
         id: `official-${provider}:${thread.machineId}:${thread.id}`,
-        name: thread.title,
-        subtitle: homeDir && thread.cwd.startsWith(homeDir)
-            ? `~${thread.cwd.slice(homeDir.length)}`
-            : thread.cwd,
+        name: desktopTitle(thread.title, thread.cwd) || desktopTitle(thread.preview, thread.cwd) || thread.title,
+        subtitle: homeDir && thread.cwd.startsWith(homeDir) ? `~${thread.cwd.slice(homeDir.length)}` : thread.cwd,
         flavor: provider,
         state: 'waiting',
         activeAt: thread.updatedAt,
@@ -156,6 +161,7 @@ export function buildOfficialCodexThreadRowData(
         codexThreadId: provider === 'codex' ? thread.id : null,
         claudeSessionId: provider === 'claude' ? thread.id : null,
         officialSourceLabel: provider,
+        desktopPreview: thread.desktopPreview,
     };
 }
 
@@ -167,7 +173,7 @@ export function buildSessionListViewData(
     const activeSessions: Session[] = [];
     const inactiveSessions: Session[] = [];
 
-    Object.values(sessions).forEach(session => {
+    Object.values(sessions).forEach((session) => {
         if (!isTopLevelSession(session)) return;
         if (isSessionActive(session)) {
             activeSessions.push(session);
@@ -184,7 +190,9 @@ export function buildSessionListViewData(
     if (activeSessions.length > 0) {
         listData.push({
             type: 'active-sessions',
-            sessions: activeSessions.map(session => buildSessionRowData(session, getSessionRowViewState(session.id, viewStateMap))),
+            sessions: activeSessions.map((session) =>
+                buildSessionRowData(session, getSessionRowViewState(session.id, viewStateMap)),
+            ),
         });
     }
 
@@ -224,7 +232,7 @@ export function buildSessionListViewData(
         }
 
         listData.push({ type: 'header', title: headerTitle });
-        currentDateGroup.forEach(session => {
+        currentDateGroup.forEach((session) => {
             listData.push({
                 type: 'session',
                 session: buildSessionRowData(session, getSessionRowViewState(session.id, viewStateMap)),
@@ -249,6 +257,20 @@ export function buildSessionListViewData(
     return listData;
 }
 
+// Server activity follows heartbeats. Runner shutdown also sets lifecycleState to
+// archived, so neither value by itself records a user's decision to hide history.
+function belongsInArchive(session: Session): boolean {
+    if (session.active) return false;
+    const meta = session.metadata;
+    if (isPendingDesktopMirror(session)) return true;
+    if (meta?.lifecycleState !== 'archived') return false;
+    return (
+        meta.archivedBy === 'user' ||
+        meta.archiveReason === 'User terminated' ||
+        meta.archiveReason === 'Archive requested remotely'
+    );
+}
+
 export function buildProjectListViewData(
     sessions: Record<string, Session>,
     machines: Record<string, Machine>,
@@ -258,7 +280,12 @@ export function buildProjectListViewData(
     officialCodexThreads: OfficialCodexThread[] = [],
     viewStateMap?: SessionRowViewStateMap,
 ): ProjectListViewItem[] {
-    type SessionGroup = { machineId: string; path: string; sessions: Session[]; officialCodexThreads: OfficialCodexThread[] };
+    type SessionGroup = {
+        machineId: string;
+        path: string;
+        sessions: Session[];
+        officialCodexThreads: OfficialCodexThread[];
+    };
     type ProjectGroupListEntry = { project: ProjectGroupData; latestAt: number };
     const groupMap = new Map<string, SessionGroup>();
 
@@ -300,8 +327,19 @@ export function buildProjectListViewData(
         return bestPath;
     };
 
+    const threadKey = (machine: string, provider: 'codex' | 'claude', id: string) =>
+        JSON.stringify([machine, provider, id]);
+    const candidates = new Map<string, OfficialCodexThread>();
+    const previewIds = new Map<string, string>();
+    for (const thread of officialCodexThreads) {
+        const key = threadKey(thread.machineId, thread.provider ?? 'codex', thread.id);
+        const previous = candidates.get(key);
+        if (!previous || previous.updatedAt < thread.updatedAt) candidates.set(key, thread);
+    }
+    const owned = new Set<string>();
     for (const session of Object.values(sessions)) {
-        if (!isTopLevelSession(session)) continue;
+        const preview = session.active && isPendingDesktopMirror(session);
+        if (!preview && !isTopLevelSession(session)) continue;
         if (hideInactiveSessions && !session.active) continue;
 
         const machineId = session.metadata?.machineId;
@@ -315,10 +353,33 @@ export function buildProjectListViewData(
             group = { machineId, path: normalizedPath, sessions: [], officialCodexThreads: [] };
             groupMap.set(key, group);
         }
+        const mirror = session.metadata?.officialMirror;
+        if (preview && mirror) {
+            const nativeKey = threadKey(machineId, mirror.provider, mirror.id);
+            previewIds.set(nativeKey, session.id);
+            if (!candidates.has(nativeKey))
+                candidates.set(nativeKey, {
+                    id: mirror.id,
+                    machineId,
+                    cwd: path,
+                    provider: mirror.provider,
+                    title: getSessionName(session),
+                    updatedAt: session.updatedAt ?? session.createdAt,
+                    createdAt: session.createdAt,
+                    archived: false,
+                });
+            continue;
+        }
+        if (!belongsInArchive(session)) {
+            const { claudeSessionId, codexThreadId } = session.metadata!;
+            if (claudeSessionId) owned.add(threadKey(machineId, 'claude', claudeSessionId));
+            if (codexThreadId) owned.add(threadKey(machineId, 'codex', codexThreadId));
+        }
         group.sessions.push(session);
     }
 
-    for (const thread of officialCodexThreads) {
+    for (const [identity, thread] of candidates) {
+        if (owned.has(identity)) continue;
         if (thread.archived) continue;
 
         const normalizedPath = normalizeProjectPath(thread.cwd);
@@ -330,41 +391,28 @@ export function buildProjectListViewData(
             }
 
             const key = buildProjectKey(thread.machineId, customizedProjectPath);
-            group = { machineId: thread.machineId, path: customizedProjectPath, sessions: [], officialCodexThreads: [] };
+            group = {
+                machineId: thread.machineId,
+                path: customizedProjectPath,
+                sessions: [],
+                officialCodexThreads: [],
+            };
             groupMap.set(key, group);
         }
 
-        const provider = thread.provider ?? 'codex';
-        const existsInAgentHub = group.sessions.some((session) => session.active && (provider === 'claude'
-            ? session.metadata?.claudeSessionId === thread.id
-            : session.metadata?.codexThreadId === thread.id));
-        if (!existsInAgentHub) {
-            group.officialCodexThreads.push(thread);
-        }
+        group.officialCodexThreads.push(thread);
     }
-
-    const getGroupLatestAt = (group: SessionGroup): number => {
-        const times = [
-            ...group.sessions.map(s => s.createdAt),
-            ...group.officialCodexThreads.map(t => t.updatedAt),
-        ];
-        return Math.max(...times, 0);
-    };
-
-    const groups = Array.from(groupMap.values())
-        .map(group => ({ group, latestAt: getGroupLatestAt(group) }))
-        .sort((a, b) => b.latestAt - a.latestAt);
 
     const listData: ProjectListViewItem[] = [];
     const projectsByMachine = new Map<string, ProjectGroupListEntry[]>();
 
-    for (const { group, latestAt } of groups) {
+    for (const group of groupMap.values()) {
         const machine = machines[group.machineId];
         const machineName = machine?.metadata?.displayName || machine?.metadata?.host || group.machineId;
 
         const key = buildProjectKey(group.machineId, group.path);
         const custom = projectCustomizations[key];
-        const pathParts = group.path.split('/').filter(Boolean);
+        const pathParts = group.path.split(/[\\/]/).filter(Boolean);
         const folderName = pathParts[pathParts.length - 1] || group.path;
         const displayName = custom?.name || folderName;
         const icon = custom?.icon || getDefaultProjectIcon(group.path);
@@ -376,29 +424,42 @@ export function buildProjectListViewData(
             : group.path;
 
         const activeSessions: SessionRowData[] = [];
+        const inactiveSessions: SessionRowData[] = [];
         const archivedSessions: SessionRowData[] = [];
         const officialThreadRows: SessionRowData[] = [];
+        // Active rows omit timestamps. Order the source sessions before splitting them into rows.
+        group.sessions.sort((left, right) => right.createdAt - left.createdAt);
         for (const session of group.sessions) {
             const rowData = buildSessionRowData(session, getSessionRowViewState(session.id, viewStateMap));
             if (session.active) {
                 activeSessions.push(rowData);
-            } else {
+            } else if (belongsInArchive(session)) {
                 archivedSessions.push(rowData);
+            } else {
+                inactiveSessions.push(rowData);
             }
         }
         for (const thread of group.officialCodexThreads) {
-            officialThreadRows.push(buildOfficialCodexThreadRowData(thread, machine?.metadata?.homeDir ?? null));
+            const row = buildOfficialCodexThreadRowData(thread, machine?.metadata?.homeDir ?? null);
+            const previewId = previewIds.get(threadKey(thread.machineId, thread.provider ?? 'codex', thread.id));
+            if (previewId) row.previewSessionId = previewId;
+            officialThreadRows.push(row);
         }
 
-        activeSessions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        archivedSessions.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-        officialThreadRows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        officialThreadRows.sort((a, b) => (b.activeAt ?? 0) - (a.activeAt ?? 0));
 
         if (custom?.archived) {
             continue;
         }
 
-        const refSession = activeSessions[0] || officialThreadRows[0] || archivedSessions[0];
+        if (
+            !activeSessions.length &&
+            !inactiveSessions.length &&
+            !archivedSessions.length &&
+            !officialThreadRows.length
+        )
+            continue;
+        const refSession = activeSessions[0] || inactiveSessions[0] || officialThreadRows[0] || archivedSessions[0];
         const gitStatus = refSession ? getSessionProjectGitStatus(refSession.id) : null;
         const worktreeMarker = '/.dev/worktree/';
         const wtIndex = group.path.indexOf(worktreeMarker);
@@ -407,7 +468,7 @@ export function buildProjectListViewData(
 
         const machineProjects = projectsByMachine.get(group.machineId) ?? [];
         machineProjects.push({
-            latestAt,
+            latestAt: group.sessions.find((session) => session.active)?.createdAt ?? group.sessions[0]?.createdAt ?? 0,
             project: {
                 key,
                 icon,
@@ -423,6 +484,7 @@ export function buildProjectListViewData(
                 linesRemoved: gitStatus?.unstagedLinesRemoved ?? 0,
                 archived: custom?.archived === true,
                 activeSessions,
+                inactiveSessions,
                 archivedSessions,
                 officialCodexThreads: officialThreadRows,
             },
@@ -430,27 +492,28 @@ export function buildProjectListViewData(
         projectsByMachine.set(group.machineId, machineProjects);
     }
 
-    const machineGroups = Array.from(projectsByMachine.entries())
-        .map(([machineId, projects]) => ({
-            machineId,
-            projects: projects.sort((a, b) => b.latestAt - a.latestAt),
-            latestAt: Math.max(...projects.map(project => project.latestAt), 0),
-        }))
-        .sort((a, b) => b.latestAt - a.latestAt);
+    // A background desktop discovery must not reorder the user's active work.
+    const byAgentHubActivity = (a: ProjectGroupListEntry, b: ProjectGroupListEntry) =>
+        Number(b.project.activeSessions.length > 0) - Number(a.project.activeSessions.length > 0) ||
+        b.latestAt - a.latestAt ||
+        a.project.key.localeCompare(b.project.key);
+    const machineGroups = Array.from(projectsByMachine.values())
+        .map((projects) => projects.sort(byAgentHubActivity))
+        .sort((left, right) => byAgentHubActivity(left[0], right[0]));
 
-    for (const machineGroup of machineGroups) {
-        const firstProject = machineGroup.projects[0]?.project;
+    for (const projects of machineGroups) {
+        const firstProject = projects[0]?.project;
         if (!firstProject) {
             continue;
         }
 
         listData.push({
             type: 'machine-separator',
-            machineId: machineGroup.machineId,
+            machineId: firstProject.machineId,
             machineName: firstProject.machineName,
         });
 
-        for (const entry of machineGroup.projects) {
+        for (const entry of projects) {
             listData.push({
                 type: 'project-group',
                 project: entry.project,

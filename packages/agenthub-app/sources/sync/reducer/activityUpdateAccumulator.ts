@@ -7,20 +7,23 @@ export class ActivityUpdateAccumulator {
 
     constructor(
         private flushHandler: (updates: Map<string, ApiEphemeralActivityUpdate>) => void,
-        private debounceDelay: number = 500
+        private debounceDelay: number = 500,
     ) {}
 
     addUpdate(update: ApiEphemeralActivityUpdate): void {
         const sessionId = update.id;
         const lastState = this.lastEmittedStates.get(sessionId);
+        const latest = this.pendingUpdates.get(sessionId) ?? lastState;
+        if (!Number.isFinite(update.activeAt) || (latest && update.activeAt < latest.activeAt)) return;
 
         // Check if this is a critical timestamp update (more than half of disconnect timeout old)
         const timeSinceLastUpdate = lastState ? update.activeAt - lastState.activeAt : 0;
         const isCriticalTimestamp = timeSinceLastUpdate > 60000; // Half of 120 second timeout
 
         // Check if this is a significant state change that needs immediate emission
-        const isSignificantChange = !lastState || 
-            lastState.active !== update.active || 
+        const isSignificantChange =
+            !lastState ||
+            lastState.active !== update.active ||
             lastState.thinking !== update.thinking ||
             isCriticalTimestamp;
 
@@ -55,19 +58,19 @@ export class ActivityUpdateAccumulator {
         if (this.pendingUpdates.size > 0) {
             // Create a copy of the pending updates
             const updatesToFlush = new Map(this.pendingUpdates);
-            
+
             // Emit all updates in a single batch
             this.flushHandler(updatesToFlush);
-            
+
             // Update last emitted states for all flushed updates
             for (const [sessionId, update] of updatesToFlush) {
                 this.lastEmittedStates.set(sessionId, {
                     active: update.active,
                     thinking: update.thinking,
-                    activeAt: update.activeAt
+                    activeAt: update.activeAt,
                 });
             }
-            
+
             // Clear pending updates
             this.pendingUpdates.clear();
         }

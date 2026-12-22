@@ -40,7 +40,7 @@ agenthub auth status
 npx -y pnpm@10.11.0 run env:up:authenticated
 ```
 
-该命令会启动隔离的本地 server + Web，并基于本地环境 key 创建开发测试账号。Web 端凭证只驻留页面内存，不写入 localStorage/sessionStorage；刷新或关闭页面后需要重新认证。默认验证入口是 `pnpm web:contract:test`、组件测试、类型检查与 production build；除非用户明确要求人工视觉验收，否则不启动浏览器或生成截图。任何 authenticated URL 或查询参数都不得写入 issue、截图或日志。
+该命令会启动隔离的本地 server + Web，并基于本地环境 key 创建开发测试账号。开发环境注入的凭证只驻留页面内存。默认验证入口是 `pnpm web:contract:test`、组件测试、类型检查与 production build；除非用户明确要求人工视觉验收，否则不启动浏览器或生成截图。任何 authenticated URL 或查询参数都不得写入 issue、截图或日志。
 
 强制重新绑定：
 
@@ -106,3 +106,10 @@ agenthub-agent send <session-id> "修复登录问题" --wait
 | `AGENTHUB_DISABLE_CAFFEINATE` | 禁用 macOS 防休眠。 |
 | `AGENTHUB_EXPERIMENTAL` | 开启实验功能。 |
 | `DEBUG` | 输出更详细的调试日志。 |
+
+
+## 浏览器扫码登录
+
+扫码前可取消勾选保留登录，适合临时使用的公用电脑。勾选后从扫码登录起最长保留 7 天，刷新和令牌续期不延长到期时间。HTTPS 下同一浏览器配置和站点可以关闭重开。局域网 HTTP 下仅当前标签页可以刷新恢复。浏览器禁止站点存储时会退回页面内存。
+
+点击网页左栏顶部的退出图标，或进入设置里的账号页面登出。退出会清除当前站点的登录并通知同源标签页，不会退出手机或其他设备。切换服务端后需要重新认证。

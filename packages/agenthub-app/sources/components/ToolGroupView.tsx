@@ -1,4 +1,6 @@
 import * as React from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { View, Text, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -6,15 +8,16 @@ import Octicons from '@expo/vector-icons/Octicons';
 import {
     AgentWorkGroupItem,
     ToolGroupItem,
-    ToolDisplayItem,
     formatWorkDuration,
     formatAgentWorkSummaryLabel,
     getAgentWorkSummary,
     generateGroupSummary,
-    groupToolCallsForDisplay,
 } from '@/hooks/useGroupedMessages';
+import { ProjectImage } from './ChatImage';
+import { chatImages } from '@/utils/chatImages';
 import { MessageView } from './MessageView';
 import { Metadata } from '@/sync/storageTypes';
+import { encodeSessionFileRoutePath } from '@/utils/sessionFileLinks';
 import { layout } from './layout';
 import { useElapsedTime } from '@/hooks/useElapsedTime';
 import { t } from '@/text';
@@ -25,7 +28,6 @@ import { formatMCPTitle } from './tools/views/MCPToolView';
 import { GlassSurface, StatusChip } from '@/components/glass';
 import { getToolStateLabel, getToolStateTone, getToolSurfaceVisuals } from './messageSurfaceVisuals';
 import { getAccessibleActionProps } from './accessibilityProps';
-import { resolveCollapsedGroupIds, type GroupCollapseOverrides } from './groupCollapseState';
 
 interface ToolGroupViewProps {
     group: ToolGroupItem;
@@ -57,7 +59,7 @@ export const ToolGroupView = React.memo<ToolGroupViewProps>((props) => {
             ? singleToolMessage.tool.input.file_path
             : null;
         if (filePath) {
-            router.push(`/session/${sessionId}/file?path=${btoa(filePath)}`);
+            router.push(`/session/${sessionId}/file?path=${encodeSessionFileRoutePath(filePath)}`);
             return;
         }
         router.push(`/session/${sessionId}/message/${singleToolMessage.id}`);
@@ -134,57 +136,32 @@ export const AgentWorkGroupView = React.memo<AgentWorkGroupViewProps>((props) =>
         () => getAgentWorkSummary(group.messages, group.startedAt, group.completedAt),
         [group.completedAt, group.messages, group.startedAt],
     );
-    const label = formatAgentWorkSummaryLabel(summary, formatWorkDuration(durationMs));
-    const nestedItemsNewestFirst = React.useMemo(
-        () => groupToolCallsForDisplay(group.messages, true, { groupSingleToolCalls: true }),
-        [group.messages],
-    );
-    const nestedItems = React.useMemo(
-        () => [...nestedItemsNewestFirst].reverse(),
-        [nestedItemsNewestFirst],
-    );
-
-    const nestedCollapseSessionId = `${sessionId}:${group.id}`;
-    const [nestedCollapseOverrides, setNestedCollapseOverrides] = React.useState<GroupCollapseOverrides | null>(null);
-    const collapsedToolGroups = React.useMemo(
-        () => resolveCollapsedGroupIds(nestedItemsNewestFirst, nestedCollapseOverrides, nestedCollapseSessionId),
-        [nestedCollapseOverrides, nestedCollapseSessionId, nestedItemsNewestFirst],
-    );
-
-    const handleToggleNestedGroup = React.useCallback((groupId: string) => {
-        setNestedCollapseOverrides((prev) => {
-            const values = prev?.sessionId === nestedCollapseSessionId
-                ? new Map(prev.values)
-                : new Map<string, boolean>();
-            values.set(groupId, !collapsedToolGroups.has(groupId));
-            return { sessionId: nestedCollapseSessionId, values };
-        });
-    }, [collapsedToolGroups, nestedCollapseSessionId]);
-
-    const renderNestedItem = React.useCallback((item: ToolDisplayItem) => {
-        if (item.type === 'tool-group') {
-            return (
-                <ToolGroupView
-                    key={item.id}
-                    group={item}
-                    metadata={metadata}
-                    sessionId={sessionId}
-                    expanded={!collapsedToolGroups.has(item.id)}
-                    onToggle={() => handleToggleNestedGroup(item.id)}
-                    nested
-                    hideSingleToolChildren
-                />
-            );
+    const generatedPaths = React.useMemo(() => {
+        const paths = new Set<string>();
+        for (const message of group.messages) {
+            if (message.kind !== 'tool-call' || message.tool.state !== 'completed') continue;
+            const { name, input, result } = message.tool;
+            const file = ['Write', 'Edit', 'MultiEdit'].includes(name) ? input?.file_path : null;
+            const output = typeof result === 'string' ? result : result?.savedPath ?? result?.path ?? result?.output;
+            if (typeof file === 'string') {
+                for (const path of chatImages('[image](' + file + ')', metadata?.path)) paths.add(path);
+            }
+            if (typeof output === 'string' && /(?:saved|generated|written|保存|生成|输出|图片|\.(?:png|jpe?g|webp|gif)$)/i.test(output)) {
+                for (const path of chatImages(output.slice(-4096), metadata?.path)) paths.add(path);
+            }
+            if (paths.size >= 6) break;
         }
-        return (
-            <MessageView
-                key={item.id}
-                message={item.message}
-                metadata={metadata}
-                sessionId={sessionId}
-            />
-        );
-    }, [collapsedToolGroups, handleToggleNestedGroup, metadata, sessionId]);
+        return [...paths].slice(0, 6);
+    }, [group.messages, metadata?.path]);
+    const latest = group.messages[0];
+    const active = group.hasRunning
+        ? group.messages.find(message => message.kind === 'tool-call' && message.tool.state === 'running')
+        : latest;
+    const tool = active?.kind === 'tool-call' ? active.tool : null;
+    const category = tool ? getToolSummaryCategory(tool.name) : null;
+    const label = tool && category && group.completedAt === null
+        ? [getToolRowTitle(category, tool.name), getToolSummaryDetail(tool)].filter(Boolean).join(' · ')
+        : formatAgentWorkSummaryLabel(summary, formatWorkDuration(durationMs));
 
     return (
         <View style={styles.outerContainer}>
@@ -203,12 +180,19 @@ export const AgentWorkGroupView = React.memo<AgentWorkGroupViewProps>((props) =>
                     expanded={expanded}
                     hasRunning={group.hasRunning}
                     label={label}
+                    category={category}
+                    sweepId={group.completedAt === null ? latest?.id : undefined}
                     onPress={onToggle}
                     interaction="disclosure"
                 />
+                {generatedPaths.length > 0 && <View style={{ paddingHorizontal: 16 }}>
+                    {generatedPaths.map(path => <ProjectImage key={sessionId + ':' + path} sessionId={sessionId} path={path} />)}
+                </View>}
                 {expanded && (
                     <View style={styles.content}>
-                        {nestedItems.map(renderNestedItem)}
+                        {group.messages.slice().reverse().map(message => (
+                            <ToolGroupMessageRow key={message.id} message={message} metadata={metadata} sessionId={sessionId} />
+                        ))}
                     </View>
                 )}
             </GlassSurface>
@@ -216,7 +200,26 @@ export const AgentWorkGroupView = React.memo<AgentWorkGroupViewProps>((props) =>
     );
 });
 
+function ToolSweep() {
+    const progress = useSharedValue(0);
+    const reduced = useReducedMotion();
+    React.useEffect(() => {
+        if (!reduced) progress.value = withTiming(1, { duration: 760 });
+    }, [progress, reduced]);
+    const motion = useAnimatedStyle(() => ({
+        transform: [{ translateX: `${(progress.value * 2 - 1) * 100}%` as const }],
+    }));
+    if (reduced) return null;
+    return (
+        <Animated.View pointerEvents="none" style={[{ position: 'absolute', inset: 0 }, motion]}>
+            <LinearGradient colors={['transparent', 'rgba(240,170,62,0.22)', 'transparent']}
+                start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+        </Animated.View>
+    );
+}
+
 function CollapseHeader(props: {
+    sweepId?: string;
     expanded: boolean;
     hasRunning: boolean;
     label: string;
@@ -228,6 +231,7 @@ function CollapseHeader(props: {
     const { theme } = useUnistyles();
     const content = (
         <>
+            {props.sweepId && <ToolSweep key={props.sweepId} />}
             {props.category ? (
                 <View style={styles.headerIcon}>
                     <ToolSummaryIcon category={props.category} color={theme.colors.textSecondary} />
@@ -328,7 +332,7 @@ function ToolSummaryRow(props: {
     const isPressable = Boolean(props.sessionId);
     const handlePress = React.useCallback(() => {
         if (filePath) {
-            router.push(`/session/${props.sessionId}/file?path=${btoa(filePath)}`);
+            router.push(`/session/${props.sessionId}/file?path=${encodeSessionFileRoutePath(filePath)}`);
             return;
         }
         router.push(`/session/${props.sessionId}/message/${props.message.id}`);
@@ -460,6 +464,7 @@ const styles = StyleSheet.create((theme) => ({
         borderRadius: 12,
     },
     header: {
+        overflow: 'hidden',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,

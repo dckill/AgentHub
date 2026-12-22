@@ -49,7 +49,7 @@ export async function injectCodexItems(options: {
 export async function setCodexThreadGoal(options: ThreadGoalSetOptions & {
     request: ThreadRpcRequest;
 }): Promise<ThreadGoalSetResponse> {
-    return await options.request('thread/goal/set', buildThreadGoalSetParams(options)) as ThreadGoalSetResponse;
+    return await options.request('thread/goal/set', {...buildThreadGoalSetParams(options),origin:'user'}) as ThreadGoalSetResponse;
 }
 
 export async function clearCodexThreadGoal(options: {
@@ -58,6 +58,6 @@ export async function clearCodexThreadGoal(options: {
 }): Promise<ThreadGoalClearResponse> {
     return await options.request(
         'thread/goal/clear',
-        buildThreadGoalClearParams(options),
+        {...buildThreadGoalClearParams(options),origin:'user'},
     ) as ThreadGoalClearResponse;
 }

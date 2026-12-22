@@ -1,5 +1,7 @@
 import React, { useRef } from 'react';
-import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, ActivityIndicator, Platform, Pressable } from 'react-native';
+import { isTauri } from '@/utils/isTauri';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '@/auth/AuthContext';
@@ -7,9 +9,9 @@ import { RoundButton } from '@/components/RoundButton';
 import { Typography } from '@/constants/Typography';
 import { encodeBase64 } from '@/encryption/base64';
 import { prepareAuthKeyPair, authQRStart, type QRAuthKeyPair } from '@/auth/authQRStart';
-import { authQRWait } from '@/auth/authQRWait';
-import { Modal } from '@/modal';
-import { t } from '@/text';
+import { authQRWait, PairingResponseError } from '@/auth/authQRWait';
+import { HttpStatusError } from '@/utils/time';
+import { getCurrentLanguage, t } from '@/text';
 import { StyleSheet, useUnistyles } from 'react-native-unistyles';
 import { QRCode } from '@/components/qr/QRCode';
 import { getPostAuthLoginRoute, shouldRunRestoreQrAuth } from '@/auth/loginFlow';
@@ -38,109 +40,105 @@ export default function Restore() {
     const styles = stylesheet;
     const auth = useAuth();
     const router = useRouter();
-    const [authReady, setAuthReady] = React.useState(false);
-    const activeRunIdRef = useRef(0);
-    const keypairRef = useRef<QRAuthKeyPair | null>(null);
+    const [attempt, retry] = React.useReducer((count: number) => count + 1, 0);
+    const [failure, setFailure] = React.useState<string | null>(null);
     const [visibleKeypair, setVisibleKeypair] = React.useState<QRAuthKeyPair | null>(null);
-
-    // Start QR authentication only while this screen is focused.
-    useFocusEffect(React.useCallback(() => {
-        const runId = activeRunIdRef.current + 1;
-        activeRunIdRef.current = runId;
-        const isRunActive = () => activeRunIdRef.current === runId;
-
-        if (!shouldRunRestoreQrAuth({ isAuthenticated: auth.isAuthenticated, isFocused: true })) {
-            setAuthReady(false);
-            return () => {
-                if (activeRunIdRef.current === runId) {
-                    activeRunIdRef.current = 0;
+    const browser = Platform.OS === 'web' && !isTauri();
+    const [remember, setRemember] = React.useState(browser);
+    const rememberRef = useRef(remember);
+    rememberRef.current = remember;
+    const login = useRef(auth.login);
+    login.current = auth.login;
+    const chinese = getCurrentLanguage().startsWith('zh');
+    useFocusEffect(
+        React.useCallback(() => {
+            if (!shouldRunRestoreQrAuth({ isAuthenticated: auth.isAuthenticated, isFocused: true })) return;
+            const controller = new AbortController();
+            const { signal } = controller;
+            setFailure(null);
+            setVisibleKeypair(null);
+            const run = async () => {
+                let stage = 'QR-START';
+                try {
+                    const keypair = await prepareAuthKeyPair();
+                    if (signal.aborted) return;
+                    if (!(await authQRStart(keypair, signal))) throw new Error();
+                    if (signal.aborted) return;
+                    setVisibleKeypair(keypair);
+                    stage = 'QR-WAIT';
+                    const credentials = await authQRWait(keypair, undefined, undefined, signal);
+                    if (signal.aborted || !credentials) return;
+                    setVisibleKeypair(null);
+                    stage = 'QR-LOGIN';
+                    await login.current(credentials.token, encodeBase64(credentials.secret, 'base64url'), {
+                        restoreExistingAccount: true,
+                        rememberBrowser: rememberRef.current,
+                    });
+                    if (!signal.aborted) router.replace(getPostAuthLoginRoute());
+                } catch (error) {
+                    if (signal.aborted) return;
+                    setVisibleKeypair(null);
+                    const status = error instanceof HttpStatusError ? error.status : null;
+                    if (status === 410 && attempt === 0) {
+                        retry();
+                        return;
+                    }
+                    const reason =
+                        error instanceof PairingResponseError
+                            ? chinese
+                                ? '无法解密手机返回的授权，请重新扫码。'
+                                : 'Could not read the approval. Scan a new code.'
+                            : status === 410
+                              ? chinese
+                                  ? '二维码已失效，请换码。'
+                                  : 'This code expired. Request a new one.'
+                              : stage === 'QR-LOGIN'
+                                ? chinese
+                                    ? '手机已授权，网页初始化失败。'
+                                    : 'Approved on mobile. Web initialization failed.'
+                                : chinese
+                                  ? '配对请求失败，请检查连接并重试。'
+                                  : 'Pairing request failed. Check your connection and retry.';
+                    setFailure(reason + ' (' + stage + (status ? ' ' + status : '') + ')');
                 }
-                setAuthReady(false);
             };
-        }
-
-        const startQRAuth = async () => {
-            try {
-                const keypair = keypairRef.current ?? await prepareAuthKeyPair();
-                if (!isRunActive()) {
-                    return;
-                }
-                keypairRef.current = keypair;
-                setVisibleKeypair(keypair);
-
-                // Send authentication request
-                const success = await authQRStart(keypair);
-                if (!success) {
-                    if (isRunActive()) {
-                        Modal.alert(t('common.error'), t('errors.authenticationFailed'));
-                    }
-                    return;
-                }
-
-                if (!isRunActive()) {
-                    return;
-                }
-                setAuthReady(true);
-
-                // Start waiting for authentication
-                const credentials = await authQRWait(
-                    keypair,
-                    undefined,
-                    () => !isRunActive()
-                );
-
-                if (credentials && isRunActive()) {
-                    // Convert secret bytes to base64url string for login
-                    const secretString = encodeBase64(credentials.secret, 'base64url');
-                    await auth.login(credentials.token, secretString, { restoreExistingAccount: true });
-                    if (isRunActive()) {
-                        router.replace(getPostAuthLoginRoute());
-                    }
-                } else if (isRunActive()) {
-                    Modal.alert(t('common.error'), t('errors.authenticationFailed'));
-                }
-
-            } catch (error) {
-                if (isRunActive()) {
-                    console.error('QR Auth error:', error);
-                    Modal.alert(t('common.error'), t('errors.authenticationFailed'));
-                }
-            } finally {
-                if (isRunActive()) {
-                    setAuthReady(false);
-                }
-            }
-        };
-
-        void startQRAuth();
-
-        // Cleanup function
-        return () => {
-            if (activeRunIdRef.current === runId) {
-                activeRunIdRef.current = 0;
-                setAuthReady(false);
-            }
-        };
-    }, [auth.isAuthenticated, auth.login, router]));
+            void run();
+            return () => controller.abort();
+        }, [auth.isAuthenticated, router, attempt, chinese]),
+    );
 
     return (
         <ScrollView style={styles.scrollView} contentContainerStyle={{ flexGrow: 1 }}>
             <View style={styles.container}>
-
-                <View style={{justifyContent: 'flex-end' }}>
+                <View style={{ justifyContent: 'flex-end' }}>
                     <Text style={styles.secondInstructionText}>
-                        1. Open AgentHub on your mobile device{'\n'}
-                        2. Go to Settings → Account{'\n'}
-                        3. Tap "Link New Device"{'\n'}
-                        4. Scan this QR code
+                        {chinese
+                            ? '在手机上打开 AgentHub，进入「设置 → 账号 → 链接新设备」，扫描下方二维码。'
+                            : 'Open AgentHub on your phone. In Settings → Account, choose Link New Device and scan this code.'}
                     </Text>
                 </View>
-                {!authReady && (
-                    <View style={{ width: 200, height: 200, backgroundColor: theme.colors.surface, alignItems: 'center', justifyContent: 'center' }}>
+                {failure && (
+                    <View>
+                        <Text accessibilityRole="alert" style={styles.secondInstructionText}>
+                            {failure}
+                        </Text>
+                        <RoundButton title={t('common.retry')} onPress={retry} />
+                    </View>
+                )}
+                {!visibleKeypair && !failure && (
+                    <View
+                        style={{
+                            width: 200,
+                            height: 200,
+                            backgroundColor: theme.colors.surface,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                        }}
+                    >
                         <ActivityIndicator size="small" color={theme.colors.text} />
                     </View>
                 )}
-                {authReady && visibleKeypair && (
+                {visibleKeypair && (
                     <QRCode
                         data={'agenthub:///account?' + encodeBase64(visibleKeypair.publicKey, 'base64url')}
                         size={300}
@@ -148,10 +146,37 @@ export default function Restore() {
                         backgroundColor={'white'}
                     />
                 )}
+                {browser && (
+                    <Pressable
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: remember }}
+                        onPress={() => setRemember((value) => !value)}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginTop: 16 }}
+                    >
+                        <Ionicons
+                            name={remember ? 'checkbox' : 'square-outline'}
+                            size={21}
+                            color={theme.colors.accent}
+                        />
+                        <Text style={{ color: theme.colors.text, flexShrink: 1 }}>
+                            {typeof window !== 'undefined' && window.isSecureContext
+                                ? chinese
+                                    ? '在此浏览器保留登录 7 天'
+                                    : 'Stay signed in for 7 days in this browser'
+                                : chinese
+                                  ? '在当前标签页保留登录，最长 7 天'
+                                  : 'Stay signed in for up to 7 days in this tab'}
+                        </Text>
+                    </Pressable>
+                )}
                 <View style={{ flexGrow: 4, paddingTop: 30 }}>
-                    <RoundButton title="Restore with Secret Key Instead" display='inverted' onPress={() => {
-                        router.push('/restore/manual');
-                    }} />
+                    <RoundButton
+                        title={t('navigation.restoreWithSecretKey')}
+                        display="inverted"
+                        onPress={() => {
+                            router.push('/restore/manual');
+                        }}
+                    />
                 </View>
             </View>
         </ScrollView>

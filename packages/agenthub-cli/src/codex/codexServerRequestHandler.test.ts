@@ -4,8 +4,8 @@ import { handleCodexServerRequest, type CodexApprovalHandlerParams } from './cod
 
 function createHarness(decision: ReviewDecision = 'approved') {
     const approvals: CodexApprovalHandlerParams[] = [];
-    const responses: Array<{ id: number; result: unknown }> = [];
-    const unknown: Array<{ id: number; method: string }> = [];
+    const responses: Array<{ id: string | number; result: unknown }> = [];
+    const unknown: Array<{ id: string | number; method: string }> = [];
 
     return {
         approvals,
@@ -13,7 +13,7 @@ function createHarness(decision: ReviewDecision = 'approved') {
         unknown,
         options: {
             rawFileChangesByItemId: new Map<string, Record<string, unknown>>(),
-            createApprovalResponder: (id: number, cancelResult: unknown) => {
+            createApprovalResponder: (id: string | number, cancelResult: unknown) => {
                 let settled = false;
                 return (result: unknown) => {
                     if (settled) return;
@@ -25,7 +25,7 @@ function createHarness(decision: ReviewDecision = 'approved') {
                 approvals.push(params);
                 return decision;
             },
-            respondUnknown: (id: number, method: string) => unknown.push({ id, method }),
+            respondUnknown: (id: string | number, method: string) => unknown.push({ id, method }),
         },
     };
 }

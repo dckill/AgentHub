@@ -5,7 +5,7 @@
  * - Functions with typed object parameters for dynamic text
  */
 
-import { TranslationStructure } from "../_default";
+import { TranslationStructure } from '../_default';
 
 /**
  * Chinese plural helper function
@@ -67,7 +67,8 @@ export const zhHant: TranslationStructure = {
         attachmentUploadFailedTitle: '附件上傳失敗',
         attachmentUploadFailedMessage: '圖片未能安全上傳，內容已保留，請檢查網路後重試。',
         attachmentUploadPartialTitle: '部分附件上傳失敗',
-        attachmentUploadPartialMessage: ({ count }: { count: number }) => `${count} 個圖片未能上傳；其餘附件和訊息已傳送。`,
+        attachmentUploadPartialMessage: ({ count }: { count: number }) =>
+            `${count} 個圖片未能上傳；其餘附件和訊息已傳送。`,
         attachmentAccessibilityLabel: ({ name }: { name: string }) => `附件：${name}`,
         sessionControlObserver: '唯讀：其他裝置正在控制此工作階段',
         sessionControlController: '目前裝置正在控制此工作階段',
@@ -94,6 +95,26 @@ export const zhHant: TranslationStructure = {
         offline: '離線',
         lastSeen: ({ time }: { time: string }) => `最後活躍時間 ${time}`,
         permissionRequired: '需要權限',
+        promptRetained: '会话已创建，首条消息已保留。请重试发送。',
+        searchSessions: '搜索会话或项目',
+        noMatches: '没有匹配的会话',
+        pin: '在项目中置顶',
+        unpin: '取消置顶',
+        family: '相关会话',
+        parent: '父会话',
+        sibling: '同级分支',
+        child: '子会话',
+        sharedWorkspace: '共用工作目录',
+        workspaceWarning: '其他智能体正在此目录执行任务。继续共用目录，或取消后选择独立工作树。',
+        blockedSend: '发送已暂停',
+        retrySend: '等待重试',
+        queuedSend: '待发送',
+        discardSend: '从发送队列移除此消息和附件？',
+        actionSaved: '操作已保存',
+        confirmOnline: '恢复连接后，请在会话详情中确认操作。',
+        sessionChanged: '会话已更新，请先检查最新内容。',
+        needsAnswer: '待回覆',
+        loadEarlier: '載入更早的訊息',
         activeNow: '目前活躍',
         unknown: '未知',
     },
@@ -147,7 +168,8 @@ export const zhHant: TranslationStructure = {
         developer: '開發者',
         developerTools: '開發者工具',
         about: '關於',
-        aboutFooter: 'AgentHub 是一個 Codex 和 Claude Code 工作台用戶端。它採用端對端加密，您的帳戶僅儲存在本機裝置上。與 Anthropic 無關聯。',
+        aboutFooter:
+            'AgentHub 是一個 Codex 和 Claude Code 工作台用戶端。它採用端對端加密，您的帳戶僅儲存在本機裝置上。與 Anthropic 無關聯。',
         whatsNew: '更新日誌',
         whatsNewSubtitle: '查看最新更新和改進',
         reportIssue: '回報問題',
@@ -194,7 +216,7 @@ export const zhHant: TranslationStructure = {
         display: '顯示',
         displayDescription: '控制版面配置和間距',
         collapseAgentWork: '自動摺疊執行過程',
-        collapseAgentWorkDescription: '收到最終回覆後，將工具呼叫、檔案更新和中間進度收進精簡摘要',
+        collapseAgentWorkDescription: '每輪工具呼叫合併為一張可展開的卡片，文字與待辦始終顯示',
         inlineToolCalls: '內嵌工具呼叫',
         inlineToolCallsDescription: '在聊天訊息中直接顯示工具呼叫',
         expandTodoLists: '展開待辦清單',
@@ -321,18 +343,13 @@ export const zhHant: TranslationStructure = {
         sessionDeletedDescription: '此工作階段已被永久刪除',
 
         // Error functions with context
-        fieldError: ({ field, reason }: { field: string; reason: string }) =>
-            `${field}: ${reason}`,
+        fieldError: ({ field, reason }: { field: string; reason: string }) => `${field}: ${reason}`,
         validationError: ({ field, min, max }: { field: string; min: number; max: number }) =>
             `${field} 必須在 ${min} 和 ${max} 之間`,
-        retryIn: ({ seconds }: { seconds: number }) =>
-            `${seconds} 秒後重試`,
-        errorWithCode: ({ message, code }: { message: string; code: number | string }) =>
-            `${message} (錯誤 ${code})`,
-        disconnectServiceFailed: ({ service }: { service: string }) =>
-            `中斷連線 ${service} 失敗`,
-        connectServiceFailed: ({ service }: { service: string }) =>
-            `連結 ${service} 失敗。請重試。`,
+        retryIn: ({ seconds }: { seconds: number }) => `${seconds} 秒後重試`,
+        errorWithCode: ({ message, code }: { message: string; code: number | string }) => `${message} (錯誤 ${code})`,
+        disconnectServiceFailed: ({ service }: { service: string }) => `中斷連線 ${service} 失敗`,
+        connectServiceFailed: ({ service }: { service: string }) => `連結 ${service} 失敗。請重試。`,
         searchFailed: '搜尋失敗。請重試。',
     },
 
@@ -474,7 +491,6 @@ export const zhHant: TranslationStructure = {
         },
     },
 
-
     sessionHistory: {
         // Used by session history screen
         title: '工作階段歷史',
@@ -493,6 +509,11 @@ export const zhHant: TranslationStructure = {
         noCommandOutput: '[命令已完成，無輸出]',
         sandboxed: '（沙盒）',
         newSessionPlaceholder: '您想做什麼？',
+        existingDraftTitle: '已有新工作階段草稿',
+        existingDraftHint: '請先處理現有草稿，以免覆寫。',
+        historyDraftIntro: '以下是先前的對話摘錄，僅供參考，請等待我的新指示。',
+        historyDraftHint: '原工作階段缺少識別碼，可將最近的對話放入新草稿，確認後再傳送。',
+        startFromHistory: '從歷史記錄建立工作階段',
         importOfficialTitle: '正在接管電腦工作階段',
         importOfficialDescription: '正在匯入對話內容、恢復上下文並同步目前狀態，完成前暫時無法操作。',
         forkSession: '分叉完整會話',
@@ -526,7 +547,7 @@ export const zhHant: TranslationStructure = {
         failedToConnectToServer: '連線伺服器失敗',
         currentlyUsingCustomServer: '目前使用自訂伺服器',
         customServerUrlLabel: '自訂伺服器 URL',
-        advancedFeatureFooter: "這是一個進階功能。只有在您知道自己在做什麼時才更改伺服器。更改伺服器後您需要重新登入。"
+        advancedFeatureFooter: '這是一個進階功能。只有在您知道自己在做什麼時才更改伺服器。更改伺服器後您需要重新登入。',
     },
 
     sessionInfo: {
@@ -560,7 +581,8 @@ export const zhHant: TranslationStructure = {
         resumeSessionSubtitle: '在同一台裝置上恢復此工作階段',
         resumeSessionSameMachineOnly: '此工作階段只能在啟動它的裝置上恢復。',
         resumeSessionMachineOffline: '此裝置離線。只有在線時才能恢復工作階段。',
-        resumeSessionNeedsAgentHubAgent: '此裝置無法恢復工作階段。請執行 `agenthub-agent auth login` 以啟用 AgentHub 控制。',
+        resumeSessionNeedsAgentHubAgent:
+            '此裝置無法恢復工作階段。請執行 `agenthub-agent auth login` 以啟用 AgentHub 控制。',
         resumeSessionMissingMachine: '此工作階段缺少裝置中繼資料，無法恢復。',
         resumeSessionMissingBackendId: '此工作階段沒有可恢復的 Claude 或 Codex 識別碼。',
         resumeSessionUnexpectedDirectoryPrompt: '恢復工作階段無法建立目錄。請從原始路徑手動啟動工作階段。',
@@ -586,8 +608,13 @@ export const zhHant: TranslationStructure = {
         thinkingSince: '思考開始時間',
         cliVersion: 'CLI 版本',
         cliVersionOutdated: '需要更新 CLI',
-        cliVersionOutdatedMessage: ({ currentVersion, requiredVersion }: { currentVersion: string; requiredVersion: string }) =>
-            `已安裝版本 ${currentVersion}。請更新到 ${requiredVersion} 或更高版本`,
+        cliVersionOutdatedMessage: ({
+            currentVersion,
+            requiredVersion,
+        }: {
+            currentVersion: string;
+            requiredVersion: string;
+        }) => `已安裝版本 ${currentVersion}。請更新到 ${requiredVersion} 或更高版本`,
         updateCliInstructions: '請執行 npm install -g @artsum/agenthub@latest，然後使用 `agenthub` 命令。',
         deleteSession: '永久刪除工作階段',
         deleteSessionSubtitle: '刪除此工作階段和所有訊息，此操作無法復原。',
@@ -612,12 +639,12 @@ export const zhHant: TranslationStructure = {
         removeWorktree: '刪除 Worktree',
         removeWorktreeSubtitle: '從倉庫中移除此 Worktree',
         removeWorktreeFailed: '刪除 Worktree 失敗',
-
     },
 
     components: {
         sessionStatusBar: {
-            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) => `上下文：已用 ${used} / ${total} 個 token（${percent}%）`,
+            contextUsage: ({ used, total, percent }: { used: string; total: string; percent: number }) =>
+                `上下文：已用 ${used} / ${total} 個 token（${percent}%）`,
             limitFiveHour: '5 小時限額',
             limitSevenDay: '7 天限額',
             limitRemaining: ({ percent }: { percent: number }) => `剩餘 ${percent}%`,
@@ -862,10 +889,12 @@ export const zhHant: TranslationStructure = {
         },
         taskView: {
             initializing: '正在初始化 agent...',
-            moreTools: ({ count }: { count: number }) => `+${count} 個更多${plural({ count, singular: '工具', plural: '工具' })}`,
+            moreTools: ({ count }: { count: number }) =>
+                `+${count} 個更多${plural({ count, singular: '工具', plural: '工具' })}`,
         },
         todo: {
-            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) => `已完成 ${completed}/${total} · ${percent}%`,
+            progressLabel: ({ completed, total, percent }: { completed: number; total: number; percent: number }) =>
+                `已完成 ${completed}/${total} · ${percent}%`,
             listBadge: ({ completed, total }: { completed: number; total: number }) => `待辦 ${completed}/${total}`,
             statusCompleted: '已完成',
             statusInProgress: '進行中',
@@ -911,7 +940,8 @@ export const zhHant: TranslationStructure = {
             searchPattern: ({ pattern }: { pattern: string }) => `搜尋(模式: ${pattern})`,
             searchPath: ({ basename }: { basename: string }) => `搜尋(路徑: ${basename})`,
             fetchUrlHost: ({ host }: { host: string }) => `獲取 URL(網址: ${host})`,
-            editNotebookMode: ({ path, mode }: { path: string; mode: string }) => `編輯 Notebook(檔案: ${path}, 模式: ${mode})`,
+            editNotebookMode: ({ path, mode }: { path: string; mode: string }) =>
+                `編輯 Notebook(檔案: ${path}, 模式: ${mode})`,
             todoListCount: ({ count }: { count: number }) => `待辦清單(數量: ${count})`,
             webSearchQuery: ({ query }: { query: string }) => `Web 搜尋(查詢: ${query})`,
             grepPattern: ({ pattern }: { pattern: string }) => `grep(模式: ${pattern})`,
@@ -922,14 +952,21 @@ export const zhHant: TranslationStructure = {
             modifyingFiles: ({ count }: { count: number }) => `正在修改 ${count} 個檔案`,
             modifyingMultipleFiles: ({ file, count }: { file: string; count: number }) => `${file} 和其他 ${count} 個`,
             showingDiff: '顯示更改',
-        }
+        },
     },
 
     sideChat: {
-        panelTitle: '側邊對話', allFiles: '全部檔案', newChat: '新增側邊對話', startButton: '開始側邊對話', creating: '正在建立…',
+        panelTitle: '側邊對話',
+        allFiles: '全部檔案',
+        newChat: '新增側邊對話',
+        startButton: '開始側邊對話',
+        creating: '正在建立…',
         unavailable: '機器離線或缺少 Provider 工作階段中繼資料，目前無法分叉。',
-        emptyTitle: '還沒有側邊對話', emptySubtitle: '建立一條繼承父工作階段上下文、但不會寫回父記錄的隔離對話。',
-        close: '關閉側邊對話', expand: '全螢幕開啟側邊對話', defaultTitle: ({ index }: { index: number }) => `側邊對話 ${index}`,
+        emptyTitle: '還沒有側邊對話',
+        emptySubtitle: '建立一條繼承父工作階段上下文、但不會寫回父記錄的隔離對話。',
+        close: '關閉側邊對話',
+        expand: '全螢幕開啟側邊對話',
+        defaultTitle: ({ index }: { index: number }) => `側邊對話 ${index}`,
     },
     files: {
         addPanel: '新增工作台面板',
@@ -940,7 +977,8 @@ export const zhHant: TranslationStructure = {
         searchPlaceholder: '搜尋檔案...',
         searchPlaceholderCompact: '搜尋',
         detachedHead: '游離 HEAD',
-        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) => `${staged} 已暫存 • ${unstaged} 未暫存`,
+        summary: ({ staged, unstaged }: { staged: number; unstaged: number }) =>
+            `${staged} 已暫存 • ${unstaged} 未暫存`,
         notRepo: '不是 git 倉庫',
         notUnderGit: '此目錄不在 git 版本控制下',
         searching: '正在搜尋檔案...',
@@ -956,6 +994,8 @@ export const zhHant: TranslationStructure = {
         binaryFile: '二進位檔案',
         cannotDisplayBinary: '無法顯示二進位檔案內容',
         diff: '差異',
+        expandContext: '展開上下文',
+        ignoreWhitespace: '忽略空白',
         file: '檔案',
         source: '原始碼',
         preview: '預覽',
@@ -963,7 +1003,8 @@ export const zhHant: TranslationStructure = {
         noChanges: '沒有要顯示的更改',
         fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `顯示 ${loaded} / ${total}`,
         largeFileTitle: '檔案較大',
-        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) => `${fileName} 約 ${size}，載入完整內容可能需要一些時間。`,
+        largeFileMessage: ({ fileName, size }: { fileName: string; size: string }) =>
+            `${fileName} 約 ${size}，載入完整內容可能需要一些時間。`,
         largeFileConfirm: '載入完整檔案',
         largeFileCancel: '暫不載入',
         largeFileSkipped: '未載入檔案',
@@ -987,8 +1028,7 @@ export const zhHant: TranslationStructure = {
     gitActions: {
         // 放棄變更
         discard: '放棄變更',
-        discardFile: ({ fileName }: { fileName: string }) =>
-            `放棄對 ${fileName} 的變更？此操作無法復原。`,
+        discardFile: ({ fileName }: { fileName: string }) => `放棄對 ${fileName} 的變更？此操作無法復原。`,
         discardFileConfirm: '放棄',
         discardAll: '全部放棄',
         discardAllMessage: '這將還原所有變更並刪除未追蹤的檔案。此操作無法復原。',
@@ -1023,7 +1063,8 @@ export const zhHant: TranslationStructure = {
         hash: '雜湊',
         parents: '父提交',
         refs: '引用',
-        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) => `開啟提交詳細資料：${subject}，${hash}`,
+        openCommitDetails: ({ subject, hash }: { subject: string; hash: string }) =>
+            `開啟提交詳細資料：${subject}，${hash}`,
         gitLogEmpty: '尚無提交記錄',
         gitGraphEmpty: '暫無分支圖資料',
         // 成功訊息
@@ -1151,7 +1192,7 @@ export const zhHant: TranslationStructure = {
         downloadingUpdateSubtitle: '下載完成後可立即重新啟動應用程式',
         updateReady: '新版本已準備好',
         restartToApply: '點擊重新啟動應用程式',
-        whatsNew: "更新內容",
+        whatsNew: '更新內容',
         seeLatest: '查看最新更新和改進',
         nativeUpdateAvailable: '應用程式更新可用',
         tapToUpdateAppStore: '點擊在 App Store 中更新',
@@ -1171,7 +1212,8 @@ export const zhHant: TranslationStructure = {
     terminal: {
         // Used by terminal connection screens
         webBrowserRequired: '需要 Web 瀏覽器',
-        webBrowserRequiredDescription: '出於安全原因，終端連線連結只能在 Web 瀏覽器中開啟。請使用 QR Code 掃描器或在電腦上開啟此連結。',
+        webBrowserRequiredDescription:
+            '出於安全原因，終端連線連結只能在 Web 瀏覽器中開啟。請使用 QR Code 掃描器或在電腦上開啟此連結。',
         processingConnection: '正在處理連線...',
         invalidConnectionLink: '無效的連線連結',
         invalidConnectionLinkDescription: '連線連結缺失或無效。請檢查 URL 並重試。',
@@ -1185,8 +1227,10 @@ export const zhHant: TranslationStructure = {
         connecting: '連線中...',
         reject: '拒絕',
         security: '安全',
-        securityFooter: '此連線連結在您的瀏覽器中安全處理，從未傳送到任何伺服器。您的私人資料將保持安全，只有您能解密訊息。',
-        securityFooterDevice: '此連線在您的裝置上安全處理，從未傳送到任何伺服器。您的私人資料將保持安全，只有您能解密訊息。',
+        securityFooter:
+            '此連線連結在您的瀏覽器中安全處理，從未傳送到任何伺服器。您的私人資料將保持安全，只有您能解密訊息。',
+        securityFooterDevice:
+            '此連線在您的裝置上安全處理，從未傳送到任何伺服器。您的私人資料將保持安全，只有您能解密訊息。',
         clientSideProcessing: '用戶端處理',
         linkProcessedLocally: '連結在瀏覽器中本機處理',
         linkProcessedOnDevice: '連結在裝置上本機處理',
@@ -1204,15 +1248,13 @@ export const zhHant: TranslationStructure = {
         developerModeDisabled: '開發者模式已停用',
         disconnectGithub: '中斷 GitHub 連線',
         disconnectGithubConfirm: '您確定要中斷 GitHub 帳戶連線嗎？',
-        disconnectService: ({ service }: { service: string }) =>
-            `中斷 ${service} 連線`,
-        disconnectServiceConfirm: ({ service }: { service: string }) =>
-            `您確定要中斷 ${service} 與您帳戶的連線嗎？`,
+        disconnectService: ({ service }: { service: string }) => `中斷 ${service} 連線`,
+        disconnectServiceConfirm: ({ service }: { service: string }) => `您確定要中斷 ${service} 與您帳戶的連線嗎？`,
         disconnect: '中斷連線',
         failedToConnectTerminal: '連線終端失敗',
         cameraPermissionsRequiredToConnectTerminal: '連線終端需要相機權限',
         failedToLinkDevice: '連結裝置失敗',
-        cameraPermissionsRequiredToScanQr: '掃描 QR Code 需要相機權限'
+        cameraPermissionsRequiredToScanQr: '掃描 QR Code 需要相機權限',
     },
 
     navigation: {
@@ -1220,7 +1262,7 @@ export const zhHant: TranslationStructure = {
         connectTerminal: '連線終端',
         linkNewDevice: '連結新裝置',
         restoreWithSecretKey: '透過金鑰恢復',
-        whatsNew: "更新日誌",
+        whatsNew: '更新日誌',
     },
 
     welcome: {
@@ -1235,14 +1277,14 @@ export const zhHant: TranslationStructure = {
     review: {
         // Used by utils/requestReview.ts
         enjoyingApp: '喜歡這個應用程式嗎？',
-        feedbackPrompt: "我們很希望聽到您的回饋！",
+        feedbackPrompt: '我們很希望聽到您的回饋！',
         yesILoveIt: '是的，我喜歡！',
-        notReally: '不太喜歡'
+        notReally: '不太喜歡',
     },
 
     items: {
         // Used by Item component for copy toast
-        copiedToClipboard: ({ label }: { label: string }) => `${label} 已複製到剪貼簿`
+        copiedToClipboard: ({ label }: { label: string }) => `${label} 已複製到剪貼簿`,
     },
 
     machine: {
@@ -1264,7 +1306,8 @@ export const zhHant: TranslationStructure = {
         startSessionOnThisMachineSubtitle: '進入新建會話頁面，並預選這台裝置。',
         startSessionOfflineSubtitle: '裝置上線後才能啟動會話。',
         offlineUnableToSpawn: '裝置離線時無法啟動',
-        offlineHelp: '• 確保您的電腦在線上\n• 執行 `agenthub daemon status` 進行診斷\n• 您是否在執行最新的 CLI 版本？請使用 `npm install -g @artsum/agenthub@latest` 升級',
+        offlineHelp:
+            '• 確保您的電腦在線上\n• 執行 `agenthub daemon status` 進行診斷\n• 您是否在執行最新的 CLI 版本？請使用 `npm install -g @artsum/agenthub@latest` 升級',
         daemon: '守護程序',
         status: '狀態',
         stopDaemon: '停止守護程序',
@@ -1294,7 +1337,8 @@ export const zhHant: TranslationStructure = {
         delete: '刪除裝置',
         deleteFooter: '從您的帳戶中移除此裝置。工作階段歷史將保留,但您將無法在此裝置上啟動新的工作階段。',
         deleteConfirmTitle: '刪除此裝置?',
-        deleteConfirmMessage: '裝置將從您的帳戶中移除。工作階段歷史將保留,但在您重新連接守護程序之前,您將無法啟動新的工作階段。',
+        deleteConfirmMessage:
+            '裝置將從您的帳戶中移除。工作階段歷史將保留,但在您重新連接守護程序之前,您將無法啟動新的工作階段。',
         deleteFailed: '刪除裝置失敗。',
         stopDaemonTitle: '停止 Daemon？',
         stopDaemonMessage: '停止後，在電腦上重新啟動 daemon 前，將無法在此裝置上建立新會話。目前會話會繼續保留。',
@@ -1346,7 +1390,7 @@ export const zhHant: TranslationStructure = {
         permissions: {
             yesForSession: '是，並且本次工作階段不再詢問',
             stopAndExplain: '停止，並說明該做什麼',
-        }
+        },
     },
 
     claude: {
@@ -1356,7 +1400,7 @@ export const zhHant: TranslationStructure = {
             yesAllowEverything: '是，允許本次工作階段的所有操作',
             yesForTool: '是，不再詢問此工具',
             noTellClaude: '否，並告訴 Claude 該如何不同地操作',
-        }
+        },
     },
 
     textSelection: {
@@ -1403,7 +1447,6 @@ export const zhHant: TranslationStructure = {
         missingKey: '此連結缺少解密金鑰，請重新開啟最初收到的完整連結。',
         invalidKey: '無法解密此連結，請確認複製了完整連結。',
     },
-
 
     markdown: {
         // Markdown copy functionality
@@ -1465,13 +1508,16 @@ export const zhHant: TranslationStructure = {
         cacheReuse: '快取複用',
         tokenMix: '權杖組成',
         tokenMixSubtitle: ({ total }: { total: string }) => `共 ${total} 權杖，按類型拆分`,
-        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) => `${buckets} 個時間桶，其中 ${active} 個有用量`,
+        trendSubtitle: ({ buckets, active }: { buckets: number; active: number }) =>
+            `${buckets} 個時間桶，其中 ${active} 個有用量`,
         axisTokens: '縱軸：權杖數',
         axisTime: '橫軸：時間',
-        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) => `${reports} 筆記錄 · 輸入 ${input} · 輸出 ${output}`,
+        bucketDetail: ({ reports, input, output }: { reports: number; input: string; output: string }) =>
+            `${reports} 筆記錄 · 輸入 ${input} · 輸出 ${output}`,
         modelGuideButton: '查看模型用量說明',
         modelSubtitle: ({ count }: { count: number }) => `${count} 個模型排行`,
-        modelGuide: '每一行代表某個智慧體下記錄到的一個模型；百分比表示它占目前範圍總權杖的比例，彩色條表示該模型內部的輸入、快取、輸出和推理權杖組成。',
+        modelGuide:
+            '每一行代表某個智慧體下記錄到的一個模型；百分比表示它占目前範圍總權杖的比例，彩色條表示該模型內部的輸入、快取、輸出和推理權杖組成。',
         noModelData: '暫未記錄模型維度',
         unrecordedModel: '未記錄模型',
         modelShare: ({ share }: { share: string }) => `占本期 ${share}`,
@@ -1574,7 +1620,8 @@ export const zhHant: TranslationStructure = {
         invalidUrl: '無效的 URL',
         enterValidUrl: '請輸入有效的 URL',
         remoteLogServer: '遠端日誌伺服器',
-        remoteLogDescription: '將所有主控台輸出作為未加密的明文透過 HTTP 傳送到此 URL。使用 Mac 的本機 IP（例如 http://192.168.1.5:8787）。在 Mac 上執行 "yarn app-logs" 來接收。清空以停用。',
+        remoteLogDescription:
+            '將所有主控台輸出作為未加密的明文透過 HTTP 傳送到此 URL。使用 Mac 的本機 IP（例如 http://192.168.1.5:8787）。在 Mac 上執行 "yarn app-logs" 來接收。清空以停用。',
         remoteLoggingDisabled: '遠端日誌已停用。請重新啟動應用程式以使變更生效。',
         logServerUpdated: '日誌伺服器 URL 已更新。請重新啟動應用程式以使變更生效。',
         off: '關閉',
@@ -1583,36 +1630,95 @@ export const zhHant: TranslationStructure = {
     },
 
     transferManager: {
-        title: '檔案傳輸', machineTitle: ({ machine }) => `${machine} · 檔案傳輸`, management: '檔案傳輸管理',
-        devices: '裝置', currentDevice: '目前裝置', allDevices: '所有裝置',
-        filterAll: '全部', filterActive: '進行中', filterFailed: '失敗', filterPaused: '暫停', filterCompleted: '已完成',
-        statusQueued: '等待中', statusDownloading: '下載中', statusPaused: '已暫停', statusCompleted: '已完成', statusFailed: '失敗', statusCancelled: '已取消',
+        title: '檔案傳輸',
+        machineTitle: ({ machine }) => `${machine} · 檔案傳輸`,
+        management: '檔案傳輸管理',
+        devices: '裝置',
+        currentDevice: '目前裝置',
+        allDevices: '所有裝置',
+        filterAll: '全部',
+        filterActive: '進行中',
+        filterFailed: '失敗',
+        filterPaused: '暫停',
+        filterCompleted: '已完成',
+        statusQueued: '等待中',
+        statusDownloading: '下載中',
+        statusPaused: '已暫停',
+        statusCompleted: '已完成',
+        statusFailed: '失敗',
+        statusCancelled: '已取消',
         streamRetry: ({ attempt, total }) => `連線中斷，正在重試 ${attempt}/${total}`,
-        systemAuthorizedDirectory: '系統授權目錄', appPrivateDirectory: '應用程式私人下載目錄',
-        setupDirectoryTitle: '設定下載目錄', setupDirectoryMessage: '目前未設定系統授權下載目錄。直接下載會儲存到應用程式私人目錄，Android 檔案管理器通常無法開啟該目錄。建議先選擇預設下載目錄，再開始下載。',
-        setupDirectoryCancel: '暫不下載', setupDirectoryConfirm: '選擇目錄',
-        notCompleted: '尚未完成', authorizedDirectory: '系統授權目錄',
-        noFileHandler: '目前裝置沒有可開啟此檔案的應用程式。', fileNotDownloaded: '檔案尚未下載完成。', cannotOpenFile: '無法開啟檔案', unknownError: '未知錯誤',
-        directoryUnavailable: '目錄尚不可用。', cannotOpenDirectory: '無法開啟目錄',
-        privateDirectoryUnsupported: 'Android 檔案管理器通常無法瀏覽應用程式私人下載目錄。請直接開啟已下載檔案，或在下載前從右上角選單選擇系統授權目錄。',
+        systemAuthorizedDirectory: '系統授權目錄',
+        appPrivateDirectory: '應用程式私人下載目錄',
+        setupDirectoryTitle: '設定下載目錄',
+        setupDirectoryMessage:
+            '目前未設定系統授權下載目錄。直接下載會儲存到應用程式私人目錄，Android 檔案管理器通常無法開啟該目錄。建議先選擇預設下載目錄，再開始下載。',
+        setupDirectoryCancel: '暫不下載',
+        setupDirectoryConfirm: '選擇目錄',
+        notCompleted: '尚未完成',
+        authorizedDirectory: '系統授權目錄',
+        noFileHandler: '目前裝置沒有可開啟此檔案的應用程式。',
+        fileNotDownloaded: '檔案尚未下載完成。',
+        cannotOpenFile: '無法開啟檔案',
+        unknownError: '未知錯誤',
+        directoryUnavailable: '目錄尚不可用。',
+        cannotOpenDirectory: '無法開啟目錄',
+        privateDirectoryUnsupported:
+            'Android 檔案管理器通常無法瀏覽應用程式私人下載目錄。請直接開啟已下載檔案，或在下載前從右上角選單選擇系統授權目錄。',
         noDirectoryHandler: '目前裝置沒有可開啟此目錄的檔案管理器。',
-        pauseDownload: '暫停下載', resumeDownload: '繼續下載', openFile: '開啟檔案', cancelDownload: '取消下載', removeTransfer: '刪除傳輸記錄',
-        deleteRecordAndFile: '刪除記錄和檔案', deleteRecord: '刪除記錄', removeTitle: '刪除傳輸記錄？', removeDescription: '這會從清單中移除此傳輸記錄。',
-        deleteLocalFile: '同時刪除本機檔案', deleteLocalFileHint: '系統會記住此選擇並於下次預設使用。刪除檔案後無法復原。', noLocalFile: '此工作尚無可刪除的本機完成檔案。',
-        detailTitle: '傳輸詳細資料', file: '檔案', status: '狀態', device: '裝置', remotePath: '遠端路徑', localPath: '本機路徑', progress: '進度', error: '錯誤', createdAt: '建立時間', updatedAt: '更新時間',
-        openDirectory: '開啟目錄', close: '關閉',
+        pauseDownload: '暫停下載',
+        resumeDownload: '繼續下載',
+        openFile: '開啟檔案',
+        cancelDownload: '取消下載',
+        removeTransfer: '刪除傳輸記錄',
+        deleteRecordAndFile: '刪除記錄和檔案',
+        deleteRecord: '刪除記錄',
+        removeTitle: '刪除傳輸記錄？',
+        removeDescription: '這會從清單中移除此傳輸記錄。',
+        deleteLocalFile: '同時刪除本機檔案',
+        deleteLocalFileHint: '系統會記住此選擇並於下次預設使用。刪除檔案後無法復原。',
+        noLocalFile: '此工作尚無可刪除的本機完成檔案。',
+        detailTitle: '傳輸詳細資料',
+        file: '檔案',
+        status: '狀態',
+        device: '裝置',
+        remotePath: '遠端路徑',
+        localPath: '本機路徑',
+        progress: '進度',
+        error: '錯誤',
+        createdAt: '建立時間',
+        updatedAt: '更新時間',
+        openDirectory: '開啟目錄',
+        close: '關閉',
         authorizedDirectoryDescription: '這是 Android 系統授權目錄，之後完成的下載會儲存在這裡。',
-        privateDirectoryDescription: '預設使用應用程式私人下載目錄，不需要額外儲存權限。你可以從此選單選擇系統授權目錄。',
-        defaultLocation: '預設下載位置', unavailableLocalDirectory: '目前平台未提供本機檔案目錄。',
-        unsupportedDirectoryTitle: '目前平台不支援選擇下載目錄', unsupportedDirectoryMessage: '將使用應用程式私人下載目錄。',
-        locationUpdated: '預設下載位置已更新', locationUpdatedMessage: ({ label }) => `${label}\n之後完成的下載會儲存在此系統授權目錄。`, cannotSetDirectory: '無法設定下載目錄',
-        restorePrivateTitle: '還原應用程式私人下載目錄？', restorePrivateMessage: '之後的下載會儲存在應用程式私人目錄。現有下載檔案不會移動。', restore: '還原',
-        nothingToClear: '沒有可清除的已完成工作。', clearCompletedTitle: '清除已完成工作？',
-        clearCompletedMessage: ({ count }) => `將從目前清單清除 ${count} 筆已完成傳輸記錄，不會刪除已下載檔案。`, clear: '清除',
-        deleteLocalFailed: '刪除本機檔案失敗', showDefaultLocation: '位置', openDefaultLocation: '開啟目錄',
-        chooseDefaultLocation: '選擇目錄', chooseDefaultLocationAndroid: '選擇（Android）', restorePrivateDirectory: '私人目錄',
-        clearCompleted: '清除已完成', clearCompletedCount: ({ count }) => `清除已完成（${count}）`,
-        noTasks: '尚無傳輸工作', noTasksSubtitle: '從檔案瀏覽器下載的遠端檔案會顯示在這裡。', cancelDownloadTitle: '取消下載？', keepDownload: '繼續保留',
+        privateDirectoryDescription:
+            '預設使用應用程式私人下載目錄，不需要額外儲存權限。你可以從此選單選擇系統授權目錄。',
+        defaultLocation: '預設下載位置',
+        unavailableLocalDirectory: '目前平台未提供本機檔案目錄。',
+        unsupportedDirectoryTitle: '目前平台不支援選擇下載目錄',
+        unsupportedDirectoryMessage: '將使用應用程式私人下載目錄。',
+        locationUpdated: '預設下載位置已更新',
+        locationUpdatedMessage: ({ label }) => `${label}\n之後完成的下載會儲存在此系統授權目錄。`,
+        cannotSetDirectory: '無法設定下載目錄',
+        restorePrivateTitle: '還原應用程式私人下載目錄？',
+        restorePrivateMessage: '之後的下載會儲存在應用程式私人目錄。現有下載檔案不會移動。',
+        restore: '還原',
+        nothingToClear: '沒有可清除的已完成工作。',
+        clearCompletedTitle: '清除已完成工作？',
+        clearCompletedMessage: ({ count }) => `將從目前清單清除 ${count} 筆已完成傳輸記錄，不會刪除已下載檔案。`,
+        clear: '清除',
+        deleteLocalFailed: '刪除本機檔案失敗',
+        showDefaultLocation: '位置',
+        openDefaultLocation: '開啟目錄',
+        chooseDefaultLocation: '選擇目錄',
+        chooseDefaultLocationAndroid: '選擇（Android）',
+        restorePrivateDirectory: '私人目錄',
+        clearCompleted: '清除已完成',
+        clearCompletedCount: ({ count }) => `清除已完成（${count}）`,
+        noTasks: '尚無傳輸工作',
+        noTasksSubtitle: '從檔案瀏覽器下載的遠端檔案會顯示在這裡。',
+        cancelDownloadTitle: '取消下載？',
+        keepDownload: '繼續保留',
     },
 
     fileBrowser: {
@@ -1622,7 +1728,8 @@ export const zhHant: TranslationStructure = {
         noTransfers: '尚無傳輸工作',
         noTransfersSubtitle: '從檔案瀏覽器下載的遠端檔案會顯示在這裡。',
         viewAllTransfers: '查看所有傳輸',
-        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) => `${active} 個進行中 · ${failed} 個失敗 · ${paused} 個暫停`,
+        transferSummary: ({ active, failed, paused }: { active: number; failed: number; paused: number }) =>
+            `${active} 個進行中 · ${failed} 個失敗 · ${paused} 個暫停`,
         failedTasks: '失敗工作',
         downloadingTasks: '正在下載',
         pausedTasks: '已暫停工作',
@@ -1635,7 +1742,17 @@ export const zhHant: TranslationStructure = {
         view: '查看',
         fileInfoTitle: '檔案資訊',
         unknown: '未知',
-        fileInfoMessage: ({ name, path, size, modified }: { name: string; path: string; size: string; modified: string }) => `名稱：${name}\n路徑：${path}\n大小：${size}\n修改時間：${modified}`,
+        fileInfoMessage: ({
+            name,
+            path,
+            size,
+            modified,
+        }: {
+            name: string;
+            path: string;
+            size: string;
+            modified: string;
+        }) => `名稱：${name}\n路徑：${path}\n大小：${size}\n修改時間：${modified}`,
         copyPath: '複製路徑',
         deleteRemoteFile: '刪除遠端檔案',
         deleteTitle: '刪除遠端檔案？',
@@ -1662,15 +1779,15 @@ export const zhHant: TranslationStructure = {
         noFilesFound: '未找到檔案',
         backToTree: '返回',
         rootLabel: '專案根目錄',
-        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) => `檔案過大，僅顯示 ${loaded} / ${total}`,
+        fileTruncated: ({ loaded, total }: { loaded: string; total: string }) =>
+            `檔案過大，僅顯示 ${loaded} / ${total}`,
     },
 
     fileReferencePicker: {
         title: '選擇檔案和資料夾',
         searchPlaceholder: '搜尋檔案...',
         done: '完成',
-        selectedCount: ({ count }: { count: number }) =>
-            count === 0 ? '完成' : `完成 (${count})`,
+        selectedCount: ({ count }: { count: number }) => (count === 0 ? '完成' : `完成 (${count})`),
         emptyState: '未找到檔案',
         loading: '正在載入檔案...',
     },
@@ -1679,5 +1796,4 @@ export const zhHant: TranslationStructure = {
         projectFiles: '引用專案檔案',
         localFiles: '引用本機檔案',
     },
-
 } as const;

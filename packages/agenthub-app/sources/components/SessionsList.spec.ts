@@ -13,8 +13,12 @@ describe('SessionsList gesture behavior', () => {
         expect(source).not.toContain('refreshControl=');
     });
 
-    it('keeps the computer-session submenu independently scrollable', () => {
-        expect(activeSessionsGroupSource).toContain('nestedScrollEnabled');
-        expect(activeSessionsGroupSource).toContain('officialCandidatesScroll');
+    it('keeps desktop sessions in a bounded, independently scrollable sheet', () => {
+        const sheet = readFileSync(join(currentDir, 'DesktopSessionsSheet.tsx'), 'utf8');
+        expect(activeSessionsGroupSource).toContain('desktopCount={desktop.length}');
+        expect(activeSessionsGroupSource).not.toContain('officialCandidatesScroll');
+        expect(sheet).toContain('<Modal');
+        expect(sheet).toContain('<FlatList');
+        expect(sheet).toContain("maxHeight: '82%'");
     });
 });

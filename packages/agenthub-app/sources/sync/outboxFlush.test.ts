@@ -5,33 +5,11 @@ import { flushOutboxBatch, type OutboxMessage, type OutboxFlushResponse } from '
 const message = (localId: string): OutboxMessage => ({ localId, content: `content-${localId}` });
 
 describe('flushOutboxBatch', () => {
-    it('reads the latest last sequence after an in-flight send completes', async () => {
-        let currentLastSeq = 5;
-        const setLastSeq = vi.fn();
-
-        await flushOutboxBatch({
-            pending: [message('first')],
-            batch: [message('first')],
-            controller: new AbortController(),
-            runRequest: (operation) => operation(new AbortController().signal),
-            postMessages: vi.fn(async () => {
-                currentLastSeq = 20;
-                return { messages: [{ seq: 12 }] } satisfies OutboxFlushResponse;
-            }),
-            assertCurrent: vi.fn(),
-            currentLastSeq: () => currentLastSeq,
-            setLastSeq,
-        });
-
-        expect(setLastSeq).toHaveBeenCalledWith(20);
-    });
-
-    it('posts the snapshot, removes only sent messages, and advances the last sequence', async () => {
+    it('posts the snapshot, removes only sent messages, without mutating receive state', async () => {
         const pending = [message('first'), message('second')];
         const batch = pending.slice();
         const controller = new AbortController();
-        const setLastSeq = vi.fn();
-        const postMessages = vi.fn().mockResolvedValue({ messages: [{ seq: 8 }, { seq: 12 }] } satisfies OutboxFlushResponse);
+        const postMessages = vi.fn().mockResolvedValue({ messages: [{ seq: 8, localId: 'first' }, { seq: 12, localId: 'second' }] } satisfies OutboxFlushResponse);
 
         await flushOutboxBatch({
             pending,
@@ -40,13 +18,10 @@ describe('flushOutboxBatch', () => {
             runRequest: (operation) => operation(new AbortController().signal),
             postMessages,
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 5,
-            setLastSeq,
         });
 
         expect(postMessages).toHaveBeenCalledWith(batch, controller.signal);
         expect(pending).toEqual([]);
-        expect(setLastSeq).toHaveBeenCalledWith(12);
     });
 
     it('keeps messages appended during the request for a later batch', async () => {
@@ -54,7 +29,7 @@ describe('flushOutboxBatch', () => {
         const batch = pending.slice();
         const postMessages = vi.fn(async () => {
             pending.push(message('later'));
-            return { messages: [] } satisfies OutboxFlushResponse;
+            return { messages: [{ seq: 1, localId: 'first' }] } satisfies OutboxFlushResponse;
         });
 
         await flushOutboxBatch({
@@ -64,8 +39,6 @@ describe('flushOutboxBatch', () => {
             runRequest: (operation) => operation(new AbortController().signal),
             postMessages,
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 10,
-            setLastSeq: vi.fn(),
         });
 
         expect(pending).toEqual([message('later')]);
@@ -82,8 +55,6 @@ describe('flushOutboxBatch', () => {
             runRequest: (operation) => operation(new AbortController().signal),
             postMessages: vi.fn().mockRejectedValue(error),
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 0,
-            setLastSeq: vi.fn(),
         })).rejects.toBe(error);
 
         expect(pending).toEqual([message('first')]);
@@ -95,19 +66,29 @@ describe('flushOutboxBatch', () => {
         const postMessages = vi.fn(async (_batch: OutboxMessage[], signal: AbortSignal) => {
             requestController.abort();
             expect(signal.aborted).toBe(true);
-            return { messages: [] } satisfies OutboxFlushResponse;
+            return { messages: [{ seq: 1, localId: 'first' }] } satisfies OutboxFlushResponse;
         });
 
-        await flushOutboxBatch({
-            pending: [message('first')],
+        const queued = [message('first')];
+        await expect(flushOutboxBatch({
+            pending: queued,
             batch: [message('first')],
             controller: sendController,
             runRequest: (operation) => operation(requestController.signal),
             postMessages,
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 0,
-            setLastSeq: vi.fn(),
-        });
+        })).rejects.toMatchObject({ name: 'AbortError' });
+        expect(queued).toHaveLength(1);
         expect(sendController.signal.aborted).toBe(true);
     });
+});
+
+it('never removes pending entries on a response missing a localId confirmation', async () => {
+    const pending = [message('a'), message('b')];
+    await expect(flushOutboxBatch({
+        pending, batch: pending.slice(), controller: new AbortController(), assertCurrent: vi.fn(),
+        runRequest: operation => operation(new AbortController().signal),
+        postMessages: async () => ({ messages: [{ seq: 1, localId: 'a' }] }),
+    })).rejects.toThrow('acknowledgement');
+    expect(pending).toHaveLength(2);
 });

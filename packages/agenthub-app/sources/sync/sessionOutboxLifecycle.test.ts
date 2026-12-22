@@ -3,14 +3,14 @@ import { runSessionOutboxLifecycle } from './sessionOutboxLifecycle';
 import type { SessionOutboxLifecycleOptions } from './sessionOutboxLifecycle';
 
 describe('session outbox lifecycle', () => {
-    it('binds batch flushes to the account generation and projects the highest seq', async () => {
-        const pending = [{ localId: 'm1', content: 'message' }];
+    it('binds batch flushes to the account generation without skipping unseen messages', async () => {
+        const pending = Array.from({ length: 101 }, (_, index) => ({ localId: String(index), content: 'message' }));
         const runRequestMock = vi.fn(async <T>(_generation: number, operation: (request: { signal: AbortSignal; assertCurrent: () => void }) => Promise<T>): Promise<T> => operation({
             signal: new AbortController().signal,
             assertCurrent: vi.fn(),
         }));
         const runRequest = runRequestMock as unknown as SessionOutboxLifecycleOptions['runRequest'];
-        const setLastSeq = vi.fn();
+        const onRemaining = vi.fn();
         const deletePending = vi.fn();
 
         await runSessionOutboxLifecycle({
@@ -20,10 +20,9 @@ describe('session outbox lifecycle', () => {
             startSend: () => new AbortController(),
             finishSend: vi.fn(),
             runRequest,
-            postMessages: vi.fn(async () => ({ messages: [{ seq: 9 }, { seq: 7 }] })),
+            postMessages: async batch => ({ messages: batch.map(({ localId }, seq) => ({ localId, seq })) }),
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 4,
-            setLastSeq,
+            onRemaining,
             deletePending,
             onIdle: vi.fn(async () => undefined),
             isCurrent: () => true,
@@ -33,8 +32,9 @@ describe('session outbox lifecycle', () => {
         });
 
         expect(runRequestMock).toHaveBeenCalledWith(8, expect.any(Function));
-        expect(setLastSeq).toHaveBeenCalledWith(9);
-        expect(deletePending).toHaveBeenCalledOnce();
+        expect(onRemaining).toHaveBeenCalledOnce();
+        expect(pending.map(message => message.localId)).toEqual(['100']);
+        expect(deletePending).not.toHaveBeenCalled();
     });
 
     it('reports current-account failures and always finalizes the active send', async () => {
@@ -54,8 +54,7 @@ describe('session outbox lifecycle', () => {
             }),
             postMessages: vi.fn(async () => { throw error; }),
             assertCurrent: vi.fn(),
-            currentLastSeq: () => 0,
-            setLastSeq: vi.fn(),
+            onRemaining: vi.fn(),
             deletePending: vi.fn(),
             onIdle: vi.fn(async () => undefined),
             isCurrent: () => true,

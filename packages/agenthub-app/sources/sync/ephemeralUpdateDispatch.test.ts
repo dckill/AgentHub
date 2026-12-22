@@ -30,6 +30,7 @@ describe('buildEphemeralUpdateDispatch', () => {
         })).toEqual({ activity: false, machineActivity: false, usage: true, sessionControl: false });
         expect(buildEphemeralUpdateDispatch({
             type: 'session-control',
+            controlEpoch: 1,
             sessionId: 's1',
             activeDeviceId: 'd1',
             activeDeviceAt: 10,

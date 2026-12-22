@@ -92,3 +92,19 @@ describe('ApiMachineClient file transfers', () => {
         }
     });
 });
+
+it('does not cancel a resumed transfer on a late cancellation of the previous attempt', () => {
+    const active = { attemptId: 'new', cancelled: false };
+    const transfers = new Map([['id', active]]);
+    const client = {
+        activeFileTransfers: transfers,
+        decryptFileTransferParams: (attemptId: string) => ({ transferId: 'id', attemptId }),
+    };
+    const cancel = (attemptId: string) => (ApiMachineClient.prototype as any).handleFileTransferCancel.call(client, {params:attemptId}, vi.fn());
+    cancel('old');
+    expect(active.cancelled).toBe(false);
+    expect(transfers.get('id')).toBe(active);
+    cancel('new');
+    expect(active.cancelled).toBe(true);
+    expect(transfers.size).toBe(0);
+});

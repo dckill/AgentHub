@@ -1,7 +1,7 @@
 import fastify from 'fastify';
-import { db } from '@/storage/db';
 import { register } from '@/app/monitoring/metrics2';
 import { log } from '@/utils/log';
+import { onShutdown } from '@/utils/shutdown';
 
 export async function createMetricsServer() {
     const app = fastify({
@@ -10,14 +10,7 @@ export async function createMetricsServer() {
 
     app.get('/metrics', async (_request, reply) => {
         try {
-            // Get Prisma metrics in Prometheus format
-            const prismaMetrics = await db.$metrics.prometheus();
-            
-            // Get custom application metrics
-            const appMetrics = await register.metrics();
-            
-            // Combine both metrics
-            const combinedMetrics = prismaMetrics + '\n' + appMetrics;
+            const combinedMetrics = await register.metrics();
             
             reply.type('text/plain; version=0.0.4; charset=utf-8');
             reply.send(combinedMetrics);
@@ -46,6 +39,9 @@ export async function startMetricsServer(): Promise<void> {
     
     try {
         await app.listen({ port, host: '0.0.0.0' });
+        onShutdown('metrics-api', async () => {
+            await app.close();
+        });
         log({ module: 'metrics' }, `Metrics server listening on port ${port}`);
     } catch (error) {
         log({ module: 'metrics', level: 'error' }, `Failed to start metrics server: ${error}`);

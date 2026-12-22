@@ -8,7 +8,14 @@ import { PushNotificationClient } from './pushNotifications';
 import { configuration } from '@/configuration';
 import chalk from 'chalk';
 import { Credentials } from '@/persistence';
+import { renewCredentialsIfNeeded } from '@/auth/credentialRenewal';
 import { connectionState, isNetworkError } from '@/utils/serverConnectionErrors';
+
+type MachineRegistration = {
+  machineId: string;
+  metadata: MachineMetadata;
+  daemonState?: DaemonState;
+};
 
 export class ApiClient {
 
@@ -17,7 +24,8 @@ export class ApiClient {
   }
 
   private readonly credential: Credentials;
-  private readonly pushClient: PushNotificationClient;
+  private readonly pendingRegistrations = new WeakMap<Machine, MachineRegistration | 'rejected'>();
+  private pushClient: PushNotificationClient;
 
   private constructor(credential: Credentials) {
     this.credential = credential
@@ -80,6 +88,7 @@ export class ApiClient {
       let session: Session = {
         id: raw.id,
         seq: raw.seq,
+        runnerEpoch: raw.runnerEpoch,
         metadata: decrypt(encryptionKey, encryptionVariant, decodeBase64(raw.metadata)),
         metadataVersion: raw.metadataVersion,
         agentState: raw.agentState ? decrypt(encryptionKey, encryptionVariant, decodeBase64(raw.agentState)) : null,
@@ -141,11 +150,7 @@ export class ApiClient {
    * Register or update machine with the server
    * Returns the current machine state from the server with decrypted metadata and daemonState
    */
-  async getOrCreateMachine(opts: {
-    machineId: string,
-    metadata: MachineMetadata,
-    daemonState?: DaemonState,
-  }): Promise<Machine> {
+  async getOrCreateMachine(opts: MachineRegistration, signal?: AbortSignal): Promise<Machine> {
 
     // Resolve encryption key
     let dataEncryptionKey: Uint8Array | null = null;
@@ -166,15 +171,19 @@ export class ApiClient {
     }
 
     // Helper to create minimal machine object for offline mode (DRY)
-    const createMinimalMachine = (): Machine => ({
-      id: opts.machineId,
-      encryptionKey: encryptionKey,
-      encryptionVariant: encryptionVariant,
-      metadata: opts.metadata,
-      metadataVersion: 0,
-      daemonState: opts.daemonState || null,
-      daemonStateVersion: 0,
-    });
+    const createMinimalMachine = (retry = true): Machine => {
+      const machine: Machine = {
+        id: opts.machineId,
+        encryptionKey,
+        encryptionVariant,
+        metadata: opts.metadata,
+        metadataVersion: 0,
+        daemonState: opts.daemonState || null,
+        daemonStateVersion: 0,
+      };
+      this.pendingRegistrations.set(machine, retry ? opts : 'rejected');
+      return machine;
+    };
 
     // Create machine
     try {
@@ -192,6 +201,7 @@ export class ApiClient {
             'Content-Type': 'application/json',
             'X-AgentHub-Client': `cli-coding-session/${configuration.currentCliVersion}`
           },
+          signal,
           timeout: 60000 // 1 minute timeout for very bad network connections
         }
       );
@@ -245,7 +255,7 @@ export class ApiClient {
           console.log(chalk.yellow(
             `   → Open a GitHub issue if this problem persists`
           ));
-          return createMinimalMachine();
+          return createMinimalMachine(false);
         }
 
         // Handle 5xx - server error, use offline mode with auto-reconnect
@@ -276,11 +286,32 @@ export class ApiClient {
   }
 
   sessionSyncClient(session: Session): ApiSessionClient {
-    return new ApiSessionClient(this.credential.token, session);
+    return new ApiSessionClient(this.credential.token, session, async () => {
+      const previous = this.credential.token;
+      const renewed = await renewCredentialsIfNeeded(this.credential);
+      if (renewed.token !== previous && this.credential.token === previous) {
+        Object.assign(this.credential, renewed);
+        this.pushClient = new PushNotificationClient(renewed.token, configuration.serverUrl);
+      }
+      return this.credential.token;
+    });
   }
 
   machineSyncClient(machine: Machine): ApiMachineClient {
-    return new ApiMachineClient(this.credential.token, machine);
+    const registration = this.pendingRegistrations.get(machine);
+    if (!registration) return new ApiMachineClient(this.credential.token, machine);
+    return new ApiMachineClient(this.credential.token, machine, async signal => {
+      if (registration === 'rejected') return 'rejected';
+      try {
+        const refreshed = await this.getOrCreateMachine(registration, signal);
+        const pending = this.pendingRegistrations.get(refreshed);
+        if (pending === 'rejected') return 'rejected';
+        return pending ? null : refreshed;
+      } catch (error) {
+        if (axios.isAxiosError(error) && error.response?.status === 401) return 'rejected';
+        throw error;
+      }
+    });
   }
 
   push(): PushNotificationClient {

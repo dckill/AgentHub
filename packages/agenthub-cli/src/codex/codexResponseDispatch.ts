@@ -4,9 +4,9 @@ import type { CodexNotificationStdin } from './codexNotificationDispatch';
 
 export type CodexResponseDispatchParams = {
     stdin?: CodexNotificationStdin | null;
-    id: number;
+    id: number | string;
     result: unknown;
-    onWrite: (id: number) => void;
+    onWrite: (id: number | string) => void;
 };
 
 /** Write one JSON-RPC response and report success only after stdin accepts it. */

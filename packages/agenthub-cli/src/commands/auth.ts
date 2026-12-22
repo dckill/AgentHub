@@ -8,6 +8,13 @@ import { stopDaemon, checkIfDaemonRunningAndCleanupStaleState } from '@/daemon/c
 import { logger } from '@/ui/logger';
 import os from 'node:os';
 import { formatPostLoginSetupResult, setupDaemonAfterLogin } from '@/daemon/postLoginSetup';
+import { inspectTokenLifetime } from '@/auth/tokenLifecycle';
+
+export function resolveAuthArgs(args: string[]): string[] | null {
+  if (args[0] === 'login') return args;
+  if (args[0] === 'auth') return args.slice(1);
+  return null;
+}
 
 export async function handleAuthCommand(args: string[]): Promise<void> {
   const subcommand = args[0];
@@ -19,6 +26,10 @@ export async function handleAuthCommand(args: string[]): Promise<void> {
 
   switch (subcommand) {
     case 'login':
+      if (args.includes('--help') || args.includes('-h')) {
+        showAuthHelp();
+        return;
+      }
       await handleAuthLogin(args.slice(1));
       break;
     case 'logout':
@@ -37,7 +48,6 @@ export async function handleAuthCommand(args: string[]): Promise<void> {
 function showAuthHelp(): void {
   console.log(`
 ${chalk.bold('agenthub auth')} - Authentication management
-${chalk.bold('agenthub auth')} - Authentication management
 
 ${chalk.bold('Usage:')}
   agenthub auth login [--force] [--no-daemon-setup]
@@ -47,7 +57,7 @@ ${chalk.bold('Usage:')}
   agenthub auth help               Show this help message
 
 ${chalk.bold('Compatibility alias:')}
-  agenthub auth login [--force]
+  agenthub login [--force] [--no-daemon-setup]
 
 ${chalk.bold('Options:')}
   --force    Clear credentials, machine ID, and stop daemon before re-auth
@@ -98,8 +108,17 @@ async function handleAuthLogin(args: string[]): Promise<void> {
   if (!forceAuth) {
     const existingCreds = await readCredentials();
     const settings = await readSettings();
+    const tokenLifetime = existingCreds ? inspectTokenLifetime(existingCreds.token) : null;
 
-    if (existingCreds && settings?.machineId) {
+    if (existingCreds && tokenLifetime?.status === 'expired') {
+      console.log(chalk.yellow('⚠️  Authentication expired; starting secure re-authentication'));
+      try {
+        await stopDaemon();
+        console.log(chalk.gray('✓ Stopped daemon using expired credentials'));
+      } catch (error) {
+        logger.debug('Daemon was not running or failed to stop:', error);
+      }
+    } else if (existingCreds && settings?.machineId) {
       console.log(chalk.green('✓ Already authenticated'));
       console.log(chalk.gray(`  Machine ID: ${settings.machineId}`));
       console.log(chalk.gray(`  Host: ${os.hostname()}`));
@@ -116,7 +135,7 @@ async function handleAuthLogin(args: string[]): Promise<void> {
   // "Finally we'll run the auth and setup machine if needed"
   if (!machineId) {
     try {
-      const result = await authAndSetupMachineIfNeeded();
+      const result = await authAndSetupMachineIfNeeded({ allowInteractiveReauthentication: true });
       machineId = result.machineId;
       console.log(chalk.green('\n✓ Authentication successful'));
       console.log(chalk.gray(`  Machine ID: ${result.machineId}`));
@@ -210,11 +229,20 @@ async function handleAuthStatus(): Promise<void> {
     return;
   }
 
-  console.log(chalk.green('✓ Authenticated'));
-
-  // Token preview (first few chars for security)
-  const tokenPreview = credentials.token.substring(0, 30) + '...';
-  console.log(chalk.gray(`  Token: ${tokenPreview}`));
+  const tokenLifetime = inspectTokenLifetime(credentials.token);
+  if (tokenLifetime.status === 'expired') {
+    console.log(chalk.red('✗ Authentication expired'));
+    console.log(chalk.gray(`  Expired: ${new Date(tokenLifetime.expiresAt!).toLocaleString()}`));
+    console.log(chalk.gray('  Run `agenthub auth login` to renew credentials'));
+  } else if (tokenLifetime.status === 'expiring') {
+    console.log(chalk.green('✓ Authenticated'));
+    console.log(chalk.yellow('⚠️  Authentication token expires soon'));
+    console.log(chalk.gray(`  Expires: ${new Date(tokenLifetime.expiresAt!).toLocaleString()}`));
+  } else if (tokenLifetime.status === 'unknown') {
+    console.log(chalk.yellow('⚠️  Stored credentials could not be validated locally'));
+  } else {
+    console.log(chalk.green('✓ Authenticated'));
+  }
 
   // Machine status
   if (settings?.machineId) {

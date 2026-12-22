@@ -6,13 +6,13 @@ import {
 } from './codexServerRequestHandler';
 
 export type CodexServerRequestLifecycleParams = {
-    id: number;
+    id: number | string;
     method: string;
     params: any;
     rawFileChangesByItemId: Map<string, CodexRawFileChanges>;
-    createApprovalResponder: (id: number, cancelResult: unknown) => (result: unknown) => void;
+    createApprovalResponder: (id: number | string, cancelResult: unknown) => (result: unknown) => void;
     handleApproval: (params: CodexApprovalHandlerParams) => Promise<ReviewDecision>;
-    respondUnknown: (id: number, method: string) => void;
+    respondUnknown: (id: number | string, method: string) => void;
 };
 
 /** Keep server-request protocol handling independent from client-owned state and transport. */

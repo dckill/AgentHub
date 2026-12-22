@@ -8,8 +8,8 @@
  */
 
 import * as React from 'react';
-import { useFocusEffect } from 'expo-router';
-import { getGitStatusFiles, GitStatusFiles } from '@/sync/gitStatusFiles';
+import { useIsFocused } from '@react-navigation/native';
+import { getGitStatusFiles } from '@/sync/gitStatusFiles';
 import { storage, useSession, useSessionGitStatusFiles } from '@/sync/storage';
 import { sync } from '@/sync/sync';
 import { classifyGitStatusLoadResult } from '@/hooks/gitStatusLoadState';
@@ -19,17 +19,24 @@ export function useGitStatusFiles(sessionId: string) {
     const session = useSession(sessionId);
     const [isFetching, setIsFetching] = React.useState(false);
     const [hasError, setHasError] = React.useState(false);
-    const lastRefreshKeyRef = React.useRef<string | null>(null);
+    const focused = useIsFocused();
+    const latest = React.useRef(0);
     const cachedState = classifyGitStatusLoadResult(cached);
 
     const refresh = React.useCallback(async () => {
         const generation = sync.getAccountGeneration();
-        const isCurrent = () => generation !== null && sync.getAccountGeneration() === generation;
+        const request = ++latest.current;
+        const isCurrent = () =>
+            request === latest.current && generation !== null && sync.getAccountGeneration() === generation;
         if (!isCurrent()) return;
         setIsFetching(true);
         setHasError(false);
         try {
-            const result = await getGitStatusFiles(sessionId);
+            const result = await getGitStatusFiles(sessionId, (paths) => {
+                if (isCurrent() && !storage.getState().sessionGitStatusFiles[sessionId]) {
+                    storage.getState().applyGitStatusFiles(sessionId, paths);
+                }
+            });
             if (!isCurrent()) return;
             const resultState = classifyGitStatusLoadResult(result);
             if (resultState.kind === 'ready') {
@@ -48,23 +55,14 @@ export function useGitStatusFiles(sessionId: string) {
         }
     }, [sessionId]);
 
-    // Refresh on mount and every time the screen is focused
-    useFocusEffect(
-        React.useCallback(() => {
-            refresh();
-        }, [refresh])
-    );
-
-    // Web direct-entry fallback: some routes can mount already focused without
-    // firing a focus transition, so ensure we fetch once per session on mount.
+    // A focused mount (including direct web entry) and each return need one refresh.
+    // Invalidate older reads on blur so they cannot overwrite the next screen's snapshot.
     React.useEffect(() => {
-        const refreshKey = `${sessionId}:${session?.metadata?.path ?? 'no-path'}:${cached ? 'cached' : 'empty'}`;
-        if (lastRefreshKeyRef.current === refreshKey) {
-            return;
-        }
-        lastRefreshKeyRef.current = refreshKey;
-        void refresh();
-    }, [sessionId, session?.metadata?.path, cached, refresh]);
+        if (focused) void refresh();
+        return () => {
+            latest.current++;
+        };
+    }, [focused, refresh, session?.metadata?.path]);
 
     return {
         data: cachedState.kind === 'ready' ? cachedState.data : null,

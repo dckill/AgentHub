@@ -32,7 +32,7 @@ describe('session older messages fetch lifecycle', () => {
 
         expect(runRequest).toHaveBeenCalledWith(4, expect.any(Function));
         expect(fetchPage).toHaveBeenCalledWith(
-            '/v3/sessions/session-older/messages?direction=backward&before_seq=12&limit=100',
+            '/v3/sessions/session-older/messages?direction=backward&before_seq=1&limit=100',
             expect.anything(),
             expect.objectContaining({ token: 'token' }),
         );

@@ -37,7 +37,7 @@ describe('uploadImageAttachments', () => {
         const logFailure = vi.fn();
         const uploadEncrypted = vi.fn(async () => undefined);
         const requestUpload = vi.fn()
-            .mockResolvedValueOnce({ ref: 'ref-1', uploadUrl: 'https://upload/1', method: 'PUT' as const })
+            .mockResolvedValueOnce({ ref: 'ref-1', uploadUrl: 'https://upload/1', method: 'POST' as const })
             .mockRejectedValueOnce(new Error('reservation failed'));
         const decodeBase64 = vi.fn((value: string) => value === 'encoded' ? new Uint8Array([4, 5]) : new Uint8Array());
 
@@ -127,4 +127,25 @@ describe('uploadImageAttachments', () => {
 
         expect(requestUpload).not.toHaveBeenCalled();
     });
+});
+
+it('passes the same generation guard through reservation and upload', async () => {
+ const isCurrent = vi.fn(() => true);
+ const target = { ref: 'ref', uploadUrl: '/blob', method: 'POST' as const, authorization: 'capability' as const };
+ const requestUpload = vi.fn(async () => target);
+ const uploadEncrypted = vi.fn(async () => {});
+ await uploadImageAttachments({ sessionId: 's1', images: [image], credentials, blobKey,
+  decodeBase64: () => new Uint8Array([1]), encryptBlob: () => new Uint8Array([1, 2, 3]),
+  requestUpload, uploadEncrypted, logFailure: vi.fn(), isCurrent });
+        expect(requestUpload).toHaveBeenCalledWith(credentials, 's1', 'photo.png', 3, isCurrent, undefined);
+        expect(uploadEncrypted).toHaveBeenCalledWith(target, new Uint8Array([1, 2, 3]), credentials, isCurrent, undefined);
+});
+
+it('reports just the failed image index even with duplicate names', async () => {
+    const onFailure = vi.fn();
+    await uploadImageAttachments({sessionId:'s', images:[image,image], credentials, blobKey,
+        decodeBase64: () => blobKey, encryptBlob: () => blobKey, requestUpload:vi.fn().mockResolvedValue({ref:'a'}),
+        uploadEncrypted: vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('offline')),
+        logFailure: vi.fn(), onFailure});
+    expect(onFailure.mock.calls).toEqual([[1]]);
 });

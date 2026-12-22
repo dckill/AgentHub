@@ -38,7 +38,7 @@ export async function prepareSendMessage<Control extends SendControlState, Encry
         return { kind: 'control-denied' };
     }
 
-    if (control.mode === 'observer' || control.mode === 'unclaimed') {
+    if (control.mode !== 'controller') {
         return { kind: 'control-denied' };
     }
 

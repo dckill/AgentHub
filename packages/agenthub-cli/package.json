@@ -1,6 +1,6 @@
 {
   "name": "@artsum/agenthub",
-  "version": "1.1.9",
+  "version": "1.1.23",
   "description": "Mobile and Web client for Claude Code and Codex",
   "author": "Kirill Dubovitskiy",
   "license": "Apache-2.0",
@@ -79,11 +79,12 @@
     "test:integration": "vitest run --project integration-empty --project integration-plan-mode --project integration-authenticated",
     "cli:install": "node scripts/install-local.cjs",
     "prepublishOnly": "pnpm run build && pnpm run test:unit",
-    "postinstall": "node scripts/unpack-tools.cjs"
+    "postinstall": "node scripts/postinstall.cjs"
   },
   "dependencies": {
     "@anthropic-ai/sandbox-runtime": "^0.0.37",
     "@modelcontextprotocol/sdk": "^1.26.0",
+    "@noble/ciphers": "^2.2.0",
     "@noble/ed25519": "^3.0.0",
     "@noble/hashes": "^2.0.1",
     "@paralleldrive/cuid2": "^2.2.2",

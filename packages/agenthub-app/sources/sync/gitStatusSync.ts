@@ -8,7 +8,13 @@ import { sessionExec } from './ops';
 import { GitStatus } from './storageTypes';
 import { storage } from './storage';
 import { parseStatusSummary, getStatusCounts, isDirty } from './git-parsers/parseStatus';
-import { parseStatusSummaryV2, getStatusCountsV2, isDirtyV2, getCurrentBranchV2, getTrackingInfoV2 } from './git-parsers/parseStatusV2';
+import {
+    parseStatusSummaryV2,
+    getStatusCountsV2,
+    isDirtyV2,
+    getCurrentBranchV2,
+    getTrackingInfoV2,
+} from './git-parsers/parseStatusV2';
 import { parseCurrentBranch } from './git-parsers/parseBranch';
 import { parseNumStat, mergeDiffSummaries } from './git-parsers/parseDiff';
 import { projectManager, createProjectKey } from './projectManager';
@@ -66,13 +72,16 @@ export class GitStatusSync {
             const existing = this.debounceTimers.get(projectKey);
             if (existing) clearTimeout(existing);
 
-            this.debounceTimers.set(projectKey, setTimeout(() => {
-                this.debounceTimers.delete(projectKey);
-                const sync = this.projectSyncMap.get(projectKey);
-                if (sync) {
-                    sync.invalidate();
-                }
-            }, 300));
+            this.debounceTimers.set(
+                projectKey,
+                setTimeout(() => {
+                    this.debounceTimers.delete(projectKey);
+                    const sync = this.projectSyncMap.get(projectKey);
+                    if (sync) {
+                        sync.invalidate();
+                    }
+                }, 300),
+            );
         }
     }
 
@@ -83,10 +92,10 @@ export class GitStatusSync {
         const projectKey = this.sessionToProjectKey.get(sessionId);
         if (projectKey) {
             this.sessionToProjectKey.delete(sessionId);
-            
+
             // Check if any other sessions are using this project
             const hasOtherSessions = Array.from(this.sessionToProjectKey.values()).includes(projectKey);
-            
+
             // Only stop the project sync if no other sessions are using it
             if (!hasOtherSessions) {
                 const timer = this.debounceTimers.get(projectKey);
@@ -110,7 +119,7 @@ export class GitStatusSync {
     clearForSession(sessionId: string): void {
         // First stop any active syncs
         this.stop(sessionId);
-        
+
         // Clear git status from storage
         storage.getState().applyGitStatus(sessionId, null);
     }
@@ -141,76 +150,51 @@ export class GitStatusSync {
                 return;
             }
 
-            // First check if we're in a git repository
-            const gitCheckResult = await sessionExec(sessionId, {
-                executable: 'git',
-                args: ['rev-parse', '--is-inside-work-tree'],
-                cwd: session.metadata.path,
-                timeout: 5000
-            });
-            if (generation !== this.lifecycleGeneration) return;
-
-            if (!gitCheckResult.success || gitCheckResult.exitCode !== 0) {
-                // Not a git repository, clear any existing status
-                storage.getState().applyGitStatus(sessionId, null);
-                
-                // Also update the project git status
-                if (session.metadata?.machineId) {
-                    const projectKey = createProjectKey(session.metadata.machineId, session.metadata.path);
-                    projectManager.updateProjectGitStatus(projectKey, null);
-                }
-                return;
-            }
-
             // Get git status in porcelain v2 format (includes branch info)
             // --untracked-files=all ensures we get individual files, not directories
             const statusResult = await sessionExec(sessionId, {
                 executable: 'git',
                 args: ['status', '--porcelain=v2', '--branch', '--show-stash', '--untracked-files=all'],
                 cwd: session.metadata.path,
-                timeout: 10000
+                timeout: 10000,
             });
             if (generation !== this.lifecycleGeneration) return;
 
-            if (!statusResult.success) {
-                console.error('Failed to get git status:', statusResult.error);
+            if (!statusResult.success || statusResult.exitCode !== 0) {
+                if (/not a git repository/i.test(statusResult.stderr ?? '')) {
+                    storage.getState().applyGitStatus(sessionId, null);
+                    if (session.metadata.machineId)
+                        projectManager.updateProjectGitStatus(
+                            createProjectKey(session.metadata.machineId, session.metadata.path),
+                            null,
+                        );
+                }
                 return;
             }
-
-            // Get git diff statistics for unstaged changes
-            const diffStatResult = await sessionExec(sessionId, {
-                executable: 'git',
-                args: ['diff', '--numstat'],
-                cwd: session.metadata.path,
-                timeout: 10000
-            });
+            const output = statusResult.stdout ?? '';
+            const numstat = async (args: string[]) => {
+                const result = await sessionExec(sessionId, {
+                    executable: 'git',
+                    args,
+                    cwd: session.metadata!.path,
+                    timeout: 10000,
+                });
+                return result.success ? (result.stdout ?? '') : '';
+            };
+            const [unstaged, staged] = await Promise.all([
+                /^[12u] .[^. ] /m.test(output) ? numstat(['diff', '--numstat']) : '',
+                /^[12u] [^. ]. /m.test(output) ? numstat(['diff', '--cached', '--numstat']) : '',
+            ]);
             if (generation !== this.lifecycleGeneration) return;
-
-            // Get git diff statistics for staged changes
-            const stagedDiffStatResult = await sessionExec(sessionId, {
-                executable: 'git',
-                args: ['diff', '--cached', '--numstat'],
-                cwd: session.metadata.path,
-                timeout: 10000
-            });
-            if (generation !== this.lifecycleGeneration) return;
-
-            // Parse the git status output with diff statistics
-            const gitStatus = this.parseGitStatusV2(
-                statusResult.stdout ?? '',
-                diffStatResult.success ? (diffStatResult.stdout ?? '') : '',
-                stagedDiffStatResult.success ? (stagedDiffStatResult.stdout ?? '') : ''
-            );
-
+            const gitStatus = this.parseGitStatusV2(output, unstaged, staged);
             // Apply to storage (this also updates the project git status via the modified applyGitStatus)
             storage.getState().applyGitStatus(sessionId, gitStatus);
-            
+
             // Additionally, update the project directly for efficiency
             if (session.metadata?.machineId) {
                 const projectKey = createProjectKey(session.metadata.machineId, session.metadata.path);
                 projectManager.updateProjectGitStatus(projectKey, gitStatus);
             }
-
         } catch (error) {
             if (generation !== this.lifecycleGeneration) return;
             console.error('Error fetching git status for session', sessionId, ':', error);
@@ -224,7 +208,7 @@ export class GitStatusSync {
     private parseGitStatusV2(
         porcelainV2Output: string,
         diffStatOutput: string = '',
-        stagedDiffStatOutput: string = ''
+        stagedDiffStatOutput: string = '',
     ): GitStatus {
         // Parse status using v2 parser
         const statusSummary = parseStatusSummaryV2(porcelainV2Output);
@@ -236,8 +220,11 @@ export class GitStatusSync {
         // Parse diff statistics
         const unstagedDiff = parseNumStat(diffStatOutput);
         const stagedDiff = parseNumStat(stagedDiffStatOutput);
-        const { stagedAdded, stagedRemoved, unstagedAdded, unstagedRemoved } = mergeDiffSummaries(stagedDiff, unstagedDiff);
-        
+        const { stagedAdded, stagedRemoved, unstagedAdded, unstagedRemoved } = mergeDiffSummaries(
+            stagedDiff,
+            unstagedDiff,
+        );
+
         // Calculate totals
         const linesAdded = stagedAdded + unstagedAdded;
         const linesRemoved = stagedRemoved + unstagedRemoved;
@@ -261,7 +248,7 @@ export class GitStatusSync {
             upstreamBranch: statusSummary.branch.upstream || null,
             aheadCount: trackingInfo?.ahead,
             behindCount: trackingInfo?.behind,
-            stashCount: statusSummary.stashCount
+            stashCount: statusSummary.stashCount,
         };
     }
 
@@ -270,10 +257,10 @@ export class GitStatusSync {
      * (Legacy v1 fallback method - kept for compatibility)
      */
     private parseGitStatus(
-        branchName: string | null, 
+        branchName: string | null,
         porcelainOutput: string,
         diffStatOutput: string = '',
-        stagedDiffStatOutput: string = ''
+        stagedDiffStatOutput: string = '',
     ): GitStatus {
         // Parse status using simple-git parser
         const statusSummary = parseStatusSummary(porcelainOutput);
@@ -283,8 +270,11 @@ export class GitStatusSync {
         // Parse diff statistics
         const unstagedDiff = parseNumStat(diffStatOutput);
         const stagedDiff = parseNumStat(stagedDiffStatOutput);
-        const { stagedAdded, stagedRemoved, unstagedAdded, unstagedRemoved } = mergeDiffSummaries(stagedDiff, unstagedDiff);
-        
+        const { stagedAdded, stagedRemoved, unstagedAdded, unstagedRemoved } = mergeDiffSummaries(
+            stagedDiff,
+            unstagedDiff,
+        );
+
         // Calculate totals
         const linesAdded = stagedAdded + unstagedAdded;
         const linesRemoved = stagedRemoved + unstagedRemoved;
@@ -303,10 +293,9 @@ export class GitStatusSync {
             linesAdded,
             linesRemoved,
             linesChanged,
-            lastUpdatedAt: Date.now()
+            lastUpdatedAt: Date.now(),
         };
     }
-
 }
 
 // Global singleton instance

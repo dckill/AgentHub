@@ -14,12 +14,44 @@ vi.mock('./authenticatedHttpClient', () => ({
 }));
 
 vi.mock('./sync', () => ({
-    sync: { getCredentials: vi.fn(() => null) },
+    sync: {
+        getCredentials: vi.fn(() => null),
+        getAccountGeneration: vi.fn(() => 1),
+        encryption: {
+            getSessionEncryption: () => ({
+                decryptRaw: async () => ({ path: '/repo', futureField: 'keep' }),
+                encryptRaw: async (payload: any) => {
+                    expect(payload).toMatchObject({
+                        futureField: 'keep',
+                        archivedBy: 'user',
+                        lifecycleState: 'archived',
+                    });
+                    return 'encrypted-user-archive';
+                },
+            }),
+        },
+    },
 }));
 
-import { applyArchiveStopObservation, applyArchiveStopProjection, machineDeleteFile, machineListCodexModels, machineReadFile, machineSpawnNewSession, machineStopSession, requestSessionArchiveStop, sessionReadFile } from './ops';
+import {
+    applyArchiveStopObservation,
+    applyArchiveStopProjection,
+    machineDeleteFile,
+    machineListCodexModels,
+    machineReadFile,
+    machineSpawnNewSession,
+    machineStopSession,
+    requestSessionArchiveStop,
+    sessionReadFile,
+} from './ops';
 import type { Session } from './storageTypes';
-import { ignoreOfficialCodexThread, listIgnoredOfficialCodexThreads, listOfficialCodexThreadStates, listOfficialCodexThreads, unignoreOfficialCodexThread } from './officialThreads';
+import {
+    ignoreOfficialCodexThread,
+    listIgnoredOfficialCodexThreads,
+    listOfficialCodexThreadStates,
+    listOfficialCodexThreads,
+    unignoreOfficialCodexThread,
+} from './officialThreads';
 import { apiSocket } from './apiSocket';
 import { httpClient } from './authenticatedHttpClient';
 import { sync } from './sync';
@@ -69,15 +101,11 @@ describe('machineReadFile', () => {
     it('sends offset and length to the machine readFile RPC', async () => {
         const result = await machineReadFile('m1', '/repo/file.bin', { offset: 4, length: 5 });
 
-        expect(apiSocket.machineRPC).toHaveBeenCalledWith(
-            'm1',
-            'readFile',
-            {
-                path: '/repo/file.bin',
-                offset: 4,
-                length: 5,
-            },
-        );
+        expect(apiSocket.machineRPC).toHaveBeenCalledWith('m1', 'readFile', {
+            path: '/repo/file.bin',
+            offset: 4,
+            length: 5,
+        });
         expect(result).toMatchObject({
             success: true,
             offset: 4,
@@ -119,22 +147,61 @@ describe('machineStopSession', () => {
             message: 'Session stop requested',
             state: 'stopping',
         });
-        expect(apiSocket.machineRPC).toHaveBeenCalledWith(
-            'machine-1',
-            'stop-session',
-            { sessionId: 'session-1' },
-        );
+        expect(apiSocket.machineRPC).toHaveBeenCalledWith('machine-1', 'stop-session', { sessionId: 'session-1' });
     });
 });
 
 describe('requestSessionArchiveStop', () => {
+    const readResponse = {
+        status: 200,
+        data: {
+            session: { id: 'session-1', metadata: 'encrypted', active: false, metadataVersion: 8, runnerEpoch: 4 },
+        },
+    };
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(sync.getAccountGeneration).mockReturnValue(1);
+        vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
+        vi.mocked(httpClient.request).mockImplementation(async (_auth, _url, options) =>
+            options?.method === 'POST' ? { status: 200, data: { success: true } } : readResponse,
+        );
+    });
+
+    it('stops before RPC when a newer runner has already resumed', async () => {
+        vi.mocked(httpClient.request).mockResolvedValueOnce({
+            status: 200,
+            data: {
+                session: { id: 'session-1', active: true, metadata: 'encrypted', metadataVersion: 10, runnerEpoch: 7 },
+            },
+        });
+        await expect(requestSessionArchiveStop('session-1', 'machine-1', { expectedRunnerEpoch: 5 })).rejects.toThrow(
+            'restarted',
+        );
+        expect(apiSocket.machineRPC).not.toHaveBeenCalled();
+        expect(httpClient.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not archive under a new account after the stop request', async () => {
+        vi.mocked(apiSocket.machineRPC).mockImplementationOnce(async () => {
+            vi.mocked(sync.getAccountGeneration).mockReturnValue(2);
+            return { state: 'exited', message: 'stopped' };
+        });
+        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow('Account changed');
+        expect(httpClient.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not retry the archive without a guard when the server rejects the version', async () => {
+        vi.mocked(apiSocket.machineRPC).mockResolvedValue({ state: 'exited', message: 'stopped' });
+        vi.mocked(httpClient.request)
+            .mockResolvedValueOnce(readResponse)
+            .mockResolvedValueOnce(readResponse)
+            .mockRejectedValueOnce(new Error('metadata version mismatch'));
+        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow('metadata version mismatch');
+        expect(httpClient.request).toHaveBeenCalledTimes(3);
     });
 
     it('returns daemon stopping state without downgrading to killSession', async () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'stop requested', state: 'stopping' });
-        vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
         vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
 
         await expect(requestSessionArchiveStop('session-1', 'machine-1')).resolves.toEqual({
@@ -142,16 +209,14 @@ describe('requestSessionArchiveStop', () => {
             source: 'daemon',
         });
         expect(apiSocket.sessionRPC).not.toHaveBeenCalled();
-        expect(httpClient.request).toHaveBeenCalledWith(
-            { token: 'test-token' },
-            '/v1/sessions/session-1/archive',
-            { method: 'POST' },
-        );
+        expect(httpClient.request).toHaveBeenCalledWith({ token: 'test-token' }, '/v1/sessions/session-1/archive', {
+            method: 'POST',
+            body: { metadata: 'encrypted-user-archive', expectedMetadataVersion: 8, runnerEpoch: 4 },
+        });
     });
 
     it('archives after the daemon already reports an exited runner', async () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'runner exited', state: 'exited' });
-        vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
         vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
 
         await expect(requestSessionArchiveStop('session-1', 'machine-1')).resolves.toEqual({
@@ -164,23 +229,20 @@ describe('requestSessionArchiveStop', () => {
     it('falls back to the legacy session RPC when the daemon is unavailable', async () => {
         vi.mocked(apiSocket.machineRPC).mockRejectedValue(new Error('offline'));
         vi.mocked(apiSocket.sessionRPC).mockResolvedValue({ success: true, message: 'Killing agenthub-cli process' });
-        vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
 
         await expect(requestSessionArchiveStop('session-1', 'machine-1')).resolves.toEqual({
             state: 'exited',
             source: 'session-rpc',
         });
         expect(apiSocket.sessionRPC).toHaveBeenCalledWith('session-1', 'killSession', {});
-        expect(httpClient.request).toHaveBeenCalledWith(
-            { token: 'test-token' },
-            '/v1/sessions/session-1/archive',
-            { method: 'POST' },
-        );
+        expect(httpClient.request).toHaveBeenCalledWith({ token: 'test-token' }, '/v1/sessions/session-1/archive', {
+            method: 'POST',
+            body: { metadata: 'encrypted-user-archive', expectedMetadataVersion: 8, runnerEpoch: 4 },
+        });
     });
 
     it('preserves daemon timeout state after server archive instead of downgrading to kill', async () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'stop timed out', state: 'timeout' });
-        vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
 
         await expect(requestSessionArchiveStop('session-1', 'machine-1')).resolves.toEqual({
             state: 'timeout',
@@ -192,7 +254,6 @@ describe('requestSessionArchiveStop', () => {
 
     it('preserves daemon not-found state after server archive', async () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'runner not found', state: 'not-found' });
-        vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
 
         await expect(requestSessionArchiveStop('session-1', 'machine-1')).resolves.toEqual({
             state: 'not-found',
@@ -205,9 +266,15 @@ describe('requestSessionArchiveStop', () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'stop timed out', state: 'timeout' });
         vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
         let resolveArchive!: (value: { status: number; data: { success: boolean } }) => void;
-        vi.mocked(httpClient.request).mockImplementation(() => new Promise((resolve) => {
-            resolveArchive = resolve;
-        }));
+        vi.mocked(httpClient.request)
+            .mockResolvedValueOnce(readResponse)
+            .mockResolvedValueOnce(readResponse)
+            .mockImplementation(
+                () =>
+                    new Promise((resolve) => {
+                        resolveArchive = resolve;
+                    }),
+            );
         const onDaemonState = vi.fn();
 
         const archivePromise = requestSessionArchiveStop('session-1', 'machine-1', { onDaemonState });
@@ -228,14 +295,13 @@ describe('requestSessionArchiveStop', () => {
                 .mockResolvedValueOnce({ message: 'stop requested', state: 'stopping' })
                 .mockResolvedValueOnce({ message: 'still stopping', state: 'stopping' })
                 .mockResolvedValueOnce({ message: 'stop timed out', state: 'timeout' });
-            vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
             vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
             const onDaemonState = vi.fn();
 
             const archivePromise = requestSessionArchiveStop('session-1', 'machine-1', { onDaemonState });
             await vi.waitFor(() => expect(onDaemonState).toHaveBeenCalledTimes(1));
             expect(onDaemonState).toHaveBeenLastCalledWith({ state: 'stopping', source: 'daemon' });
-            expect(httpClient.request).not.toHaveBeenCalled();
+            expect(httpClient.request).toHaveBeenCalledTimes(1);
 
             await vi.advanceTimersByTimeAsync(500);
 
@@ -245,7 +311,7 @@ describe('requestSessionArchiveStop', () => {
                 [{ state: 'timeout', source: 'daemon' }],
             ]);
             expect(apiSocket.machineRPC).toHaveBeenCalledTimes(3);
-            expect(httpClient.request).toHaveBeenCalledTimes(1);
+            expect(httpClient.request).toHaveBeenCalledTimes(3);
         } finally {
             vi.useRealTimers();
         }
@@ -258,7 +324,6 @@ describe('requestSessionArchiveStop', () => {
                 .mockResolvedValueOnce({ message: 'stop requested', state: 'stopping' })
                 .mockRejectedValueOnce(new Error('temporary transport timeout'))
                 .mockResolvedValueOnce({ message: 'stop timed out', state: 'timeout' });
-            vi.mocked(httpClient.request).mockResolvedValue({ status: 200, data: { success: true } });
             vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
             const onDaemonState = vi.fn();
 
@@ -273,7 +338,7 @@ describe('requestSessionArchiveStop', () => {
                 [{ state: 'timeout', source: 'daemon' }],
             ]);
             expect(apiSocket.machineRPC).toHaveBeenCalledTimes(3);
-            expect(httpClient.request).toHaveBeenCalledTimes(1);
+            expect(httpClient.request).toHaveBeenCalledTimes(3);
         } finally {
             vi.useRealTimers();
         }
@@ -281,20 +346,30 @@ describe('requestSessionArchiveStop', () => {
 
     it('does not downgrade a successful daemon stop when server archive fails', async () => {
         vi.mocked(apiSocket.machineRPC).mockResolvedValue({ message: 'runner exited', state: 'exited' });
-        vi.mocked(httpClient.request).mockRejectedValue(new Error('archive endpoint unavailable'));
+        vi.mocked(httpClient.request)
+            .mockResolvedValueOnce(readResponse)
+            .mockResolvedValueOnce(readResponse)
+            .mockRejectedValue(new Error('archive endpoint unavailable'));
         vi.mocked(apiSocket.sessionRPC).mockResolvedValue({ success: true, message: 'Killing agenthub-cli process' });
 
-        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow('archive endpoint unavailable');
+        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow(
+            'archive endpoint unavailable',
+        );
         expect(apiSocket.sessionRPC).not.toHaveBeenCalled();
     });
 
     it('archives after a legacy kill succeeds so Server cannot retain an active session', async () => {
         vi.mocked(apiSocket.machineRPC).mockRejectedValue(new Error('offline'));
         vi.mocked(apiSocket.sessionRPC).mockResolvedValue({ success: true, message: 'Killing agenthub-cli process' });
-        vi.mocked(httpClient.request).mockRejectedValue(new Error('archive endpoint unavailable'));
+        vi.mocked(httpClient.request)
+            .mockResolvedValueOnce(readResponse)
+            .mockResolvedValueOnce(readResponse)
+            .mockRejectedValue(new Error('archive endpoint unavailable'));
         vi.mocked(sync.getCredentials).mockReturnValue({ token: 'test-token' } as any);
 
-        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow('archive endpoint unavailable');
+        await expect(requestSessionArchiveStop('session-1', 'machine-1')).rejects.toThrow(
+            'archive endpoint unavailable',
+        );
         expect(apiSocket.sessionRPC).toHaveBeenCalledWith('session-1', 'killSession', {});
         expect(httpClient.request).toHaveBeenCalled();
     });
@@ -326,16 +401,19 @@ describe('applyArchiveStopObservation', () => {
         ['exited', 'exited'],
         ['timeout', 'timeout'],
         ['not-found', 'not-found'],
-    ] as const)('projects daemon %s as transient lifecycle %s without claiming process termination', (state, lifecycleState) => {
-        const projected = applyArchiveStopObservation(session, { state, source: 'daemon' }, 99);
+    ] as const)(
+        'projects daemon %s as transient lifecycle %s without claiming process termination',
+        (state, lifecycleState) => {
+            const projected = applyArchiveStopObservation(session, { state, source: 'daemon' }, 99);
 
-        expect(projected).toMatchObject({
-            active: true,
-            thinking: true,
-            metadata: { lifecycleState, lifecycleStateSince: 99 },
-        });
-        expect(session.metadata?.lifecycleState).toBe('running');
-    });
+            expect(projected).toMatchObject({
+                active: true,
+                thinking: true,
+                metadata: { lifecycleState, lifecycleStateSince: 99 },
+            });
+            expect(session.metadata?.lifecycleState).toBe('running');
+        },
+    );
 });
 
 describe('applyArchiveStopProjection', () => {
@@ -368,7 +446,7 @@ describe('applyArchiveStopProjection', () => {
             activeAt: 99,
             thinking: false,
             thinkingAt: 99,
-            metadata: { lifecycleState: 'archived' },
+            metadata: { lifecycleState: 'archived', archivedBy: 'user' },
         });
         expect(stopResult.state).toBe('stopping');
         expect(session.active).toBe(true);
@@ -376,10 +454,19 @@ describe('applyArchiveStopProjection', () => {
     });
 
     it('projects every successful archive path as terminal archived', () => {
-        expect(applyArchiveStopProjection(session, { state: 'archived', source: 'server' }, 100).metadata?.lifecycleState).toBe('archived');
-        expect(applyArchiveStopProjection(session, { state: 'exited', source: 'session-rpc' }, 101).metadata?.lifecycleState).toBe('archived');
-        expect(applyArchiveStopProjection(session, { state: 'timeout', source: 'daemon' }, 102).metadata?.lifecycleState).toBe('archived');
-        expect(applyArchiveStopProjection(session, { state: 'not-found', source: 'daemon' }, 103).metadata?.lifecycleState).toBe('archived');
+        expect(
+            applyArchiveStopProjection(session, { state: 'archived', source: 'server' }, 100).metadata?.lifecycleState,
+        ).toBe('archived');
+        expect(
+            applyArchiveStopProjection(session, { state: 'exited', source: 'session-rpc' }, 101).metadata
+                ?.lifecycleState,
+        ).toBe('archived');
+        expect(
+            applyArchiveStopProjection(session, { state: 'timeout', source: 'daemon' }, 102).metadata?.lifecycleState,
+        ).toBe('archived');
+        expect(
+            applyArchiveStopProjection(session, { state: 'not-found', source: 'daemon' }, 103).metadata?.lifecycleState,
+        ).toBe('archived');
     });
 });
 
@@ -399,15 +486,11 @@ describe('sessionReadFile', () => {
     it('sends offset and length to the session readFile RPC', async () => {
         const result = await sessionReadFile('s1', '/repo/file.bin', { offset: 4, length: 5 });
 
-        expect(apiSocket.sessionRPC).toHaveBeenCalledWith(
-            's1',
-            'readFile',
-            {
-                path: '/repo/file.bin',
-                offset: 4,
-                length: 5,
-            },
-        );
+        expect(apiSocket.sessionRPC).toHaveBeenCalledWith('s1', 'readFile', {
+            path: '/repo/file.bin',
+            offset: 4,
+            length: 5,
+        });
         expect(result).toMatchObject({
             success: true,
             offset: 4,
@@ -442,11 +525,7 @@ describe('machineDeleteFile', () => {
     it('sends the remote path to the machine deleteFile RPC', async () => {
         const result = await machineDeleteFile('m1', '/repo/file.bin');
 
-        expect(apiSocket.machineRPC).toHaveBeenCalledWith(
-            'm1',
-            'deleteFile',
-            { path: '/repo/file.bin' },
-        );
+        expect(apiSocket.machineRPC).toHaveBeenCalledWith('m1', 'deleteFile', { path: '/repo/file.bin' });
         expect(result).toEqual({ success: true });
     });
 });
@@ -475,7 +554,9 @@ describe('listOfficialCodexThreads', () => {
 
         const threadStates = await listOfficialCodexThreadStates('m1', ['thread-1']);
 
-        expect(apiSocket.machineRPC).toHaveBeenCalledWith('m1', 'codex-list-official-thread-states', { threadIds: ['thread-1'] });
+        expect(apiSocket.machineRPC).toHaveBeenCalledWith('m1', 'codex-list-official-thread-states', {
+            threadIds: ['thread-1'],
+        });
         expect(threadStates).toEqual([{ id: 'thread-1', archived: true }]);
     });
 
@@ -491,7 +572,11 @@ describe('listOfficialCodexThreads', () => {
 
         expect(ignored).toEqual(['thread-1']);
         expect(apiSocket.machineRPC).toHaveBeenNthCalledWith(1, 'm1', 'codex-list-ignored-official-threads', {});
-        expect(apiSocket.machineRPC).toHaveBeenNthCalledWith(2, 'm1', 'codex-ignore-official-thread', { threadId: 'thread-1' });
-        expect(apiSocket.machineRPC).toHaveBeenNthCalledWith(3, 'm1', 'codex-unignore-official-thread', { threadId: 'thread-1' });
+        expect(apiSocket.machineRPC).toHaveBeenNthCalledWith(2, 'm1', 'codex-ignore-official-thread', {
+            threadId: 'thread-1',
+        });
+        expect(apiSocket.machineRPC).toHaveBeenNthCalledWith(3, 'm1', 'codex-unignore-official-thread', {
+            threadId: 'thread-1',
+        });
     });
 });

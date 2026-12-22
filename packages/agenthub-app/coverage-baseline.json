@@ -1,12 +1,12 @@
 {
-  "observedAt": "2026-08-12",
+  "observedAt": "2026-12-13",
   "command": "npx -y pnpm@10.11.0 --filter agenthub-app test:coverage",
-  "testFiles": 530,
-  "tests": 2193,
+  "testFiles": 553,
+  "tests": 2350,
   "coverage": {
-    "statements": 39.39,
-    "lines": 39.39,
-    "branches": 79.07,
-    "functions": 50.55
+    "statements": 62.59,
+    "lines": 62.59,
+    "branches": 80.14,
+    "functions": 73.5
   }
 }

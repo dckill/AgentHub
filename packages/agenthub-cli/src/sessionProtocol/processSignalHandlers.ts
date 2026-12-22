@@ -23,8 +23,10 @@ export function registerRunnerSignalHandlers(handlers: RunnerSignalHandlers): ()
     void handlers.onSigint();
   };
 
-  process.once('SIGTERM', onSigterm);
-  process.once('SIGINT', onSigint);
+  // Keep the listeners until cleanup disposes them. A second signal during
+  // flush must reach the idempotent coordinator instead of terminating Node.
+  process.on('SIGTERM', onSigterm);
+  process.on('SIGINT', onSigint);
 
   let disposed = false;
   return () => {

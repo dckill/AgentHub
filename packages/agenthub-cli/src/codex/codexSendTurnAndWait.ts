@@ -2,7 +2,7 @@ import { createCodexTurnCompletionWaiter, type TurnCompletionResult } from './co
 
 export type RunCodexSendTurnAndWaitParams = {
     pendingInterrupt: Promise<void> | null;
-    timeoutMs: number;
+    timeoutMs?: number;
     setPendingTurn: (resolve: (result: TurnCompletionResult) => void) => void;
     clearPendingTurn: () => void;
     resolveOnTimeout: () => void;
@@ -22,17 +22,19 @@ export async function runCodexSendTurnAndWait(
         timeoutMs: params.timeoutMs,
         onTimeout: params.resolveOnTimeout,
     });
-    params.setPendingTurn(waiter.resolve);
-
+    let registered = false;
     try {
-        await params.sendTurn();
+        params.setPendingTurn(waiter.resolve);
+        registered = true;
+        // A disconnect can reject turn/start and settle the operation during
+        // the same tick. The terminal event wins. Late transport failures
+        // remain observed even if the completion already won the race.
+        const started = params.sendTurn().then(() => waiter.completion);
+        return await Promise.race([waiter.completion, started]);
     } catch (error) {
-        waiter.clear();
-        params.clearPendingTurn();
+        if (registered) params.clearPendingTurn();
         throw error;
+    } finally {
+        waiter.clear();
     }
-
-    const result = await waiter.completion;
-    waiter.clear();
-    return result;
 }

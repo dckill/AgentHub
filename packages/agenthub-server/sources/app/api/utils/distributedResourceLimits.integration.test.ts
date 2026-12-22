@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fastify, { type FastifyInstance } from 'fastify';
 import { createServer, type Server as HttpServer } from 'node:http';
 import { Redis } from 'ioredis';
@@ -54,10 +55,10 @@ describeWithRedis('distributed HTTP and Socket resource limits', () => {
     });
 
     it('enforces one HTTP allowance across two independently listening servers', async () => {
-        const redisA = new Redis(redisUrl!);
-        const redisB = new Redis(redisUrl!);
+        const keyPrefix = `limit-test:${randomUUID()}:`;
+        const redisA = new Redis(redisUrl!, { keyPrefix });
+        const redisB = new Redis(redisUrl!, { keyPrefix });
         cleanups.push(async () => { redisA.disconnect(); redisB.disconnect(); });
-        await redisA.flushdb();
         const appA = fastify();
         const appB = fastify();
         enableResourceLimits(appA, { readLimit: 1, windowMs: 60_000, redis: redisA });
@@ -76,10 +77,10 @@ describeWithRedis('distributed HTTP and Socket resource limits', () => {
     });
 
     it('enforces one Socket event allowance across two independently listening servers', async () => {
-        const redisA = new Redis(redisUrl!);
-        const redisB = new Redis(redisUrl!);
+        const keyPrefix = `limit-test:${randomUUID()}:`;
+        const redisA = new Redis(redisUrl!, { keyPrefix });
+        const redisB = new Redis(redisUrl!, { keyPrefix });
         cleanups.push(async () => { redisA.disconnect(); redisB.disconnect(); });
-        await redisA.flushdb();
         const serverA = await listenSocket(redisA);
         const serverB = await listenSocket(redisB);
         cleanups.push(async () => {

@@ -67,7 +67,8 @@ export function collectMarkdownImageUrls(markdown: string): string[] {
 }
 
 export function resolveMarkdownAssetPath(url: string, markdownFilePath: string): string | null {
-    const cleanUrl = decodeURIComponent(url.trim().replace(/^["']|["']$/g, '').split('#')[0].split('?')[0]);
+    let cleanUrl: string;
+    try { cleanUrl = decodeURIComponent(url.trim().replace(/^["']|["']$/g, '').split('#')[0].split('?')[0]); } catch { return null; }
     if (!cleanUrl || isRemoteOrDataUrl(cleanUrl)) {
         return null;
     }
