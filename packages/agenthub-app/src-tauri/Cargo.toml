@@ -30,3 +30,4 @@ keyring = { version = "3.6.3", default-features = false, features = ["apple-nati
 
 [patch.crates-io]
 glib = { path = "../../../patches/rust/glib-0.18.5" }
+phf_generator = { path = "../../../patches/rust/phf_generator-0.8.0" }

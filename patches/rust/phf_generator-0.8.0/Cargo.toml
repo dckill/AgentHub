@@ -1,0 +1,15 @@
+[package]
+name = "phf_generator"
+authors = ["Steven Fackler <sfackler@gmail.com>"]
+version = "0.8.0"
+license = "MIT"
+description = "PHF generation logic"
+repository = "https://github.com/sfackler/rust-phf"
+edition = "2018"
+
+[dependencies]
+rand = { version = "0.8.6", features = ["small_rng"] }
+phf_shared = { version = "0.8.0" }
+# crates.io phf_generator 0.8.0 (MIT), library only. Remove when selectors drops phf_codegen 0.8.
+# Original SHA256 17367f0cc86f2d25802b2c26ee58a7b23faeccf78a396094c13dced0d0182526
+# Use rand >=0.8.6 for GHSA-cq8v-f236-94qc.

@@ -2,7 +2,7 @@
 
 更新日期：2026-12-22。
 
-本次同步基于内部提交 `a4fdd7a98`，移动端变更见[更新日志 v35](../packages/agenthub-app/CHANGELOG.md)。
+本次同步基于内部提交 `8fe0de907`，移动端变更见[更新日志 v35](../packages/agenthub-app/CHANGELOG.md)。
 
 ## 总体结论
 
